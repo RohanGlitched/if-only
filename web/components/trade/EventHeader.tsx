@@ -122,7 +122,9 @@ function OpenFacts({ view, model, marketIdx }: { view: EventView; model: ModelDo
   const imp = impactReading(view, model, marketIdx);
   return (
     <>
-      <dl className="num mt-4 grid grid-cols-2 content-start gap-x-6 gap-y-3 text-sm max-sm:min-h-[232px] sm:flex sm:flex-wrap sm:items-end sm:gap-x-8">
+      <dl
+        className={`num mt-4 grid grid-cols-2 content-start gap-x-6 gap-y-3 text-sm max-sm:min-h-[268px] sm:flex sm:flex-wrap sm:content-start sm:items-end sm:gap-x-8 ${ev.kind === "manual" ? "sm:min-h-[164px]" : "sm:min-h-[112px]"}`}
+      >
         <div className="col-span-2 min-w-0 sm:col-span-1">
           <dt className="text-xs text-ink-2">
             {r.leadSource === "model" ? (
