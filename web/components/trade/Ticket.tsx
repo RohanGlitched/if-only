@@ -13,7 +13,7 @@ import { countdown, odds, pct, qty, signedUsd, usd } from "@/lib/format";
 import { flySplit } from "./fly";
 import { useRentCheck, RELAYER_PAYS_RENT, WORLD_ACCOUNT_RENT_LAMPORTS } from "./rent";
 import { buyOddsQuote, marginSplit, marginUse, primaryAction, resolvingState } from "@/lib/data/trading";
-import { blinkShareUrl } from "@/lib/blink";
+import { blinkShareUrl, shareBlink } from "@/lib/blink";
 import { When, phaseOf, swapCutoff, useLeadOdds } from "./common";
 import { setTicketPreview } from "./ticketPreview";
 import { ResolvingPanel } from "./Resolving";
@@ -690,24 +690,25 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
 
 /** Copies a dial.to link to this trade as a Solana Action (Blink), which any wallet can sign from X or a chat. */
 function ShareBlink({ eventId, world, side, marketIdx }: { eventId: number; world: World; side: Side; marketIdx: number }) {
-  const [copied, setCopied] = useState(false);
+  const [done, setDone] = useState<"shared" | "copied" | null>(null);
   const url = blinkShareUrl({ eventId, world, side, m: marketIdx });
   return (
     <button
       type="button"
       onClick={() =>
-        navigator.clipboard
-          .writeText(url)
-          .then(() => {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1800);
+        // the system share sheet on phones, the clipboard elsewhere
+        shareBlink(url, "If Only")
+          .then((r) => {
+            if (r === "cancelled") return;
+            setDone(r);
+            setTimeout(() => setDone(null), 1800);
           })
           .catch(() => window.open(url, "_blank", "noopener"))
       }
       title={url}
       className="self-start text-xs text-ink-2 underline decoration-[color:var(--line-2)] underline-offset-[3px] hover:text-ink"
     >
-      {copied ? "Blink link copied" : "Share as Blink"}
+      {done === "shared" ? "Shared" : done === "copied" ? "Blink link copied" : "Share as Blink"}
     </button>
   );
 }

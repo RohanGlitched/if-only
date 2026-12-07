@@ -57,8 +57,9 @@ export function impactJson(v: EventView, snap: Snapshot, x: ApiExtra = {}) {
       ? null
       : {
           p_amm: r6(v.pAmm),
-          p_perp: settled ? null : r6(v.m0?.pPerp ?? null),
-          gap: settled ? null : r6(v.gap),
+          // after trading closes the books stop moving, so perp-implied odds and their gap are not readings any more
+          p_perp: settled || !v.tradable ? null : r6(v.m0?.pPerp ?? null),
+          gap: settled || !v.tradable ? null : r6(v.gap),
           // the published model's fair odds (keeper model, /api/indexer/model?event=ID)
           p_model: open ? r6(pModel) : null,
           swaps_open: swapsOpen,
@@ -93,7 +94,7 @@ export function impactJson(v: EventView, snap: Snapshot, x: ApiExtra = {}) {
         // worlds priced the same carry no impact, and neither does a resolved event (one world is void) or an untraded world
         impact_usd: settled || !traded || flat ? null : r6(m.impact),
         impact_pct: settled || !traded || flat ? null : r6(m.impactPct * 100),
-        p_perp: settled || !traded ? null : r6(m.pPerp),
+        p_perp: settled || !traded || !v.tradable ? null : r6(m.pPerp),
         source: settled ? null : traded ? "traded" : modelImpact !== null ? "model" : null,
         model_impact_usd: r6(modelImpact),
         model_impact_pct: settled ? null : r6(ex?.modelImpactPct ?? null),
