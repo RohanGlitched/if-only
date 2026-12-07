@@ -236,17 +236,20 @@ describe("H1 / risk C2-C3: margin at the realizable price, liquidation at the or
     expect(perp.worldRisk(e as any, a as any, 0, [h.price6(0)], await h.sdk.config(true)).liquidatable).to.equal(false);
   });
 
-  it("a real oracle move liquidates, within the premium cap", async () => {
+  it("a real oracle move liquidates in full at the oracle price, even with the skew at the cap (v3)", async () => {
     h.setPrice(0, 140);
     const e = await h.fetchEvent(id);
     const a = await h.fetchAcct(id, victim.publicKey);
     const cfg = await h.sdk.config(true);
     expect(perp.worldRisk(e as any, a as any, 0, [h.price6(0)], cfg).liquidatable).to.equal(true);
-    // Closing the long would push the skew past -15%: nothing can be closed while the hunter's short sits at the cap.
-    h.fails(await h.send([await h.sdk.liquidateIx(hunter.publicKey, id, victim.publicKey, 0)], [hunter]), "LiquidationCapped");
-    h.ok(await h.trade(hunter, id, 0, 0, 250n * SOL, 5_000));
+    // Closing the long pushes the skew past -15% (the hunter's short sits at the cap): v2 refused
+    // (LiquidationCapped); v3 closes it all at the oracle price and the world vault takes the skew change.
+    const entry = big(a!.pos[0][0].entry);
     const r = h.ok(await h.send([await h.sdk.liquidateIx(hunter.publicKey, id, victim.publicKey, 0)], [hunter]));
-    expect(big(h.event(r, "Liquidated").notionalClosed) > 0n).to.equal(true);
+    const l = h.event(r, "Liquidated");
+    expect(big(l.notionalClosed)).to.equal((100n * SOL * h.price6(0)) / 1_000_000n);
+    expect(big(l.realizedPnl)).to.equal(perp.divFloor(100n * SOL * (h.price6(0) - entry), 1_000_000n));
+    expect(big(l.haircut)).to.equal(0n);
     expect(big((await h.fetchAcct(id, victim.publicKey))!.pos[0][0].size)).to.equal(0n);
     await h.checkEvent(id, [victim.publicKey, hunter.publicKey]);
   });

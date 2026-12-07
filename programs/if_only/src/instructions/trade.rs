@@ -210,7 +210,9 @@ struct SwapCalc {
     res: pmamm::SwapResult,
 }
 
-fn calc_swap(e: &Event, dir: u8, amount_in: u64, swap_fee_bps: u16, t: i64) -> Result<SwapCalc> {
+fn calc_swap(e: &Event, dir: u8, amount_in: u64, cfg: &Config, t: i64) -> Result<SwapCalc> {
+    // v3: the fee rises toward resolution, when the pool's odds lag the oracle the most.
+    let swap_fee_bps = cfg.swap_fee_at(e.pool_t0, e.resolve_ts, t);
     require!(dir <= 1, IfOnlyError::BadDirection);
     require!(amount_in > 0, IfOnlyError::ZeroAmount);
     require!(e.pool_x > 0 && e.pool_y > 0, IfOnlyError::PoolEmpty);
@@ -238,11 +240,12 @@ pub struct QuoteSwap<'info> {
 /// Read-only quote of `swap` at the current time (simulate it; the result is the return data).
 pub fn handle_quote_swap(ctx: Context<QuoteSwap>, dir: u8, amount_in: u64) -> Result<SwapQuote> {
     let e = &ctx.accounts.event;
+    let cfg = &ctx.accounts.config;
     let t = now()?;
     require!(e.status == STATUS_OPEN, IfOnlyError::EventNotOpen);
     require!(t < e.close_ts, IfOnlyError::TradingClosed);
-    require!(t < e.swap_cutoff(), IfOnlyError::SwapsClosed);
-    let c = calc_swap(e, dir, amount_in, ctx.accounts.config.swap_fee_bps, t)?;
+    require!(t < e.swap_cutoff(cfg.swap_cutoff_min as i64), IfOnlyError::SwapsClosed);
+    let c = calc_swap(e, dir, amount_in, cfg, t)?;
     Ok(SwapQuote {
         amount_out: c.res.out,
         fee: c.fee,
@@ -263,11 +266,11 @@ pub fn handle_swap<'info>(ctx: Context<'_, '_, 'info, 'info, UserAction<'info>>,
     let acct = &mut ctx.accounts.acct;
     require!(e.status == STATUS_OPEN, IfOnlyError::EventNotOpen);
     require!(t < e.close_ts, IfOnlyError::TradingClosed);
-    require!(t < e.swap_cutoff(), IfOnlyError::SwapsClosed);
+    require!(t < e.swap_cutoff(cfg.swap_cutoff_min as i64), IfOnlyError::SwapsClosed);
     let amt = u2i(amount_in)?;
     let (in_w, out_w) = if dir == 0 { (NO as usize, YES as usize) } else { (YES as usize, NO as usize) };
     require!(acct.bal[in_w] >= amt, IfOnlyError::InsufficientBalance);
-    let c = calc_swap(e, dir, amount_in, cfg.swap_fee_bps, t)?;
+    let c = calc_swap(e, dir, amount_in, cfg, t)?;
     require!(c.res.out >= min_out, IfOnlyError::MinOutNotMet);
     let before = perp::snap(e, &[acct]);
 
@@ -316,6 +319,15 @@ pub fn handle_swap<'info>(ctx: Context<'_, '_, 'info, 'info, UserAction<'info>>,
 
 // ------------------------------------------------------------------ trade
 
+/// The fill bound of a trade.
+#[derive(Clone, Copy)]
+pub enum Limit {
+    /// v1 `trade`: the fill may deviate at most this many bps from the mark before the trade.
+    SlippageBps(u16),
+    /// v3 `trade_v2`: the worst acceptable fill price (highest for a buy, lowest for a sell).
+    WorstPrice(u64),
+}
+
 /// Remaining accounts: [oracle, pyth] for every market of the event, in market order.
 pub fn handle_trade<'info>(
     ctx: Context<'_, '_, 'info, 'info, UserAction<'info>>,
@@ -324,7 +336,30 @@ pub fn handle_trade<'info>(
     size_delta: i64,
     max_slippage_bps: u16,
 ) -> Result<()> {
+    trade_core(ctx, world, market_idx, size_delta, Limit::SlippageBps(max_slippage_bps))
+}
+
+/// v3: like `trade`, bounded by a worst acceptable fill price computed when the user signs. A front-run that
+/// moves the skew before the trade cannot make it fill worse than that price.
+pub fn handle_trade_v2<'info>(
+    ctx: Context<'_, '_, 'info, 'info, UserAction<'info>>,
+    world: u8,
+    market_idx: u8,
+    size_delta: i64,
+    worst_price: u64,
+) -> Result<()> {
+    trade_core(ctx, world, market_idx, size_delta, Limit::WorstPrice(worst_price))
+}
+
+fn trade_core<'info>(
+    ctx: Context<'_, '_, 'info, 'info, UserAction<'info>>,
+    world: u8,
+    market_idx: u8,
+    size_delta: i64,
+    limit: Limit,
+) -> Result<()> {
     let t = now()?;
+    let slot = Clock::get()?.slot;
     let cfg = &ctx.accounts.config;
     let e = &mut ctx.accounts.event;
     let acct = &mut ctx.accounts.acct;
@@ -355,19 +390,40 @@ pub fn handle_trade<'info>(
 
     let prices = oracle::load_prices(e, ctx.remaining_accounts, ctx.program_id, t, cfg.max_staleness)?;
     if !reducing {
+        // v3: the margin test values every position in the world, so every one of those prices must be fresh.
         prices.require_fresh(m, cfg)?;
+        for i in 0..e.n_markets as usize {
+            if i != m && acct.pos[w][i].size != 0 {
+                prices.require_fresh(i, cfg)?;
+            }
+        }
     }
     let s = prices.px[m];
     let ss = e.markets[m].skew_scale;
     let skew = e.markets[m].worlds[w].skew;
     skew.checked_add(size_delta).ok_or(IfOnlyError::Overflow)?;
-    require!(!perp::over_cap(skew, size_delta, ss, cfg.max_premium_bps), IfOnlyError::PremiumCap);
+    // v3: a risk-reducing trade is never blocked by the premium cap, so a minority position can always exit.
+    require!(reducing || !perp::over_cap(skew, size_delta, ss, cfg.max_premium_bps), IfOnlyError::PremiumCap);
     let before = perp::snap(e, &[acct]);
 
-    let mark_before = perp::mark(s, skew, ss)?;
     let fill = clamp_to_condition(e, w, m, perp::fill_price(s, skew, size_delta, ss)?);
-    let dev = (fill as i128 - mark_before as i128).abs();
-    require!(dev * BPS <= max_slippage_bps as i128 * mark_before as i128, IfOnlyError::SlippageExceeded);
+    match limit {
+        Limit::SlippageBps(bps) => {
+            let mark_before = perp::mark(s, skew, ss)?;
+            let dev = (fill as i128 - mark_before as i128).abs();
+            require!(dev * BPS <= bps as i128 * mark_before as i128, IfOnlyError::SlippageExceeded);
+        }
+        Limit::WorstPrice(p) => {
+            let ok = if size_delta > 0 { fill <= p } else { fill >= p };
+            require!(ok, IfOnlyError::WorstPriceExceeded);
+        }
+    }
+    // v3: no trade right after a liquidation in this market, in the same slot (no liquidate + unwind bundle).
+    require!(e.last_liq_slot[m] != slot as u32 || slot == 0, IfOnlyError::TradeAfterLiquidation);
+    if !reducing {
+        // Liquidations of positions in this market wait for a later slot (no push-liquidate-unwind bundle).
+        e.last_risk_slot[m] = slot;
+    }
 
     let (new, pnl) = perp::apply_fill(old, size_delta, fill)?;
     acct.pos[w][m] = new;
@@ -448,7 +504,10 @@ pub struct Liquidate<'info> {
 }
 
 /// Anyone: closes every position of `acct` in `world` if its equity there is below maintenance.
-/// Remaining accounts: price accounts for the event's markets.
+/// v3: every position closes in full at the oracle price (no skew premium, no premium cap), Synthetix-style.
+/// The fill cannot be moved by trading, so a liquidation cannot be sandwiched through its own fill, and the
+/// world vault takes the skew change. A liquidation also waits for a slot after any risk-increasing trade in
+/// the markets it closes. Remaining accounts: price accounts for the event's markets.
 pub fn handle_liquidate<'info>(ctx: Context<'_, '_, 'info, 'info, Liquidate<'info>>, world: u8) -> Result<()> {
     let t = now()?;
     require!(world <= NO, IfOnlyError::BadWorld);
@@ -477,25 +536,25 @@ pub fn handle_liquidate<'info>(ctx: Context<'_, '_, 'info, 'info, Liquidate<'inf
     require!(acct.has_positions(w), IfOnlyError::NotLiquidatable);
     let (liq, r) = perp::liquidatable(e, acct, w, &prices.px, cfg)?;
     require!(liq, IfOnlyError::NotLiquidatable);
+    let slot = Clock::get()?.slot;
+    for m in 0..e.n_markets as usize {
+        if acct.pos[w][m].size != 0 {
+            require!(e.last_risk_slot[m] != slot, IfOnlyError::LiquidationSameSlot);
+        }
+    }
     let before = perp::snap(e, &[acct, la]);
-    // Closes stay within the premium cap (partial liquidation), unless the account is already underwater.
-    let force = r.equity < 0;
 
     let mut notional_closed: i128 = 0;
     let mut pnl_total: i64 = 0;
+    let mut haircut_total: u64 = 0;
     for m in 0..e.n_markets as usize {
         let old = acct.pos[w][m];
         if old.size == 0 {
             continue;
         }
-        let ss = e.markets[m].skew_scale;
-        let skew = e.markets[m].worlds[w].skew;
-        let full = old.size.checked_neg().ok_or(IfOnlyError::Overflow)?;
-        let q = if force { full } else { perp::clamp_to_cap(skew, full, ss, cfg.max_premium_bps) };
-        if q == 0 {
-            continue;
-        }
-        let fill = clamp_to_condition(e, w, m, perp::fill_price(prices.px[m], skew, q, ss)?);
+        let q = old.size.checked_neg().ok_or(IfOnlyError::Overflow)?;
+        let fill = clamp_to_condition(e, w, m, prices.px[m]);
+        e.last_liq_slot[m] = slot as u32;
         let (new, pnl) = perp::apply_fill(old, q, fill)?;
         acct.pos[w][m] = new;
         let n = perp::notional(q, fill);
@@ -505,8 +564,9 @@ pub fn handle_liquidate<'info>(ctx: Context<'_, '_, 'info, 'info, Liquidate<'inf
             perp::update_market_world(mw, old, new)?;
             mw.volume_usd = mw.volume_usd.saturating_add(to_u64(n)?);
         }
-        let (applied, _) = perp::settle_pnl(e, acct, w, pnl)?;
+        let (applied, hc) = perp::settle_pnl(e, acct, w, pnl)?;
         pnl_total = pnl_total.saturating_add(applied);
+        haircut_total = haircut_total.saturating_add(hc);
     }
 
     require!(notional_closed > 0, IfOnlyError::LiquidationCapped);
@@ -537,7 +597,8 @@ pub fn handle_liquidate<'info>(ctx: Context<'_, '_, 'info, 'info, Liquidate<'inf
         caller_reward: reward,
         bad_debt: bad,
         bal_after: acct.bal[w],
-        ts: t
+        ts: t,
+        haircut: haircut_total
     });
     Ok(())
 }

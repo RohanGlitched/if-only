@@ -104,6 +104,18 @@ export type FillQuote = {
   overCap: boolean;
 };
 
+/**
+ * v3: the worst acceptable fill for trade_v2, from a quoted fill and a tolerance in bps: a buy (q > 0) may fill
+ * at most `fill·(1 + bps)`, a sell at least `fill·(1 − bps)`. The tolerance covers oracle moves until the trade
+ * lands; a front-run that moves the skew cannot push the fill past it.
+ */
+export function worstPrice(fill: bigint, q: bigint, toleranceBps: number): bigint {
+  const t = BigInt(Math.max(0, Math.round(toleranceBps)));
+  if (q > 0n) return (fill * (BPS + t) + BPS - 1n) / BPS;
+  const v = (fill * (BPS - (t > BPS ? BPS : t))) / BPS;
+  return v > 0n ? v : 0n;
+}
+
 /** Quote of `trade(world, m, q)` at oracle price `price`. */
 export function quoteFill(event: EventLike, w: number, m: number, q: bigint, price: bigint, cfg: ConfigLike): FillQuote {
   const mk = event.markets[m];

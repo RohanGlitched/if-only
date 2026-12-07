@@ -240,8 +240,10 @@ pub fn handle_create_event(ctx: Context<CreateEvent>, args: CreateEventArgs) -> 
 
     // Vault allocation (admin and keeper events only).
     if !public {
+        let floor = cfg.free_floor(crate::instructions::vault::book_value(&ctx.accounts.vault));
         let v = &mut ctx.accounts.vault;
         require!(v.free_usdc >= args.alloc, IfOnlyError::VaultInsufficientFree);
+        require!(v.free_usdc - args.alloc >= floor, IfOnlyError::VaultFreeFloor);
         v.free_usdc -= args.alloc;
         v.allocated = v.allocated.checked_add(args.alloc).ok_or(IfOnlyError::Overflow)?;
     }
@@ -370,7 +372,40 @@ pub fn handle_open_account(ctx: Context<OpenAccount>) -> Result<()> {
     require!(e.status == STATUS_OPEN || e.is_reality(), IfOnlyError::EventNotOpen);
     let owner = ctx.accounts.owner.key();
     init_world_account(&mut ctx.accounts.acct, e, owner, ctx.bumps.acct, t);
-    emit!(AccountOpened { event_id: e.id, owner, ts: t });
+    ctx.accounts.acct.rent_payer = owner;
+    emit!(AccountOpened { event_id: e.id, owner, ts: t, payer: owner });
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct OpenAccountV2<'info> {
+    pub owner: Signer<'info>,
+    /// Pays the rent (e.g. the fee relayer, so a wallet with no SOL can trade); close_account refunds it here.
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(mut, seeds = [SEED_EVENT, event.id.to_le_bytes().as_ref()], bump = event.bump)]
+    pub event: Box<Account<'info, Event>>,
+    #[account(
+        init,
+        payer = payer,
+        space = 8 + WorldAccount::INIT_SPACE,
+        seeds = [SEED_ACCT, event.id.to_le_bytes().as_ref(), owner.key().as_ref()],
+        bump
+    )]
+    pub acct: Box<Account<'info, WorldAccount>>,
+    pub system_program: Program<'info, System>,
+}
+
+/// v3: open_account with a separate rent payer. The payer is recorded, and only it gets the rent back.
+pub fn handle_open_account_v2(ctx: Context<OpenAccountV2>) -> Result<()> {
+    let t = now()?;
+    let e = &mut ctx.accounts.event;
+    require!(e.status == STATUS_OPEN || e.is_reality(), IfOnlyError::EventNotOpen);
+    let owner = ctx.accounts.owner.key();
+    let payer = ctx.accounts.payer.key();
+    init_world_account(&mut ctx.accounts.acct, e, owner, ctx.bumps.acct, t);
+    ctx.accounts.acct.rent_payer = payer;
+    emit!(AccountOpened { event_id: e.id, owner, ts: t, payer });
     Ok(())
 }
 
@@ -408,8 +443,8 @@ pub struct ResolveOracle<'info> {
 /// - Canonical: remaining account 0 is a Full-verified PriceUpdateV2 for the condition feed (any account owned
 ///   by the Pyth receiver) with prev_publish_time < resolve_ts <= publish_time. Exactly one Pyth update meets
 ///   that rule (the first one at or after resolve_ts), so nobody can choose the resolution price.
-/// - Without it: the first oracle history sample in [resolve_ts, resolve_ts + RESOLVE_WINDOW], i.e. the first
-///   reading of the pinned feed at or after resolve_ts (its predecessor in history is before resolve_ts).
+/// - Without it, and only from resolve_ts + RESOLVE_FALLBACK_DELAY (v3): the earliest oracle history sample in
+///   [resolve_ts, resolve_ts + RESOLVE_WINDOW], i.e. the first reading of the pinned feed at or after resolve_ts.
 pub fn handle_resolve_oracle(ctx: Context<ResolveOracle>) -> Result<()> {
     let t = now()?;
     let e = &mut ctx.accounts.event;
@@ -424,6 +459,9 @@ pub fn handle_resolve_oracle(ctx: Context<ResolveOracle>) -> Result<()> {
             require!(p.prev_publish_ts < e.resolve_ts && e.resolve_ts <= p.publish_ts, IfOnlyError::NotResolutionUpdate);
             (p.price, p.publish_ts)
         } else {
+            // v3: the history fallback opens only RESOLVE_FALLBACK_DELAY after resolve_ts, so the canonical
+            // update always wins. It takes the earliest sample at or after resolve_ts, whoever cranks.
+            require!(t >= e.resolve_ts.saturating_add(RESOLVE_FALLBACK_DELAY), IfOnlyError::FallbackTooEarly);
             let end = e.resolve_ts.saturating_add(RESOLVE_WINDOW);
             let mut best: Option<PriceSample> = None;
             for i in 0..(o.hist_len as usize).min(HISTORY_LEN) {
@@ -631,7 +669,6 @@ pub struct CloseWorldAccount<'info> {
     pub event: Box<Account<'info, Event>>,
     #[account(
         mut,
-        close = owner,
         seeds = [SEED_ACCT, event.id.to_le_bytes().as_ref(), owner.key().as_ref()],
         bump = acct.bump,
         has_one = owner @ IfOnlyError::NotOwner
@@ -640,11 +677,44 @@ pub struct CloseWorldAccount<'info> {
 }
 
 /// Owner: closes an account that holds nothing in any live world (landed, never funded, or emptied) and
-/// refunds its rent. Losing-world balances are void and do not count.
-pub fn handle_close_account(ctx: Context<CloseWorldAccount>) -> Result<()> {
-    let t = now()?;
-    let e = &mut ctx.accounts.event;
+/// refunds its rent to whoever paid it (v3): the owner, or the recorded rent payer passed as remaining
+/// account 0. A sponsor's rent therefore never ends up with the wallet it sponsored.
+pub fn handle_close_account<'info>(ctx: Context<'_, '_, 'info, 'info, CloseWorldAccount<'info>>) -> Result<()> {
+    let refund = ctx.accounts.acct.refund_to();
+    let dest = if refund == ctx.accounts.owner.key() {
+        ctx.accounts.owner.to_account_info()
+    } else {
+        let d = ctx.remaining_accounts.first().ok_or(IfOnlyError::RentPayerMismatch)?;
+        require_keys_eq!(d.key(), refund, IfOnlyError::RentPayerMismatch);
+        require!(d.is_writable, IfOnlyError::RentPayerMismatch);
+        d.clone()
+    };
+    close_checked(&mut ctx.accounts.event, &ctx.accounts.acct, dest, refund)
+}
+
+#[derive(Accounts)]
+pub struct ReclaimRent<'info> {
+    /// The account's recorded rent payer.
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(mut, seeds = [SEED_EVENT, event.id.to_le_bytes().as_ref()], bump = event.bump)]
+    pub event: Box<Account<'info, Event>>,
+    #[account(mut, seeds = [SEED_ACCT, event.id.to_le_bytes().as_ref(), acct.owner.as_ref()], bump = acct.bump)]
+    pub acct: Box<Account<'info, WorldAccount>>,
+}
+
+/// v3, the rent payer: closes an account it paid for, on the same terms as close_account (it holds nothing in
+/// any live world), so a sponsor can take back rent that abandoned wallets leave locked.
+pub fn handle_reclaim_rent(ctx: Context<ReclaimRent>) -> Result<()> {
+    let payer = ctx.accounts.payer.key();
     let a = &ctx.accounts.acct;
+    require!(a.rent_payer != Pubkey::default() && a.rent_payer == payer && payer != a.owner, IfOnlyError::NotRentPayer);
+    let dest = ctx.accounts.payer.to_account_info();
+    close_checked(&mut ctx.accounts.event, &ctx.accounts.acct, dest, payer)
+}
+
+fn close_checked<'info>(e: &mut Account<'info, Event>, a: &Account<'info, WorldAccount>, dest: AccountInfo<'info>, refund: Pubkey) -> Result<()> {
+    let t = now()?;
     let live: &[usize] = if a.landed {
         &[]
     } else if e.is_reality() {
@@ -669,6 +739,6 @@ pub fn handle_close_account(ctx: Context<CloseWorldAccount>) -> Result<()> {
         e.n_open = e.n_open.saturating_sub(1);
     }
     e.n_accounts = e.n_accounts.saturating_sub(1);
-    emit!(AccountClosed { event_id: e.id, owner: a.owner, ts: t });
-    Ok(())
+    emit!(AccountClosed { event_id: e.id, owner: a.owner, ts: t, refund_to: refund });
+    a.close(dest)
 }

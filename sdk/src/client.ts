@@ -210,10 +210,23 @@ export class IfOnlyClient {
     return this.program.methods.setParams(args).accountsPartial({ admin, config: this.configPda() }).instruction();
   }
 
-  /** v2 guards. Zero values mean the defaults (120 s, 200 bps, 60,000 USDC); resolverAllow default = none. */
+  /**
+   * v2/v3 guards. Zero values mean the defaults (120 s, 200 bps, 60,000 USDC); resolverAllow default = none.
+   * v3: minFreeBps (vault free-USDC floor, bps of book), swapFeeRampPct + swapFeeMaxBps (swap fee rising to
+   * resolution) and swapCutoffMin (seconds); all 0 = off. set_guards writes every field: start from guardsFromConfig().
+   */
   async setGuardsIx(
     admin: PublicKey,
-    args: { maxStalenessRisk: Num; maxConfBps: number; maxAllocKeeper: Num; resolverAllow?: PublicKey },
+    args: {
+      maxStalenessRisk: Num;
+      maxConfBps: number;
+      maxAllocKeeper: Num;
+      resolverAllow?: PublicKey;
+      minFreeBps?: number;
+      swapFeeRampPct?: number;
+      swapFeeMaxBps?: number;
+      swapCutoffMin?: number;
+    },
   ) {
     return this.program.methods
       .setGuards({
@@ -221,6 +234,10 @@ export class IfOnlyClient {
         maxConfBps: args.maxConfBps,
         maxAllocKeeper: bn(args.maxAllocKeeper),
         resolverAllow: args.resolverAllow ?? PublicKey.default,
+        minFreeBps: args.minFreeBps ?? 0,
+        swapFeeRampPct: args.swapFeeRampPct ?? 0,
+        swapFeeMaxBps: args.swapFeeMaxBps ?? 0,
+        swapCutoffMin: args.swapCutoffMin ?? 0,
       })
       .accountsPartial({ admin, config: this.configPda() })
       .instruction();
@@ -417,6 +434,14 @@ export class IfOnlyClient {
       .instruction();
   }
 
+  /** v3: open_account with a separate rent payer (e.g. a fee relayer). Both sign; the rent goes back to the payer on close. */
+  async openAccountV2Ix(owner: PublicKey, payer: PublicKey, eventId: Num) {
+    return this.program.methods
+      .openAccountV2()
+      .accountsPartial({ owner, payer, event: this.eventPda(eventId), acct: this.accountPda(eventId, owner) })
+      .instruction();
+  }
+
   /**
    * Permissionless after resolve_ts. `priceUpdate` is a Full-verified PriceUpdateV2 account for the condition
    * feed holding the first Pyth update at or after resolve_ts (prev_publish_time < resolve_ts <= publish_time),
@@ -446,11 +471,29 @@ export class IfOnlyClient {
       .instruction();
   }
 
-  /** Owner: closes an empty (or landed) WorldAccount and refunds its rent. */
-  async closeAccountIx(owner: PublicKey, eventId: Num) {
+  /**
+   * Owner: closes an empty (or landed) WorldAccount and refunds its rent to whoever paid it (v3). Pass
+   * `rentPayer` (WorldAccount.rentPayer) or let it be read from chain; it is appended when it is not the owner.
+   */
+  async closeAccountIx(owner: PublicKey, eventId: Num, rentPayer?: PublicKey) {
+    let payer = rentPayer;
+    if (!payer) {
+      const a = await this.program.account.worldAccount.fetchNullable(this.accountPda(eventId, owner));
+      payer = (a as any)?.rentPayer as PublicKey | undefined;
+    }
+    const extra = payer && !payer.equals(PublicKey.default) && !payer.equals(owner) ? [{ pubkey: payer, isSigner: false, isWritable: true }] : [];
     return this.program.methods
       .closeAccount()
       .accountsPartial({ owner, event: this.eventPda(eventId), acct: this.accountPda(eventId, owner) })
+      .remainingAccounts(extra)
+      .instruction();
+  }
+
+  /** v3, the rent payer: closes an empty or landed account it paid for and takes the rent back. */
+  async reclaimRentIx(payer: PublicKey, eventId: Num, owner: PublicKey) {
+    return this.program.methods
+      .reclaimRent()
+      .accountsPartial({ payer, event: this.eventPda(eventId), acct: this.accountPda(eventId, owner) })
       .instruction();
   }
 
@@ -551,6 +594,24 @@ export class IfOnlyClient {
       .instruction();
   }
 
+  /**
+   * v3: a trade bounded by the worst acceptable fill price (6dp): the highest fill for a buy, the lowest for a sell.
+   * Compute it with perp.quoteFill at signing and perp.worstPrice(fill, sizeDelta, toleranceBps).
+   */
+  async tradeV2Ix(
+    owner: PublicKey,
+    eventId: Num,
+    p: { world: 0 | 1; marketIdx: number; sizeDelta: Num; worstPrice: Num },
+    event?: EventAccount,
+  ) {
+    const e = await this.ev(eventId, event);
+    return this.program.methods
+      .tradeV2(p.world, p.marketIdx, bn(p.sizeDelta), bn(p.worstPrice))
+      .accountsPartial({ owner, config: this.configPda(), event: this.eventPda(eventId), acct: this.accountPda(eventId, owner) })
+      .remainingAccounts(await this.priceAccounts(e))
+      .instruction();
+  }
+
   async liquidateIx(liquidator: PublicKey, eventId: Num, owner: PublicKey, world: 0 | 1, event?: EventAccount) {
     const e = await this.ev(eventId, event);
     return this.program.methods
@@ -572,13 +633,33 @@ export class IfOnlyClient {
    * Lands `owner`'s winning-world balance and positions into Reality. The owner can land at once; anyone
    * else 10 minutes after resolution. Reality's price accounts are appended (read-only) for the guards.
    */
-  async landIx(cranker: PublicKey, eventId: Num, owner: PublicKey, reality?: EventAccount) {
+  async landIx(cranker: PublicKey, eventId: Num, owner: PublicKey, reality?: EventAccount, event?: EventAccount) {
+    return this.landAny(cranker, null, eventId, owner, reality, event);
+  }
+
+  /**
+   * v3: land with a separate payer for the owner's Reality account (e.g. a fee relayer for a wallet with no SOL).
+   * The payer is recorded as the account's rent payer and gets the rent back on close.
+   */
+  async landV2Ix(cranker: PublicKey, payer: PublicKey, eventId: Num, owner: PublicKey, reality?: EventAccount, event?: EventAccount) {
+    return this.landAny(cranker, payer, eventId, owner, reality, event);
+  }
+
+  /** Remaining accounts of land: Reality's prices, or (v3) the event's own prices for a creator-funded event. */
+  async landPriceAccounts(eventId: Num, reality?: EventAccount, event?: EventAccount) {
+    const e = await this.ev(eventId, event);
+    if ((e as any).creatorFunded) return this.priceAccounts(e, false);
+    return this.priceAccounts(reality ?? (await this.event(REALITY_ID)), false);
+  }
+
+  private async landAny(cranker: PublicKey, payer: PublicKey | null, eventId: Num, owner: PublicKey, reality?: EventAccount, event?: EventAccount) {
     const t = await this.tokenAccounts();
-    const re = reality ?? (await this.event(REALITY_ID));
-    return this.program.methods
-      .land()
+    const rem = await this.landPriceAccounts(eventId, reality, event);
+    const m = payer ? this.program.methods.landV2() : this.program.methods.land();
+    return (m as any)
       .accountsPartial({
         cranker,
+        ...(payer ? { payer } : {}),
         config: this.configPda(),
         event: this.eventPda(eventId),
         acct: this.accountPda(eventId, owner),
@@ -590,8 +671,8 @@ export class IfOnlyClient {
         usdcMint: t.usdcMint,
         tokenProgram: t.tokenProgram,
       })
-      .remainingAccounts(await this.priceAccounts(re, false))
-      .instruction();
+      .remainingAccounts(rem)
+      .instruction() as Promise<TransactionInstruction>;
   }
 
   /** Permissionless, once every account has landed: moves the vault/protocol ledgers into Reality. */
@@ -648,6 +729,26 @@ export function paramsFromConfig(c: ConfigAccount): ParamsArgs {
     paused: c.paused,
   };
 }
+
+/** Current guards from a decoded config, to edit and pass to setGuardsIx (set_guards writes every field). */
+export function guardsFromConfig(c: ConfigAccount) {
+  const x = c as any;
+  return {
+    maxStalenessRisk: x.maxStalenessRisk,
+    maxConfBps: x.maxConfBps,
+    maxAllocKeeper: x.maxAllocKeeper,
+    resolverAllow: x.resolverAllow as PublicKey,
+    minFreeBps: Number(x.minFreeBps ?? 0),
+    swapFeeRampPct: Number(x.swapFeeRampPct ?? 0),
+    swapFeeMaxBps: Number(x.swapFeeMaxBps ?? 0),
+    swapCutoffMin: Number(x.swapCutoffMin ?? 0),
+  };
+}
+
+/** v3: oracle events resolve from history only this long after resolve_ts (before that only the canonical update). */
+export const RESOLVE_FALLBACK_DELAY = 300;
+/** v3: at landing, a balance below this (6dp) with no positions and no Reality account goes to the event vault. */
+export const LAND_DUST = 1_000_000n;
 
 /** Oracle price history in time order. */
 export function oracleHistory(o: OracleAccount): { ts: number; price: bigint }[] {

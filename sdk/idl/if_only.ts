@@ -186,6 +186,9 @@ export type IfOnly = {
     },
     {
       "name": "closeAccount",
+      "docs": [
+        "Remaining account 0 (v3, when someone else paid the rent): the account's rent payer, writable."
+      ],
       "discriminator": [
         125,
         255,
@@ -900,6 +903,195 @@ export type IfOnly = {
       "args": []
     },
     {
+      "name": "landV2",
+      "docs": [
+        "v3: `land` with a separate payer for the owner's Reality account (the fee relayer for a wallet with no",
+        "SOL); the payer is recorded and gets the rent back when the account closes."
+      ],
+      "discriminator": [
+        215,
+        86,
+        253,
+        216,
+        234,
+        215,
+        99,
+        231
+      ],
+      "accounts": [
+        {
+          "name": "cranker",
+          "docs": [
+            "The owner, or anyone after LAND_OWNER_WINDOW."
+          ],
+          "signer": true
+        },
+        {
+          "name": "payer",
+          "docs": [
+            "v3: pays for the owner's Reality account if one is needed (e.g. the fee relayer) and is recorded as its",
+            "rent payer, so the rent goes back to it when the account closes."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "event",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "event"
+              }
+            ]
+          }
+        },
+        {
+          "name": "acct",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  99,
+                  99,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "event"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner"
+        },
+        {
+          "name": "reality",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "realityAcct",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  99,
+                  99,
+                  116
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "realityEscrow",
+          "writable": true
+        },
+        {
+          "name": "usdcMint"
+        },
+        {
+          "name": "tokenProgram"
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "landVault",
       "discriminator": [
         237,
@@ -1333,6 +1525,90 @@ export type IfOnly = {
       "args": []
     },
     {
+      "name": "openAccountV2",
+      "docs": [
+        "v3: open_account with a separate rent payer (e.g. the fee relayer); only the payer gets the rent back."
+      ],
+      "discriminator": [
+        45,
+        190,
+        110,
+        102,
+        197,
+        186,
+        203,
+        81
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "payer",
+          "docs": [
+            "Pays the rent (e.g. the fee relayer, so a wallet with no SOL can trade); close_account refunds it here."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "event",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "event"
+              }
+            ]
+          }
+        },
+        {
+          "name": "acct",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  99,
+                  99,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "event"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "postPrice",
       "docs": [
         "Keeper/admin fallback for oracles with the manual source (local validator, tests)."
@@ -1459,6 +1735,83 @@ export type IfOnly = {
           "name": "swapQuote"
         }
       }
+    },
+    {
+      "name": "reclaimRent",
+      "docs": [
+        "v3: the rent payer closes an empty or landed account it paid for and takes its rent back."
+      ],
+      "discriminator": [
+        218,
+        200,
+        19,
+        197,
+        227,
+        89,
+        192,
+        22
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "docs": [
+            "The account's recorded rent payer."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "event",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "event"
+              }
+            ]
+          }
+        },
+        {
+          "name": "acct",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  99,
+                  99,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "event"
+              },
+              {
+                "kind": "account",
+                "path": "acct.owner",
+                "account": "worldAccount"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
     },
     {
       "name": "resolveManual",
@@ -2204,6 +2557,116 @@ export type IfOnly = {
         {
           "name": "maxSlippageBps",
           "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "tradeV2",
+      "docs": [
+        "v3: `trade` bounded by the worst acceptable fill price (highest for a buy, lowest for a sell)."
+      ],
+      "discriminator": [
+        177,
+        35,
+        135,
+        57,
+        241,
+        141,
+        236,
+        59
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true,
+          "relations": [
+            "acct"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "event",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "event"
+              }
+            ]
+          }
+        },
+        {
+          "name": "acct",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  99,
+                  99,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "event"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "world",
+          "type": "u8"
+        },
+        {
+          "name": "marketIdx",
+          "type": "u8"
+        },
+        {
+          "name": "sizeDelta",
+          "type": "i64"
+        },
+        {
+          "name": "worstPrice",
+          "type": "u64"
         }
       ]
     },
@@ -3358,6 +3821,41 @@ export type IfOnly = {
       "code": 6081,
       "name": "liquidationCapped",
       "msg": "Nothing could be liquidated within the premium cap"
+    },
+    {
+      "code": 6082,
+      "name": "rentPayerMismatch",
+      "msg": "The rent refund must go to the account's rent payer (pass it as remaining account 0)"
+    },
+    {
+      "code": 6083,
+      "name": "liquidationSameSlot",
+      "msg": "This market had a risk-increasing trade in this slot; liquidate in a later slot"
+    },
+    {
+      "code": 6084,
+      "name": "worstPriceExceeded",
+      "msg": "The fill is worse than your worst acceptable price"
+    },
+    {
+      "code": 6085,
+      "name": "fallbackTooEarly",
+      "msg": "Without the canonical Pyth update, oracle events resolve from history only 300 s after resolve_ts"
+    },
+    {
+      "code": 6086,
+      "name": "vaultFreeFloor",
+      "msg": "The vault must keep its free USDC floor after an allocation"
+    },
+    {
+      "code": 6087,
+      "name": "notRentPayer",
+      "msg": "Only the account's rent payer can reclaim its rent"
+    },
+    {
+      "code": 6088,
+      "name": "tradeAfterLiquidation",
+      "msg": "This market had a liquidation in this slot; trade in a later slot"
     }
   ],
   "types": [
@@ -3377,6 +3875,13 @@ export type IfOnly = {
           {
             "name": "ts",
             "type": "i64"
+          },
+          {
+            "name": "refundTo",
+            "docs": [
+              "v3 (appended): where the rent went."
+            ],
+            "type": "pubkey"
           }
         ]
       }
@@ -3397,6 +3902,13 @@ export type IfOnly = {
           {
             "name": "ts",
             "type": "i64"
+          },
+          {
+            "name": "payer",
+            "docs": [
+              "v3 (appended): who paid the rent."
+            ],
+            "type": "pubkey"
           }
         ]
       }
@@ -3617,11 +4129,37 @@ export type IfOnly = {
             "type": "pubkey"
           },
           {
+            "name": "minFreeBps",
+            "docs": [
+              "v3: vault allocations must leave free_usdc >= min_free_bps of book value (0 = no floor)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "swapFeeRampPct",
+            "docs": [
+              "v3: the swap fee rises linearly over the pool's life by this percent of the base fee",
+              "(fee = base·(1 + ramp_pct/100·elapsed/life)), capped at `swap_fee_max_bps` (0 = no ramp)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "swapFeeMaxBps",
+            "type": "u16"
+          },
+          {
+            "name": "swapCutoffMin",
+            "docs": [
+              "v3: oracle-event swaps stop at least this many seconds before resolve_ts (0 = SWAP_CUTOFF_MIN)."
+            ],
+            "type": "u16"
+          },
+          {
             "name": "padding",
             "type": {
               "array": [
                 "u8",
-                14
+                6
               ]
             }
           }
@@ -4027,11 +4565,37 @@ export type IfOnly = {
             "type": "i64"
           },
           {
+            "name": "lastRiskSlot",
+            "docs": [
+              "v3: last slot with a risk-increasing trade per market (any world). Liquidations of a position in that",
+              "market wait for a later slot, so one transaction cannot push the skew, liquidate and unwind."
+            ],
+            "type": {
+              "array": [
+                "u64",
+                3
+              ]
+            }
+          },
+          {
+            "name": "lastLiqSlot",
+            "docs": [
+              "v3: low 32 bits of the last slot with a liquidation per market. No trade in that market follows in the",
+              "same slot, so a liquidation and the unwind of a push cannot share a bundle."
+            ],
+            "type": {
+              "array": [
+                "u32",
+                3
+              ]
+            }
+          },
+          {
             "name": "padding",
             "type": {
               "array": [
                 "u8",
-                47
+                11
               ]
             }
           }
@@ -4177,6 +4741,31 @@ export type IfOnly = {
               "Allowlisted manual resolver besides the admin and keeper (Pubkey::default() = none)."
             ],
             "type": "pubkey"
+          },
+          {
+            "name": "minFreeBps",
+            "docs": [
+              "v3: free USDC floor for vault allocations, bps of book value (0 = none)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "swapFeeRampPct",
+            "docs": [
+              "v3: swap fee ramp over the pool's life, percent of the base fee (0 = flat), and its cap in bps."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "swapFeeMaxBps",
+            "type": "u16"
+          },
+          {
+            "name": "swapCutoffMin",
+            "docs": [
+              "v3: shortest lead (seconds) between the oracle-event swap cut-off and resolve_ts (0 = 60 s)."
+            ],
+            "type": "u16"
           }
         ]
       }
@@ -4270,6 +4859,31 @@ export type IfOnly = {
           {
             "name": "ts",
             "type": "i64"
+          },
+          {
+            "name": "haircut",
+            "docs": [
+              "v3 (appended): profit the paying vault could not pay (netting in Reality, or cash settlement)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "dustSwept",
+            "docs": [
+              "v3: balance below LAND_DUST swept to the event vault instead of opening a Reality account."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "settledN",
+            "docs": [
+              "v3: positions cash-settled at the oracle inside a creator-funded event, and their pnl."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "settledPnl",
+            "type": "i64"
           }
         ]
       }
@@ -4330,6 +4944,13 @@ export type IfOnly = {
           {
             "name": "ts",
             "type": "i64"
+          },
+          {
+            "name": "haircut",
+            "docs": [
+              "v3 (appended): profit the world vault could not pay."
+            ],
+            "type": "u64"
           }
         ]
       }
@@ -5410,11 +6031,19 @@ export type IfOnly = {
             "type": "bool"
           },
           {
+            "name": "rentPayer",
+            "docs": [
+              "v3: who paid the account's rent (open_account_v2 payer, or the land cranker for a Reality account).",
+              "close_account refunds the rent to it. Pubkey::default() (accounts opened before v3) means the owner."
+            ],
+            "type": "pubkey"
+          },
+          {
             "name": "padding",
             "type": {
               "array": [
                 "u8",
-                63
+                31
               ]
             }
           }

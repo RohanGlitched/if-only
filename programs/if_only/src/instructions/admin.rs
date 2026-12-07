@@ -278,16 +278,29 @@ pub struct GuardsArgs {
     pub max_alloc_keeper: u64,
     /// Allowlisted manual resolver besides the admin and keeper (Pubkey::default() = none).
     pub resolver_allow: Pubkey,
+    /// v3: free USDC floor for vault allocations, bps of book value (0 = none).
+    pub min_free_bps: u16,
+    /// v3: swap fee ramp over the pool's life, percent of the base fee (0 = flat), and its cap in bps.
+    pub swap_fee_ramp_pct: u16,
+    pub swap_fee_max_bps: u16,
+    /// v3: shortest lead (seconds) between the oracle-event swap cut-off and resolve_ts (0 = 60 s).
+    pub swap_cutoff_min: u16,
 }
 
 pub fn handle_set_guards(ctx: Context<SetParams>, a: GuardsArgs) -> Result<()> {
     require!(a.max_staleness_risk >= 0 && a.max_staleness_risk <= 3_600, IfOnlyError::BadParams);
     require!(a.max_conf_bps <= 10_000, IfOnlyError::BadParams);
+    require!(a.min_free_bps <= 5_000, IfOnlyError::BadParams);
+    require!(a.swap_fee_max_bps <= 1_000 && a.swap_fee_ramp_pct <= 10_000 && a.swap_cutoff_min <= 7_200, IfOnlyError::BadParams);
     let c = &mut ctx.accounts.config;
     c.max_staleness_risk = a.max_staleness_risk;
     c.max_conf_bps = a.max_conf_bps;
     c.max_alloc_keeper = a.max_alloc_keeper;
     c.resolver_allow = a.resolver_allow;
+    c.min_free_bps = a.min_free_bps;
+    c.swap_fee_ramp_pct = a.swap_fee_ramp_pct;
+    c.swap_fee_max_bps = a.swap_fee_max_bps;
+    c.swap_cutoff_min = a.swap_cutoff_min;
     emit!(ConfigUpdated { admin: c.admin, keeper: c.keeper, protocol: c.protocol, paused: c.paused, ts: now()? });
     Ok(())
 }

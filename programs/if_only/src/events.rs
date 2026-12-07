@@ -85,6 +85,8 @@ pub struct AccountOpened {
     pub event_id: u64,
     pub owner: Pubkey,
     pub ts: i64,
+    /// v3 (appended): who paid the rent.
+    pub payer: Pubkey,
 }
 
 #[event]
@@ -177,6 +179,8 @@ pub struct Liquidated {
     pub bad_debt: u64,
     pub bal_after: i64,
     pub ts: i64,
+    /// v3 (appended): profit the world vault could not pay.
+    pub haircut: u64,
 }
 
 #[event]
@@ -205,6 +209,13 @@ pub struct Landed {
     pub realized_on_net: i64,
     pub reality_bal_after: i64,
     pub ts: i64,
+    /// v3 (appended): profit the paying vault could not pay (netting in Reality, or cash settlement).
+    pub haircut: u64,
+    /// v3: balance below LAND_DUST swept to the event vault instead of opening a Reality account.
+    pub dust_swept: u64,
+    /// v3: positions cash-settled at the oracle inside a creator-funded event, and their pnl.
+    pub settled_n: u8,
+    pub settled_pnl: i64,
 }
 
 #[event]
@@ -249,4 +260,6 @@ pub struct AccountClosed {
     pub event_id: u64,
     pub owner: Pubkey,
     pub ts: i64,
+    /// v3 (appended): where the rent went.
+    pub refund_to: Pubkey,
 }

@@ -34,8 +34,8 @@ describe("resolution", () => {
     h.fails(await resolve(h.priceUpdate(1, 60_000, R + 3, R - 1, { partial: true })), "PythNotVerified");
     h.fails(await resolve(h.priceUpdate(1, 60_000, R + 3, R - 1, { feedHex: "11".repeat(32) })), "PythFeedMismatch");
     h.fails(await resolve(h.priceUpdate(1, 60_000, R + 3, R - 1, { owner: Keypair.generate().publicKey })), "PythNotPriceUpdate");
-    // Nothing passed.
-    h.fails(await h.send([await h.sdk.resolveOracleIx(id)], [h.admin]), "NoResolutionSample");
+    // Nothing passed: the history fallback only opens 300 s after resolve_ts (v3).
+    h.fails(await h.send([await h.sdk.resolveOracleIx(id)], [h.admin]), "FallbackTooEarly");
 
     // The unique update with prev_publish_time < R <= publish_time decides (NO).
     const r = h.ok(await resolve(h.priceUpdate(1, 60_000, R + 3, R - 1)));
@@ -57,7 +57,7 @@ describe("resolution", () => {
     h.fails(await resolve(h.priceUpdate(1, 62_000, R, R - 1)), "EventNotOpen");
   });
 
-  it("without the canonical update, the first sample at or after resolve_ts decides", async () => {
+  it("without the canonical update, the earliest sample at or after resolve_ts decides, from resolve_ts + 300 s", async () => {
     const id = await h.createEvent({ kind: 0, assets: [0], condAsset: 1, condCmp: 0, condThreshold: 61_000n * USD, resolveIn: HOUR, closeIn: HOUR });
     const R = Number(big((await h.fetchEvent(id)).resolveTs));
     const sample = async () => h.ok(await h.send([await h.sdk.sampleIx(1)], [h.admin]));
@@ -70,9 +70,30 @@ describe("resolution", () => {
     await h.setTime(R + 20);
     h.setPrice(1, 63_000); // later sample: ignored
     await sample();
+    // v3: before resolve_ts + 300 the fallback is closed, whoever cranks.
+    h.fails(await h.send([await h.sdk.resolveOracleIx(id)], [h.admin]), "FallbackTooEarly");
+    await h.setTime(R + 299);
+    h.fails(await h.send([await h.sdk.resolveOracleIx(id)], [h.admin]), "FallbackTooEarly");
+    await h.setTime(R + 300);
+    h.setPrice(1, 64_000); // a sample taken while resolving: still ignored, the earliest one decides
+    await sample();
     const ev = h.event(h.ok(await h.send([await h.sdk.resolveOracleIx(id)], [h.admin])), "Resolved");
     expect(ev.outcome).to.equal(1);
     expect(Number(big(ev.sampleTs))).to.equal(R + 10);
+  });
+
+  it("inside the 300 s window only the canonical update resolves, even when a sample exists", async () => {
+    const id = await h.createEvent({ kind: 0, assets: [0], condAsset: 1, condCmp: 0, condThreshold: 61_000n * USD, resolveIn: HOUR, closeIn: HOUR });
+    const R = Number(big((await h.fetchEvent(id)).resolveTs));
+    await h.setTime(R + 5);
+    h.setPrice(1, 60_000); // a sampled reading that would say NO
+    h.ok(await h.send([await h.sdk.sampleIx(1)], [h.admin]));
+    h.fails(await h.send([await h.sdk.resolveOracleIx(id)], [h.admin]), "FallbackTooEarly");
+    // The canonical update says YES, and it wins.
+    const pu = h.priceUpdate(1, 62_000, R + 1, R - 1);
+    const ev = h.event(h.ok(await h.send([await h.sdk.resolveOracleIx(id, pu)], [h.admin])), "Resolved");
+    expect(ev.outcome).to.equal(0);
+    expect(Number(big(ev.sampleTs))).to.equal(R + 1);
   });
 
   it("with neither, only the admin resolves, an hour later", async () => {

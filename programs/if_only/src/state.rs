@@ -31,6 +31,12 @@ pub const REALITY_ID: u64 = 0;
 
 /// How far after `resolve_ts` an oracle sample may be and still resolve the event.
 pub const RESOLVE_WINDOW: i64 = 300;
+/// v3: the history-sample fallback resolves only this long after `resolve_ts`. Until then only the canonical
+/// Pyth update (prev_publish_time < resolve_ts <= publish_time) resolves, so it always wins the race.
+pub const RESOLVE_FALLBACK_DELAY: i64 = 300;
+/// v3: at landing, an account with no positions and a balance below this (USD 6dp) gets no Reality account:
+/// the dust goes to the event's vault ledger, so nobody can make the cranker pay rent for dust accounts.
+pub const LAND_DUST: i64 = 1_000_000;
 /// After this long past `resolve_ts` with no resolution, the admin may resolve an oracle event by hand.
 pub const ORACLE_FALLBACK_DELAY: i64 = 3_600;
 /// Minimum spacing of oracle history samples.
@@ -130,7 +136,15 @@ pub struct Config {
     pub max_alloc_keeper: u64,
     /// A resolver allowed for manual events besides the admin and the keeper (default = none).
     pub resolver_allow: Pubkey,
-    pub padding: [u8; 14],
+    /// v3: vault allocations must leave free_usdc >= min_free_bps of book value (0 = no floor).
+    pub min_free_bps: u16,
+    /// v3: the swap fee rises linearly over the pool's life by this percent of the base fee
+    /// (fee = base·(1 + ramp_pct/100·elapsed/life)), capped at `swap_fee_max_bps` (0 = no ramp).
+    pub swap_fee_ramp_pct: u16,
+    pub swap_fee_max_bps: u16,
+    /// v3: oracle-event swaps stop at least this many seconds before resolve_ts (0 = SWAP_CUTOFF_MIN).
+    pub swap_cutoff_min: u16,
+    pub padding: [u8; 6],
 }
 
 impl Config {
@@ -151,6 +165,22 @@ impl Config {
         } else {
             DEFAULT_MAX_ALLOC_KEEPER
         }
+    }
+    /// Swap fee in bps at time `t` for a pool that started at `t0` and resolves at `resolve_ts`.
+    pub fn swap_fee_at(&self, t0: i64, resolve_ts: i64, t: i64) -> u16 {
+        let base = self.swap_fee_bps as u128;
+        if self.swap_fee_ramp_pct == 0 || self.swap_fee_max_bps == 0 {
+            return self.swap_fee_bps;
+        }
+        let life = resolve_ts.saturating_sub(t0).max(1) as u128;
+        let elapsed = t.saturating_sub(t0).clamp(0, life as i64) as u128;
+        let f = base + base * self.swap_fee_ramp_pct as u128 * elapsed / (100 * life);
+        let cap = (self.swap_fee_max_bps as u128).max(base);
+        f.min(cap) as u16
+    }
+    /// Free USDC the vault must keep after an allocation, given its book value.
+    pub fn free_floor(&self, book: u64) -> u64 {
+        (book as u128 * self.min_free_bps as u128 / BPS as u128) as u64
     }
     pub fn resolver_allowed(&self, k: &Pubkey) -> bool {
         *k == self.admin || *k == self.keeper || (*k == self.resolver_allow && *k != Pubkey::default())
@@ -329,7 +359,13 @@ pub struct Event {
     pub creator_alloc: u64,
     /// Expected vault pnl added to vault.pending_pnl at resolution, reversed at land_vault.
     pub res_vault_pnl: i64,
-    pub padding: [u8; 47],
+    /// v3: last slot with a risk-increasing trade per market (any world). Liquidations of a position in that
+    /// market wait for a later slot, so one transaction cannot push the skew, liquidate and unwind.
+    pub last_risk_slot: [u64; 3],
+    /// v3: low 32 bits of the last slot with a liquidation per market. No trade in that market follows in the
+    /// same slot, so a liquidation and the unwind of a push cannot share a bundle.
+    pub last_liq_slot: [u32; 3],
+    pub padding: [u8; 11],
 }
 
 impl Event {
@@ -341,12 +377,14 @@ impl Event {
     }
     /// Swaps stop at this time: close_ts, and for oracle events also the last quarter of the pool's life
     /// (between 60 s and 2 h before resolve_ts), when the pool's odds lag the oracle the most.
-    pub fn swap_cutoff(&self) -> i64 {
+    /// v3: `min_lead` (config.swap_cutoff_min) raises the shortest lead before resolve_ts.
+    pub fn swap_cutoff(&self, min_lead: i64) -> i64 {
         if self.kind != KIND_ORACLE {
             return self.close_ts;
         }
         let life = self.resolve_ts.saturating_sub(self.pool_t0).max(0);
-        let lead = (life / SWAP_CUTOFF_DIV).clamp(SWAP_CUTOFF_MIN, SWAP_CUTOFF_MAX);
+        let lo = SWAP_CUTOFF_MIN.max(min_lead);
+        let lead = (life / SWAP_CUTOFF_DIV).clamp(SWAP_CUTOFF_MIN, SWAP_CUTOFF_MAX).max(lo);
         self.close_ts.min(self.resolve_ts.saturating_sub(lead))
     }
 }
@@ -376,7 +414,10 @@ pub struct WorldAccount {
     pub created_ts: i64,
     /// Never funded: not counted in event.n_open, so it never blocks land_vault.
     pub idle: bool,
-    pub padding: [u8; 63],
+    /// v3: who paid the account's rent (open_account_v2 payer, or the land cranker for a Reality account).
+    /// close_account refunds the rent to it. Pubkey::default() (accounts opened before v3) means the owner.
+    pub rent_payer: Pubkey,
+    pub padding: [u8; 31],
 }
 
 impl WorldAccount {
@@ -393,10 +434,19 @@ impl WorldAccount {
             fees_paid: 0,
             created_ts: 0,
             idle: false,
-            padding: [0; 63],
+            rent_payer: Pubkey::default(),
+            padding: [0; 31],
         }
     }
     pub fn has_positions(&self, w: usize) -> bool {
         self.pos[w].iter().any(|p| p.size != 0)
+    }
+    /// Where close_account sends the rent.
+    pub fn refund_to(&self) -> Pubkey {
+        if self.rent_payer == Pubkey::default() {
+            self.owner
+        } else {
+            self.rent_payer
+        }
     }
 }

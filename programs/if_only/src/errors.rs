@@ -167,4 +167,19 @@ pub enum IfOnlyError {
     SwapsClosed,
     #[msg("Nothing could be liquidated within the premium cap")]
     LiquidationCapped,
+    // ---- added in v3
+    #[msg("The rent refund must go to the account's rent payer (pass it as remaining account 0)")]
+    RentPayerMismatch,
+    #[msg("This market had a risk-increasing trade in this slot; liquidate in a later slot")]
+    LiquidationSameSlot,
+    #[msg("The fill is worse than your worst acceptable price")]
+    WorstPriceExceeded,
+    #[msg("Without the canonical Pyth update, oracle events resolve from history only 300 s after resolve_ts")]
+    FallbackTooEarly,
+    #[msg("The vault must keep its free USDC floor after an allocation")]
+    VaultFreeFloor,
+    #[msg("Only the account's rent payer can reclaim its rent")]
+    NotRentPayer,
+    #[msg("This market had a liquidation in this slot; trade in a later slot")]
+    TradeAfterLiquidation,
 }

@@ -43,6 +43,43 @@ pub struct Land<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[derive(Accounts)]
+pub struct LandV2<'info> {
+    /// The owner, or anyone after LAND_OWNER_WINDOW.
+    pub cranker: Signer<'info>,
+    /// v3: pays for the owner's Reality account if one is needed (e.g. the fee relayer) and is recorded as its
+    /// rent payer, so the rent goes back to it when the account closes.
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(seeds = [SEED_CONFIG], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(
+        mut,
+        seeds = [SEED_EVENT, event.id.to_le_bytes().as_ref()],
+        bump = event.bump,
+        constraint = event.id != REALITY_ID @ IfOnlyError::RealityNotAllowed
+    )]
+    pub event: Box<Account<'info, Event>>,
+    #[account(mut, seeds = [SEED_ACCT, event.id.to_le_bytes().as_ref(), owner.key().as_ref()], bump = acct.bump)]
+    pub acct: Box<Account<'info, WorldAccount>>,
+    /// CHECK: only used as a seed; must be the account owner (checked by the acct seeds).
+    pub owner: UncheckedAccount<'info>,
+    #[account(mut, seeds = [SEED_EVENT, REALITY_ID_BYTES.as_ref()], bump = reality.bump)]
+    pub reality: Box<Account<'info, Event>>,
+    /// CHECK: the owner's Reality WorldAccount PDA (seeds checked). Created here only when something moves.
+    #[account(mut, seeds = [SEED_ACCT, REALITY_ID_BYTES.as_ref(), owner.key().as_ref()], bump)]
+    pub reality_acct: UncheckedAccount<'info>,
+    #[account(mut, address = event.escrow @ IfOnlyError::WrongEscrow)]
+    pub escrow: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(mut, address = reality.escrow @ IfOnlyError::WrongEscrow)]
+    pub reality_escrow: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(address = config.usdc_mint @ IfOnlyError::WrongMint)]
+    pub usdc_mint: Box<InterfaceAccount<'info, Mint>>,
+    #[account(address = config.token_program @ IfOnlyError::WrongTokenProgram)]
+    pub token_program: Interface<'info, TokenInterface>,
+    pub system_program: Program<'info, System>,
+}
+
 /// Moves an account's winning-world balance (minus the land fee) and positions into its Reality account.
 /// Positions keep their entry prices and net with existing Reality positions.
 ///
@@ -51,22 +88,93 @@ pub struct Land<'info> {
 /// kept; only an account with no positions has its debt absorbed by the event vault.
 /// Guards: Reality's premium cap and its vault guard (counting the event vault that is about to land) must
 /// hold after the move, unless LAND_FORCE_AFTER has passed since resolution.
-/// Remaining accounts (only when positions move): Reality's price accounts, as for a Reality trade.
-pub fn handle_land<'info>(ctx: Context<'_, '_, 'info, 'info, Land<'info>>) -> Result<()> {
+/// v3:
+/// - The cranker pays for a new Reality account and is recorded as its rent payer (land_v2: a separate payer).
+/// - No positions and 0 < balance < LAND_DUST, with no Reality account yet: the dust goes to the event's vault
+///   ledger and no account is created.
+/// - Creator-funded events: positions are cash-settled at the oracle inside the event (against the creator's
+///   ledger) and only cash lands, so Reality's LP vault never inherits their pnl.
+/// Remaining accounts: Reality's price accounts when positions move; for creator-funded events with
+/// positions, the event's own price accounts instead.
+pub fn handle_land<'info>(mut ctx: Context<'_, '_, 'info, 'info, Land<'info>>) -> Result<()> {
+    let payer = ctx.accounts.cranker.to_account_info();
+    let sys = ctx.accounts.system_program.to_account_info();
+    let ra = ctx.accounts.reality_acct.to_account_info();
+    let a = &mut ctx.accounts;
+    land_core(LandIo {
+        cranker: a.cranker.key(),
+        payer: &payer,
+        config: &a.config,
+        event: &mut a.event,
+        acct: &mut a.acct,
+        reality: &mut a.reality,
+        reality_acct: &ra,
+        reality_bump: ctx.bumps.reality_acct,
+        escrow: &mut a.escrow,
+        reality_escrow: &mut a.reality_escrow,
+        usdc_mint: &a.usdc_mint,
+        token_program: &a.token_program,
+        system_program: &sys,
+        rem: ctx.remaining_accounts,
+        program_id: ctx.program_id,
+    })
+}
+
+pub fn handle_land_v2<'info>(mut ctx: Context<'_, '_, 'info, 'info, LandV2<'info>>) -> Result<()> {
+    let payer = ctx.accounts.payer.to_account_info();
+    let sys = ctx.accounts.system_program.to_account_info();
+    let ra = ctx.accounts.reality_acct.to_account_info();
+    let a = &mut ctx.accounts;
+    land_core(LandIo {
+        cranker: a.cranker.key(),
+        payer: &payer,
+        config: &a.config,
+        event: &mut a.event,
+        acct: &mut a.acct,
+        reality: &mut a.reality,
+        reality_acct: &ra,
+        reality_bump: ctx.bumps.reality_acct,
+        escrow: &mut a.escrow,
+        reality_escrow: &mut a.reality_escrow,
+        usdc_mint: &a.usdc_mint,
+        token_program: &a.token_program,
+        system_program: &sys,
+        rem: ctx.remaining_accounts,
+        program_id: ctx.program_id,
+    })
+}
+
+struct LandIo<'a, 'info> {
+    cranker: Pubkey,
+    payer: &'a AccountInfo<'info>,
+    config: &'a Account<'info, Config>,
+    event: &'a mut Account<'info, Event>,
+    acct: &'a mut Account<'info, WorldAccount>,
+    reality: &'a mut Account<'info, Event>,
+    reality_acct: &'a AccountInfo<'info>,
+    reality_bump: u8,
+    escrow: &'a mut InterfaceAccount<'info, TokenAccount>,
+    reality_escrow: &'a mut InterfaceAccount<'info, TokenAccount>,
+    usdc_mint: &'a InterfaceAccount<'info, Mint>,
+    token_program: &'a Interface<'info, TokenInterface>,
+    system_program: &'a AccountInfo<'info>,
+    rem: &'a [AccountInfo<'info>],
+    program_id: &'a Pubkey,
+}
+
+fn land_core(io: LandIo) -> Result<()> {
     let t = now()?;
-    let cfg = &ctx.accounts.config;
-    let e = &mut ctx.accounts.event;
-    let acct = &mut ctx.accounts.acct;
-    let re = &mut ctx.accounts.reality;
+    let cfg = io.config;
+    let e = io.event;
+    let acct = io.acct;
+    let re = io.reality;
     require!(e.status == STATUS_RESOLVED, IfOnlyError::EventNotResolved);
     require!(!acct.landed, IfOnlyError::AlreadyLanded);
     let owner = acct.owner;
-    if ctx.accounts.cranker.key() != owner {
+    if io.cranker != owner {
         require!(t >= e.resolved_ts.saturating_add(LAND_OWNER_WINDOW), IfOnlyError::LandOwnerWindow);
     }
     let w = e.outcome as usize;
-    let has_pos = acct.has_positions(w);
-    let bal = acct.bal[w];
     let counted = !acct.idle;
     let event_id = e.id;
 
@@ -77,7 +185,36 @@ pub fn handle_land<'info>(ctx: Context<'_, '_, 'info, 'info, Land<'info>>) -> Re
     let mut fee = 0u64;
     let mut moved = 0u64;
     let mut debt = 0u64;
+    let mut haircut = 0u64;
+    let mut dust_swept = 0u64;
+    let mut settled_n = 0u8;
+    let mut settled_pnl: i64 = 0;
     let reality_bal_after;
+
+    // 0. Creator-funded events: cash-settle the positions at the oracle, inside the event.
+    if e.creator_funded && acct.has_positions(w) {
+        let prices = oracle::load_prices(e, io.rem, io.program_id, t, cfg.max_staleness)?;
+        let before = perp::snap(e, &[acct]);
+        for m in 0..e.n_markets as usize {
+            let old = acct.pos[w][m];
+            if old.size == 0 {
+                continue;
+            }
+            let q = old.size.checked_neg().ok_or(IfOnlyError::Overflow)?;
+            let (new, pnl) = perp::apply_fill(old, q, prices.px[m])?;
+            acct.pos[w][m] = new;
+            perp::update_market_world(&mut e.markets[m].worlds[w], old, new)?;
+            let (applied, hc) = perp::settle_pnl(e, acct, w, pnl)?;
+            settled_pnl = settled_pnl.saturating_add(applied);
+            haircut = haircut.saturating_add(hc);
+            settled_n += 1;
+        }
+        perp::check_conservation(&before, e, &[acct], &[w])?;
+    }
+
+    let has_pos = acct.has_positions(w);
+    let bal = acct.bal[w];
+    let ra_info = io.reality_acct;
 
     if !has_pos && bal <= 0 {
         // Nothing to carry over: residual debt (no profits kept) is absorbed by the world vault.
@@ -85,27 +222,28 @@ pub fn handle_land<'info>(ctx: Context<'_, '_, 'info, 'info, Land<'info>>) -> Re
         perp::absorb_bad_debt(e, acct, w)?;
         perp::check_conservation(&before, e, &[acct], &[w])?;
         reality_bal_after = 0;
+    } else if !has_pos && bal < LAND_DUST && ra_info.data_is_empty() {
+        // Dust with no Reality account to receive it: it goes to the event's vault ledger, no rent is spent.
+        let before = perp::snap(e, &[acct]);
+        acct.bal[w] = 0;
+        e.vault_bal[w] = e.vault_bal[w].checked_add(bal).ok_or(IfOnlyError::Overflow)?;
+        perp::check_conservation(&before, e, &[acct], &[w])?;
+        dust_swept = bal as u64;
+        reality_bal_after = 0;
     } else {
-        // The owner's Reality account, created on demand.
-        let ra_info = ctx.accounts.reality_acct.to_account_info();
+        // The owner's Reality account, created on demand and paid by the payer (recorded for the refund).
         if ra_info.data_is_empty() {
-            let bump = [ctx.bumps.reality_acct];
+            let bump = [io.reality_bump];
             let seeds: &[&[u8]] = &[SEED_ACCT, REALITY_ID_BYTES.as_ref(), owner.as_ref(), &bump];
-            create_pda(
-                &ctx.accounts.cranker.to_account_info(),
-                &ra_info,
-                &ctx.accounts.system_program.to_account_info(),
-                ctx.program_id,
-                8 + WorldAccount::INIT_SPACE,
-                seeds,
-            )?;
+            create_pda(io.payer, ra_info, io.system_program, io.program_id, 8 + WorldAccount::INIT_SPACE, seeds)?;
             let mut fresh = WorldAccount::empty();
-            init_world_account(&mut fresh, re, owner, ctx.bumps.reality_acct, t);
+            init_world_account(&mut fresh, re, owner, io.reality_bump, t);
+            fresh.rent_payer = io.payer.key();
             let mut data = ra_info.try_borrow_mut_data()?;
             let mut cursor: &mut [u8] = &mut data;
             fresh.try_serialize(&mut cursor)?;
         }
-        require_keys_eq!(*ra_info.owner, *ctx.program_id, IfOnlyError::NotOwner);
+        require_keys_eq!(*ra_info.owner, *io.program_id, IfOnlyError::NotOwner);
         let mut ra: WorldAccount = {
             let data = ra_info.try_borrow_data()?;
             WorldAccount::try_deserialize(&mut &data[..])?
@@ -155,8 +293,9 @@ pub fn handle_land<'info>(ctx: Context<'_, '_, 'info, 'info, Land<'info>>) -> Re
             let (new, pnl) = perp::apply_fill(old, p.size, p.entry)?;
             ra.pos[0][r] = new;
             perp::update_market_world(&mut re.markets[r].worlds[0], old, new)?;
-            let (applied, _) = perp::settle_pnl(re, &mut ra, 0, pnl)?;
+            let (applied, hc) = perp::settle_pnl(re, &mut ra, 0, pnl)?;
             realized_on_net = realized_on_net.saturating_add(applied);
+            haircut = haircut.saturating_add(hc);
             sizes[m] = p.size;
             entries[m] = p.entry;
             moved_n += 1;
@@ -175,9 +314,11 @@ pub fn handle_land<'info>(ctx: Context<'_, '_, 'info, 'info, Land<'info>>) -> Re
                     IfOnlyError::PremiumCap
                 );
             }
-            let prices = oracle::load_prices(re, ctx.remaining_accounts, ctx.program_id, t, cfg.max_staleness)?;
+            let prices = oracle::load_prices(re, io.rem, io.program_id, t, cfg.max_staleness)?;
             let owed = perp::traders_upnl(re, 0, &prices.px)?.max(0);
-            let backing = re.vault_bal[0] as i128 + e.vault_bal[w].max(0) as i128;
+            // The event vault backs Reality only if it lands there (not for creator-funded events).
+            let ev_backing = if e.creator_funded { 0 } else { e.vault_bal[w].max(0) as i128 };
+            let backing = re.vault_bal[0] as i128 + ev_backing;
             require!(backing >= owed, IfOnlyError::VaultGuard);
         }
 
@@ -194,16 +335,13 @@ pub fn handle_land<'info>(ctx: Context<'_, '_, 'info, 'info, Land<'info>>) -> Re
         e.n_open = e.n_open.saturating_sub(1);
     }
 
-    let escrow_before = ctx.accounts.escrow.amount;
-    let reality_before = ctx.accounts.reality_escrow.amount;
-    {
-        let a = &ctx.accounts;
-        push(&a.escrow, &a.reality_escrow, &a.config, &a.usdc_mint, &a.token_program, moved)?;
-        push(&a.reality_escrow, &a.escrow, &a.config, &a.usdc_mint, &a.token_program, debt)?;
-    }
+    let escrow_before = io.escrow.amount;
+    let reality_before = io.reality_escrow.amount;
+    push(io.escrow, io.reality_escrow, cfg, io.usdc_mint, io.token_program, moved)?;
+    push(io.reality_escrow, io.escrow, cfg, io.usdc_mint, io.token_program, debt)?;
     let net = moved as i128 - debt as i128;
-    check_token_delta(&mut ctx.accounts.escrow, escrow_before, -net)?;
-    check_token_delta(&mut ctx.accounts.reality_escrow, reality_before, net)?;
+    check_token_delta(io.escrow, escrow_before, -net)?;
+    check_token_delta(io.reality_escrow, reality_before, net)?;
     emit!(Landed {
         event_id,
         owner,
@@ -215,7 +353,11 @@ pub fn handle_land<'info>(ctx: Context<'_, '_, 'info, 'info, Land<'info>>) -> Re
         entries,
         realized_on_net,
         reality_bal_after,
-        ts: t
+        ts: t,
+        haircut,
+        dust_swept,
+        settled_n,
+        settled_pnl
     });
     Ok(())
 }

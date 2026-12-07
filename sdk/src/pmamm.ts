@@ -336,15 +336,40 @@ const KIND_ORACLE = 0;
 
 /**
  * When swaps stop (unix seconds), as the program's Event::swap_cutoff: close_ts, and for oracle events also
- * the last quarter of the pool's life (between 60 s and 2 h before resolve_ts).
+ * the last quarter of the pool's life (between 60 s and 2 h before resolve_ts), and (v3) at least
+ * `minLead` = config.swapCutoffMin seconds before resolve_ts.
  */
-export function swapCutoff(e: { kind: number; closeTs: any; resolveTs: any; poolT0: any }): number {
+export function swapCutoff(e: { kind: number; closeTs: any; resolveTs: any; poolT0: any }, minLead = 0): number {
   const close = Number(big(e.closeTs));
   if (e.kind !== KIND_ORACLE) return close;
   const resolve = Number(big(e.resolveTs));
   const life = Math.max(0, resolve - Number(big(e.poolT0)));
-  const lead = Math.min(7_200, Math.max(60, Math.trunc(life / 4)));
+  const lead = Math.max(Math.min(7_200, Math.max(60, Math.trunc(life / 4))), 60, minLead);
   return Math.min(close, resolve - lead);
+}
+
+/**
+ * v3 swap fee in bps at `now`, as the program's Config::swap_fee_at: the base fee rises linearly over the pool's
+ * life by swapFeeRampPct percent of itself, capped at swapFeeMaxBps (ramp off when either is 0).
+ * Pass the result to quoteSwap as swapFeeBps.
+ */
+export function swapFeeAt(
+  cfg: { swapFeeBps: number; swapFeeRampPct?: number; swapFeeMaxBps?: number },
+  pool: { poolT0: any; resolveTs: any },
+  now: number,
+): number {
+  const base = BigInt(cfg.swapFeeBps);
+  const ramp = BigInt(cfg.swapFeeRampPct ?? 0);
+  const max = BigInt(cfg.swapFeeMaxBps ?? 0);
+  if (ramp === 0n || max === 0n) return cfg.swapFeeBps;
+  const t0 = big(pool.poolT0);
+  const life = big(pool.resolveTs) - t0 > 0n ? big(pool.resolveTs) - t0 : 1n;
+  let elapsed = BigInt(Math.trunc(now)) - t0;
+  if (elapsed < 0n) elapsed = 0n;
+  if (elapsed > life) elapsed = life;
+  const f = base + (base * ramp * elapsed) / (100n * life);
+  const cap = max > base ? max : base;
+  return Number(f < cap ? f : cap);
 }
 
 /** P(YES) of a pool right now (decay does not change the price). */

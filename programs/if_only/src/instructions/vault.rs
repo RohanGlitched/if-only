@@ -9,7 +9,7 @@ use crate::state::*;
 use crate::util::{check_token_delta, now, pull, push};
 
 /// free + allocated (book cost) + the expected pnl of events resolved but not landed yet, floored at 0.
-fn book_value(v: &Vault) -> u64 {
+pub fn book_value(v: &Vault) -> u64 {
     let b = v.free_usdc as i128 + v.allocated as i128 + v.pending_pnl as i128;
     b.clamp(0, u64::MAX as i128) as u64
 }
@@ -149,8 +149,10 @@ pub fn handle_vault_allocate(ctx: Context<VaultAllocate>, amount: u64) -> Result
     let escrow_before = ctx.accounts.escrow.amount;
     let before = perp::snap(&ctx.accounts.event, &[]);
     {
+        let floor = ctx.accounts.config.free_floor(book_value(&ctx.accounts.vault));
         let v = &mut ctx.accounts.vault;
         require!(v.free_usdc >= amount, IfOnlyError::VaultInsufficientFree);
+        require!(v.free_usdc - amount >= floor, IfOnlyError::VaultFreeFloor);
         v.free_usdc -= amount;
         v.allocated = v.allocated.checked_add(amount).ok_or(IfOnlyError::Overflow)?;
     }

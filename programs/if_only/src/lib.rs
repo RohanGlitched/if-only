@@ -93,6 +93,11 @@ pub mod if_only {
         lifecycle::handle_open_account(ctx)
     }
 
+    /// v3: open_account with a separate rent payer (e.g. the fee relayer); only the payer gets the rent back.
+    pub fn open_account_v2(ctx: Context<OpenAccountV2>) -> Result<()> {
+        lifecycle::handle_open_account_v2(ctx)
+    }
+
     /// Remaining account 0: the Pyth PriceUpdateV2 with prev_publish_time < resolve_ts <= publish_time.
     pub fn resolve_oracle(ctx: Context<ResolveOracle>) -> Result<()> {
         lifecycle::handle_resolve_oracle(ctx)
@@ -114,8 +119,14 @@ pub mod if_only {
         lifecycle::handle_slash_bond(ctx)
     }
 
-    pub fn close_account(ctx: Context<CloseWorldAccount>) -> Result<()> {
+    /// Remaining account 0 (v3, when someone else paid the rent): the account's rent payer, writable.
+    pub fn close_account<'info>(ctx: Context<'_, '_, 'info, 'info, CloseWorldAccount<'info>>) -> Result<()> {
         lifecycle::handle_close_account(ctx)
+    }
+
+    /// v3: the rent payer closes an empty or landed account it paid for and takes its rent back.
+    pub fn reclaim_rent(ctx: Context<ReclaimRent>) -> Result<()> {
+        lifecycle::handle_reclaim_rent(ctx)
     }
 
     // ------------------------------------------------------------ trading
@@ -146,6 +157,17 @@ pub mod if_only {
         trade::handle_trade(ctx, world, market_idx, size_delta, max_slippage_bps)
     }
 
+    /// v3: `trade` bounded by the worst acceptable fill price (highest for a buy, lowest for a sell).
+    pub fn trade_v2<'info>(
+        ctx: Context<'_, '_, 'info, 'info, UserAction<'info>>,
+        world: u8,
+        market_idx: u8,
+        size_delta: i64,
+        worst_price: u64,
+    ) -> Result<()> {
+        trade::handle_trade_v2(ctx, world, market_idx, size_delta, worst_price)
+    }
+
     pub fn liquidate<'info>(ctx: Context<'_, '_, 'info, 'info, Liquidate<'info>>, world: u8) -> Result<()> {
         trade::handle_liquidate(ctx, world)
     }
@@ -155,6 +177,12 @@ pub mod if_only {
     /// Remaining accounts (when positions move): Reality's price accounts.
     pub fn land<'info>(ctx: Context<'_, '_, 'info, 'info, Land<'info>>) -> Result<()> {
         land::handle_land(ctx)
+    }
+
+    /// v3: `land` with a separate payer for the owner's Reality account (the fee relayer for a wallet with no
+    /// SOL); the payer is recorded and gets the rent back when the account closes.
+    pub fn land_v2<'info>(ctx: Context<'_, '_, 'info, 'info, LandV2<'info>>) -> Result<()> {
+        land::handle_land_v2(ctx)
     }
 
     pub fn land_vault(ctx: Context<LandVault>) -> Result<()> {
