@@ -237,23 +237,26 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
   const w: World = isReality ? 0 : world;
   const m = ev.markets[marketIdx];
   const mv = view.markets[marketIdx];
+  // Reality allows 20x (im 5%, mm 2.5%); event worlds 10x (im 10%, mm 5%)
+  const maxLev = isReality ? 20 : 10;
+  const mmBps = isReality ? 250 : (snapshot?.config.mmBps ?? 500);
   const margin = Number(marginStr) || 0;
   const free = av ? Math.max(0, av.free[w]) : 0;
   const sign = side === "long" ? 1 : -1;
   const spot = mv?.spot ?? 0;
   const markW = mv?.worlds[w].mark ?? 0;
-  const size = markW > 0 ? (sign * margin * lev) / markW : 0;
+  const size = markW > 0 ? (sign * margin * Math.min(lev, maxLev)) / markW : 0;
 
   const preview = useMemo(() => {
     if (!m || !mv || !size) return null;
     const skew = m.worlds[w].skew;
     const existing = acct?.pos[w]?.[marketIdx];
     const collateral = (av?.equity[w] ?? margin) - (av ? av.im[w] - (existing ? (Math.abs(existing.size) * markW) / 10 : 0) : 0);
-    const pv = previewTrade(spot, skew, m.skewScale, size, Math.max(margin, collateral));
+    const pv = previewTrade(spot, skew, m.skewScale, size, Math.max(margin, collateral), mmBps);
     const capBreak = Math.abs(skew + size) / m.skewScale > MAX_PREMIUM_BPS / 10_000;
     const impact = markW > 0 ? (pv.fill - markW) / markW : 0;
     return { ...pv, capBreak, impact };
-  }, [m, mv, size, w, acct, marketIdx, av, margin, spot, markW]);
+  }, [m, mv, size, w, acct, marketIdx, av, margin, spot, markW, mmBps]);
 
   const needSplit = !acct || (av?.free[w] ?? 0) < margin;
   const notional = Math.abs(size) * (preview?.fill ?? markW);
@@ -341,23 +344,23 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
           <label htmlFor="ticket-lev" className="text-ink-2">
             <Term tip="Position size divided by the margin you put in. Up to 10× before the event, 20× after a position lands.">Leverage</Term>
           </label>
-          <span className="num text-sm font-medium text-ink">{lev}×</span>
+          <span className="num text-sm font-medium text-ink">{Math.min(lev, maxLev)}×</span>
         </div>
         <input
           id="ticket-lev"
           type="range"
           min={1}
-          max={10}
+          max={maxLev}
           step={1}
-          value={lev}
+          value={Math.min(lev, maxLev)}
           onChange={(e) => setLev(Number(e.target.value))}
           className="range"
-          style={{ ["--accent" as string]: isReality ? "var(--ink)" : `var(--${tone})`, ["--fill" as string]: `${((lev - 1) / 9) * 100}%` }}
+          style={{ ["--accent" as string]: isReality ? "var(--ink)" : `var(--${tone})`, ["--fill" as string]: `${((Math.min(lev, maxLev) - 1) / (maxLev - 1)) * 100}%` }}
         />
         <div className="num flex justify-between text-[11px] text-ink-3" aria-hidden="true">
           <span>1×</span>
-          <span>5×</span>
-          <span>10×</span>
+          <span>{maxLev / 2}×</span>
+          <span>{maxLev}×</span>
         </div>
       </div>
 

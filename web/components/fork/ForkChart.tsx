@@ -686,6 +686,19 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
       ctx.fillText(l2, bx + 10, by + 32);
     }
 
+    // ---------- no impact priced yet: say so instead of leaving a flat line unexplained ----------
+    if (winner === null && Math.abs(impact / spotNow) < 0.0005) {
+      const msg = `Both worlds price ${p.symbol ?? "it"} the same so far`;
+      ctx.font = font(compact ? 11 : 12, 500);
+      ctx.fillStyle = c.ink3;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "alphabetic";
+      const lx = xNow + (x1 - xNow) / 2;
+      const below = yNow + 26 < y1 - 8;
+      ctx.fillText(msg, lx, below ? yNow + 24 : yNow - 14);
+      ctx.textAlign = "left";
+    }
+
     // ---------- end labels (right gutter) ----------
     {
       const items: { wd: 0 | 1; y: number }[] = [
