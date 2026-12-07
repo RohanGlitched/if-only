@@ -70,6 +70,36 @@ class GoldenSdkTest {
         }
     }
 
+    @Test fun v2SwapCapAndCutoff() {
+        val (x, y) = PmAmm.init(0.62, l0)
+        val pool = PmAmm.Pool(x.toLong(), y.toLong(), l0, 1000, l0, 1000 + 86_400L * 10)
+        // 3M USDC in is more than 4x the reserves: SwapTooLarge, as the SDK and program say.
+        kotlin.test.assertNull(PmAmm.quote(pool, PmAmm.Dir.BuyYes, 3_000_000_000_000, 30, 1000))
+        assertEquals(4225L, PmAmm.swapCutoff(true, 5000, 5300, 1000))
+        assertEquals(92800L, PmAmm.swapCutoff(true, 100_000, 100_000, 0))
+        assertEquals(5000L, PmAmm.swapCutoff(false, 5000, 5300, 1000))
+    }
+
+    /** perp.ts worldRisk / marginOk / liquidationPrice on the same two-market account. */
+    @Test fun v2WorldRiskMatchesSdk() {
+        val prices = listOf(61_430_000L, 47_915_000_000L)
+        val scales = listOf(408_000_000_000L, 525_000_000L)
+        val skews = listOf(listOf(25_000_000_000L, -40_000_000L), listOf(-9_000_000_000L, 3_000_000L))
+        val pos = listOf(listOf(8_000_000L to 61_200_000L, -3_000L to 47_900_000_000L), listOf(-5_000_000L to 61_500_000L, 0L to 0L))
+        val bal = listOf(120_000_000L, 80_000_000L)
+        val want = listOf(
+            listOf(162854509L, 121795000L, 63518500L, 31759250L, 5228L, 58271272L) to 49583756.52922115,
+            listOf(87123490L, 80350000L, 30715000L, 15357500L, 1882L, 49633118L) to 73809093.08419068,
+        )
+        for (w in 0..1) {
+            val hs = (0..1).map { m -> xyz.ifonly.core.math.Perp.Holding(pos[w][m].first, pos[w][m].second, prices[m], skews[w][m], scales[m]) }
+            val r = xyz.ifonly.core.math.Perp.worldRisk(bal[w], hs, 1000, 500)
+            assertEquals(want[w].first, listOf(r.equity, r.equityOracle, r.im, r.mm, r.impact, r.free), "world $w")
+            assertEquals(false, r.liquidatable); assertEquals(true, r.marginOk)
+            assertEquals(want[w].second, xyz.ifonly.core.math.Perp.liquidationSpot(bal[w], hs, 0, 500)!!, 1e-6)
+        }
+    }
+
     private operator fun <T> List<T>.component6() = this[5]
     private operator fun <T> List<T>.component7() = this[6]
 }

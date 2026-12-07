@@ -201,7 +201,10 @@ private fun ToastHost(vm: AppViewModel) {
 @Composable
 private fun BusyPill(vm: AppViewModel) {
     val c = If.colors
-    val busy by vm.busy.collectAsState()
+    val action by vm.busy.collectAsState()
+    val stage by vm.wallet.stage.collectAsState()
+    // The wallet's own step wins: "Approve in Solflare", then "Confirming on Solana".
+    val busy = stage ?: action
     Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
         AnimatedVisibility(busy != null, enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
             Row(

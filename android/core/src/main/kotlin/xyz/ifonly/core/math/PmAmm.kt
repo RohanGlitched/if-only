@@ -14,6 +14,18 @@ object PmAmm {
     const val MAX_ITERS = 60
     const val TOL = 1e-12
     const val L_FLOOR = 0.01
+    const val MAX_SWAP_RESERVE_MULT = 4L
+
+    /**
+     * When swaps stop (program Event::swap_cutoff): close_ts, and for oracle events also the last quarter
+     * of the pool's life, between 60 s and 2 h before resolve_ts.
+     */
+    fun swapCutoff(oracleEvent: Boolean, closeTs: Long, resolveTs: Long, poolT0: Long): Long {
+        if (!oracleEvent) return closeTs
+        val life = (resolveTs - poolT0).coerceAtLeast(0)
+        val lead = (life / 4).coerceIn(60, 7_200)
+        return minOf(closeTs, resolveTs - lead)
+    }
 
     enum class Dir(val code: Int) { BuyYes(0), BuyNo(1) }
 
@@ -74,6 +86,7 @@ object PmAmm {
         var z = if (start > lo && start < hi) start else 0.5 * (lo + hi)
         repeat(MAX_ITERS) {
             val f = g(z) - target
+            if (f == 0.0) return z
             if (f < 0) lo = z else hi = z
             val d = Normal.cdf(z)
             var next = if (d > 0) z - f / d else Double.NaN
@@ -93,6 +106,7 @@ object PmAmm {
         var z = if (start > lo && start < hi) start else 0.5 * (lo + hi)
         repeat(MAX_ITERS) {
             val f = h(z) - target
+            if (f == 0.0) return z
             if (f > 0) lo = z else hi = z
             val d = Normal.cdf(-z)
             var next = if (d > 0) z + f / d else Double.NaN
@@ -109,12 +123,13 @@ object PmAmm {
 
     fun swapInt(x: Long, y: Long, l: Double, dir: Dir, delta: Long): IntSwap? {
         if (!(l > 0) || x == 0L || y == 0L) return null
+        if (!(delta.toDouble() / l <= 50.0)) return null
         val u0 = (y.toDouble() - x.toDouble()) / l
         return if (dir == Dir.BuyYes) {
             val y2 = Math.addExact(y, delta)
             val z = solveG(y2.toDouble() / l, u0) ?: return null
             val x2 = y2.toDouble() - l * z
-            if (!(x2 > 0)) return null
+            if (!(x2 >= 1.0)) return null
             val raw = x.toDouble() - x2
             val out = if (raw > 0) raw.toLong() else 0
             if (out >= x) return null
@@ -123,7 +138,7 @@ object PmAmm {
             val x2 = Math.addExact(x, delta)
             val z = solveH(x2.toDouble() / l, u0) ?: return null
             val y2 = x2.toDouble() + l * z
-            if (!(y2 > 0)) return null
+            if (!(y2 >= 1.0)) return null
             val raw = y.toDouble() - y2
             val out = if (raw > 0) raw.toLong() else 0
             if (out >= y) return null
@@ -162,6 +177,8 @@ object PmAmm {
     fun quote(pool: Pool, dir: Dir, amountIn: Long, feeBps: Int, now: Long): Quote? {
         if (amountIn <= 0 || pool.isEmpty) return null
         val d = decayInt(pool.x, pool.y, pool.lastL, pool.lAt(now))
+        // The program caps the input at MAX_SWAP_RESERVE_MULT x the decayed reserves (SwapTooLarge).
+        if (amountIn.toBigInteger() > MAX_SWAP_RESERVE_MULT.toBigInteger() * (d.x.toBigInteger() + d.y.toBigInteger())) return null
         val fee = amountIn * feeBps / 10_000
         val r = swapInt(d.x, d.y, d.l, dir, amountIn - fee) ?: return null
         return Quote(

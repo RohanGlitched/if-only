@@ -40,7 +40,7 @@ enum class WalletApp(val title: String, val pkg: String, val store: String) {
 }
 
 class NoWalletException : IOException("No Solana wallet app found on this phone. Install Solflare, or use a practice wallet.")
-class UserDeclinedException : IOException("The wallet request was declined.")
+class UserDeclinedException(wallet: String? = null) : IOException("Cancelled in ${wallet ?: "your wallet"}. Nothing was sent.")
 
 data class WalletState(val kind: WalletKind?, val address: String?, val label: String?) {
     val connected get() = address != null
@@ -51,18 +51,28 @@ data class WalletState(val kind: WalletKind?, val address: String?, val label: S
  * phone wallet through Mobile Wallet Adapter (Solflare, Phantom, Backpack, Seed Vault).
  */
 class Wallet(context: Context, private val rpc: Rpc, private val api: Api) {
+    companion object {
+        /** MWA identity: the live site; the wallet loads `icon-512.png` from here. */
+        const val IDENTITY_URI = "https://iff-ten.vercel.app"
+    }
+
     private val prefs = context.getSharedPreferences("ifonly.wallet", Context.MODE_PRIVATE)
 
     private val adapter = MobileWalletAdapter(
         connectionIdentity = ConnectionIdentity(
-            identityUri = Uri.parse("https://ifonlymarkets.xyz"),
-            iconUri = Uri.parse("favicon.ico"),
+            // The icon is resolved relative to the identity URI and must exist (checked: 200, image/png).
+            identityUri = Uri.parse(IDENTITY_URI),
+            iconUri = Uri.parse("icon-512.png"),
             identityName = "If Only",
         ),
     ).apply {
+        // Authorize with chain "solana:devnet", so Solflare and Phantom preview and simulate against devnet.
         blockchain = Solana.Devnet
         authToken = prefs.getString("auth", null)
     }
+
+    /** What the wallet step is doing right now ("Approve in Solflare", "Confirming on Solana"); null when idle. */
+    val stage = MutableStateFlow<String?>(null)
 
     private val _state = MutableStateFlow(read())
     val state: StateFlow<WalletState> = _state
@@ -74,6 +84,9 @@ class Wallet(context: Context, private val rpc: Rpc, private val api: Api) {
     )
 
     private fun changed() { _state.value = read() }
+
+    /** Re-reads the stored wallet (used after restoring state). */
+    fun reload() = changed()
 
     /** Package of the wallet the user picked; MainActivity points the MWA intent at it. */
     val preferredPackage: String? get() = prefs.getString("pkg", null)
@@ -116,7 +129,7 @@ class Wallet(context: Context, private val rpc: Rpc, private val api: Api) {
         val auth = when (result) {
             is TransactionResult.Success -> result.authResult
             is TransactionResult.NoWalletFound -> throw NoWalletException()
-            is TransactionResult.Failure -> throw UserDeclinedException()
+            is TransactionResult.Failure -> throw UserDeclinedException(app?.title)
         }
         val account = auth.accounts.first()
         val address = Base58.encode(account.publicKey)
@@ -144,8 +157,8 @@ class Wallet(context: Context, private val rpc: Rpc, private val api: Api) {
     /** A [TxSender] bound to the activity's sender (needed for MWA). */
     fun sender(activitySender: () -> ActivityResultSender?): TxSender = object : TxSender {
         override suspend fun send(label: String, instructions: List<Instruction>) = this@Wallet.send(label, instructions, activitySender())
-        override suspend fun feePayer(): String? =
-            if (state.value.kind == WalletKind.Practice) relayPayer()?.toBase58() else null
+        // Practice and phone wallets both go through the relayer (phone wallets fall back to self-pay).
+        override suspend fun feePayer(): String? = relayPayer()?.toBase58()
     }
 
     private suspend fun relayPayer(): Pubkey? =
@@ -157,12 +170,68 @@ class Wallet(context: Context, private val rpc: Rpc, private val api: Api) {
             WalletKind.Practice -> sendPractice(owner, instructions)
             WalletKind.Phone -> {
                 val s = sender ?: throw IOException("Open If Only to sign with your wallet.")
-                // Check it would succeed before bothering the wallet, then build it fresh inside the session.
-                rpc.simulate(Message.compile(owner, rpc.latestBlockhash(), instructions).unsignedTx())
-                signAndSendWithWallet(s) { Message.compile(owner, rpc.latestBlockhash(), instructions).unsignedTx() }
+                try {
+                    sendPhone(owner, instructions, s)
+                } finally {
+                    stage.value = null
+                }
             }
             null -> throw IOException("Connect a wallet first.")
         }.also { Log.i("IfOnlyWallet", "$label sent: $it") }
+    }
+
+    private val walletTitle get() = state.value.label ?: "your wallet"
+
+    /**
+     * Phone wallets use the relayer too, as the web app does, so they never need devnet SOL: the relayer is
+     * the fee payer, the wallet signs as owner (sign-only, built inside the session on a finalized blockhash),
+     * and the relayer co-signs and sends. If no relayer answers, or the wallet won't sign for another fee
+     * payer, it falls back to the wallet paying its own fee with sign-and-send.
+     */
+    private suspend fun sendPhone(owner: Pubkey, ixs: List<Instruction>, s: ActivityResultSender): String {
+        val payer = relayPayer()
+        if (payer != null) {
+            // Check it would succeed before bothering the wallet.
+            rpc.simulate(Message.compile(payer, rpc.latestBlockhash(), ixs).unsignedTx())
+            stage.value = "Approve in $walletTitle"
+            val signed = try {
+                signOnlyWithWallet(s) { Message.compile(payer, rpc.latestBlockhash(), ixs).unsignedTx() }
+            } catch (e: UserDeclinedException) {
+                throw e
+            } catch (e: NoWalletException) {
+                throw e
+            } catch (e: IOException) {
+                Log.w("IfOnlyWallet", "relayed sign failed, paying own fee instead", e)
+                null
+            }
+            if (signed != null) {
+                stage.value = "Confirming on Solana"
+                val sig = api.relay(signed)
+                rpc.confirm(sig)
+                return sig
+            }
+        }
+        rpc.simulate(Message.compile(owner, rpc.latestBlockhash(), ixs).unsignedTx())
+        stage.value = "Approve in $walletTitle"
+        return signAndSendWithWallet(s) { Message.compile(owner, rpc.latestBlockhash(), ixs).unsignedTx() }
+    }
+
+    private suspend fun signOnlyWithWallet(s: ActivityResultSender, build: suspend () -> ByteArray): ByteArray {
+        val signed = transactFresh(s) { signTransactions(arrayOf(build())) }
+        return when (signed) {
+            is TransactionResult.Success -> {
+                prefs.edit().putString("auth", signed.authResult.authToken).apply()
+                signed.payload.signedPayloads.first()
+            }
+            is TransactionResult.NoWalletFound -> throw NoWalletException()
+            is TransactionResult.Failure -> {
+                Log.w("IfOnlyWallet", "signTransactions failed: ${signed.message}", signed.e)
+                if (signed.e is InterruptedException || signed.message.contains("declin", true) || signed.message.contains("reject", true)) {
+                    throw UserDeclinedException(walletTitle)
+                }
+                throw IOException(signed.message)
+            }
+        }
     }
 
     /** The relayer pays the fee: it is the fee payer, we sign as the owner, it co-signs and sends. */
@@ -194,19 +263,21 @@ class Wallet(context: Context, private val rpc: Rpc, private val api: Api) {
             is TransactionResult.Success -> {
                 prefs.edit().putString("auth", sent.authResult.authToken).apply()
                 val sig = Base58.encode(sent.payload.signatures.first())
+                stage.value = "Confirming on Solana"
                 rpc.confirm(sig)
                 return sig
             }
             is TransactionResult.NoWalletFound -> throw NoWalletException()
             is TransactionResult.Failure -> {
                 Log.w("IfOnlyWallet", "signAndSend failed: ${sent.message}", sent.e)
-                if (sent.e is InterruptedException || sent.message.contains("declin", true) || sent.message.contains("reject", true)) throw UserDeclinedException()
+                if (sent.e is InterruptedException || sent.message.contains("declin", true) || sent.message.contains("reject", true)) throw UserDeclinedException(walletTitle)
             }
         }
         val signed = transactFresh(s) { signTransactions(arrayOf(build())) }
         return when (signed) {
             is TransactionResult.Success -> {
                 prefs.edit().putString("auth", signed.authResult.authToken).apply()
+                stage.value = "Confirming on Solana"
                 val sig = rpc.send(signed.payload.signedPayloads.first())
                 rpc.confirm(sig)
                 sig
@@ -214,7 +285,7 @@ class Wallet(context: Context, private val rpc: Rpc, private val api: Api) {
             is TransactionResult.NoWalletFound -> throw NoWalletException()
             is TransactionResult.Failure -> {
                 Log.w("IfOnlyWallet", "signTransactions failed: ${signed.message}", signed.e)
-                throw UserDeclinedException()
+                throw UserDeclinedException(walletTitle)
             }
         }
     }

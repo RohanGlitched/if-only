@@ -330,13 +330,20 @@ fun BuyOddsSheet(vm: AppViewModel, s: Snapshot, e: Event, onDone: () -> Unit) {
             KeyValue("Swap fee", Fmt.usd(q.fee))
         }
     }
-    if (q == null && v > 0 && e.tradingOpen(s.now)) {
+    if (q == null && v > 0 && e.swapsOpen(s.now)) {
         Spacer(Modifier.height(8.dp))
         Text("That amount is too large for the pool right now.", style = If.type.small, color = c.down)
     }
-    if (!e.tradingOpen(s.now)) {
+    if (e.isOpen && !e.swapsOpen(s.now)) {
         Spacer(Modifier.height(8.dp))
-        Text("Odds trading has closed for this event.", style = If.type.small, color = c.ink2)
+        Text(
+            if (s.now < e.closeTs) "Odds trading stopped at ${xyz.ifonly.app.ui.whenText(e.swapCutoff)}. Oracle events stop swaps in the last quarter of the pool's life, when its odds lag the oracle most. Branch trading stays open until ${xyz.ifonly.app.ui.whenText(e.closeTs)}."
+            else "Odds trading has closed for this event.",
+            style = If.type.small, color = c.ink2,
+        )
+    } else if (e.isOpen && e.kind == xyz.ifonly.core.model.EventKind.Oracle) {
+        Spacer(Modifier.height(8.dp))
+        Text("Odds trading stops at ${xyz.ifonly.app.ui.whenText(e.swapCutoff)}, a quarter of the pool's life before resolution.", style = If.type.small, color = c.ink2)
     }
     Spacer(Modifier.height(16.dp))
     PrimaryButton(

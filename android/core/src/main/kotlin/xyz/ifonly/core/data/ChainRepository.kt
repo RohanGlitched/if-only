@@ -166,7 +166,7 @@ class ChainRepository(
         val (ata, pre) = usdcIxs(actor, owner)
         val sig = send(
             actor, "Merge",
-            pre + program.merge(owner, eventId, escrow(eventId), ata, cfg.usdcMint, cfg.tokenProgram, usdc, program.priceAccounts(e.markets, ::pyth)),
+            pre + program.merge(owner, eventId, escrow(eventId), ata, cfg.usdcMint, cfg.tokenProgram, usdc, program.priceAccounts(e.markets, pyth = ::pyth)),
         )
         return TxResult(if (e.isOpen && !e.isReality) "Merged ${Fmt.usd(usdc)} back into dollars" else "Withdrew ${Fmt.usd(usdc)}", sig)
     }
@@ -174,7 +174,7 @@ class ChainRepository(
     override suspend fun swap(actor: Actor, eventId: Long, dir: PmAmm.Dir, amountIn: Long, minOut: Long): TxResult {
         val owner = Pubkey(actor.owner)
         val e = event(eventId)
-        val sig = send(actor, "Buy odds", openIfNeeded(eventId, owner) + program.swap(owner, eventId, dir, amountIn, minOut, program.priceAccounts(e.markets, ::pyth)))
+        val sig = send(actor, "Buy odds", openIfNeeded(eventId, owner) + program.swap(owner, eventId, dir, amountIn, minOut, program.priceAccounts(e.markets, pyth = ::pyth)))
         val (inW, outW) = if (dir == PmAmm.Dir.BuyYes) World.No to World.Yes else World.Yes to World.No
         return TxResult("Swapped ${Fmt.usd(amountIn)} ${inW.dollar} for ${outW.dollar}", sig)
     }
@@ -184,7 +184,7 @@ class ChainRepository(
         val e = event(eventId)
         val sig = send(
             actor, "Trade",
-            openIfNeeded(eventId, owner) + program.trade(owner, eventId, world, marketIdx, sizeDelta, maxSlippageBps, program.priceAccounts(e.markets, ::pyth)),
+            openIfNeeded(eventId, owner) + program.trade(owner, eventId, world, marketIdx, sizeDelta, maxSlippageBps, program.priceAccounts(e.markets, pyth = ::pyth)),
         )
         val side = if (sizeDelta > 0) "long" else "short"
         val where = if (e.isReality) "" else " in the ${world.label} world"
@@ -194,9 +194,13 @@ class ChainRepository(
     override suspend fun land(actor: Actor, eventId: Long): TxResult {
         val owner = Pubkey(actor.owner)
         val cfg = config()
-        // Anyone may crank land; the relayer (when there is one) pays for a new Reality account.
-        val cranker = actor.sender?.feePayer()?.let { Pubkey(it) } ?: owner
-        val sig = send(actor, "Land", listOf(program.land(cranker, owner, eventId, escrow(eventId), escrow(0), cfg.usdcMint, cfg.tokenProgram)))
+        // The owner cranks (only the owner may land in the first 10 minutes) and pays the Reality account's
+        // rent if one is needed; Reality's price accounts go along, read-only, for the positions that move.
+        val reality = event(0)
+        val sig = send(
+            actor, "Land",
+            listOf(program.land(owner, owner, eventId, escrow(eventId), escrow(0), cfg.usdcMint, cfg.tokenProgram, program.priceAccounts(reality.markets, pyth = ::pyth))),
+        )
         return TxResult("Landed your winning world in Reality", sig)
     }
 }

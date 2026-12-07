@@ -214,16 +214,7 @@ fun EventScreen(vm: AppViewModel, s: Snapshot, eventId: Long, onBack: () -> Unit
 
                 if (e.outcome != null && acct != null && !acct.landed && !acct.isEmpty) {
                     Spacer(Modifier.height(12.dp))
-                    Panel(Modifier.fillMaxWidth(), tint = c.tint(e.outcome!!, 0.12f)) {
-                        Text("Your ${e.outcome!!.label} world is real now", style = If.type.title, color = c.ink)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Land it to move your ${e.outcome!!.dollar} and positions into Reality at their entry prices. The ${e.outcome!!.other.label} world's balance and positions are void.",
-                            style = If.type.small, color = c.ink2,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        PrimaryButton("Land in Reality", Modifier.fillMaxWidth(), color = c.world(e.outcome!!)) { vm.land(e.id) }
-                    }
+                    LandPanel(vm, s, e)
                 }
                 Spacer(Modifier.height(12.dp))
                 Panel(Modifier.fillMaxWidth()) {
@@ -248,7 +239,7 @@ fun EventScreen(vm: AppViewModel, s: Snapshot, eventId: Long, onBack: () -> Unit
             val canTrade = e.tradingOpen(s.now)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryButton(if (e.isOpen) "Split" else "Withdraw", Modifier.weight(1f)) { sheet = SheetKind.Split }
-                SecondaryButton("Buy odds", Modifier.weight(1f), enabled = canTrade) { sheet = SheetKind.Odds }
+                SecondaryButton("Buy odds", Modifier.weight(1f), enabled = e.swapsOpen(s.now)) { sheet = SheetKind.Odds }
             }
             Spacer(Modifier.height(8.dp))
             PrimaryButton(
@@ -280,6 +271,7 @@ private fun WorldPanel(vm: AppViewModel, s: Snapshot, e: Event, w: World, market
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("${mk.asset.symbol} if ${w.label}", style = If.type.title, color = c.world(w), modifier = Modifier.weight(1f))
             if (voided) Chip("Void", color = c.down, selected = true)
+            else StaleChip(s, mk.asset)
         }
         Spacer(Modifier.height(10.dp))
         Row {
@@ -324,4 +316,36 @@ private fun WorldPanel(vm: AppViewModel, s: Snapshot, e: Event, w: World, market
             }
         }
     }
+}
+
+/** "Land now": the owner's own landing, with the rules spelled out. */
+@Composable
+private fun LandPanel(vm: AppViewModel, s: Snapshot, e: Event) {
+    val c = If.colors
+    val win = e.outcome ?: return
+    val ownerOnlyLeft = (e.ownerLandUntil - s.now).coerceAtLeast(0)
+    Panel(Modifier.fillMaxWidth(), tint = c.tint(win, 0.12f)) {
+        Text("Your ${win.label} world is real now", style = If.type.title, color = c.ink)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Landing moves your ${win.dollar} and ${win.label} world positions into Reality at their entry prices, less a 0.02% landing fee. The ${win.other.label} world's balance and positions are void.",
+            style = If.type.small, color = c.ink2,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (ownerOnlyLeft > 0) "For the first 10 minutes after resolution only you can land. ${Fmt.countdown(ownerOnlyLeft)} left, then the keeper lands every account."
+            else "The keeper lands every account soon. You can land now instead of waiting.",
+            style = If.type.small, color = c.ink2,
+        )
+        Spacer(Modifier.height(12.dp))
+        PrimaryButton("Land now", Modifier.fillMaxWidth(), color = c.world(win)) { vm.land(e.id) }
+    }
+}
+
+/** Shown while an asset's feed is too old for new risk: the program then allows reducing only. */
+@Composable
+fun StaleChip(s: Snapshot, a: xyz.ifonly.core.model.Asset) {
+    val o = s.oracles[a] ?: return
+    if (o.freshForRisk(s.now, s.config)) return
+    Chip("Reduce-only, feed ${o.age(s.now)} s old", color = If.colors.no, selected = true)
 }

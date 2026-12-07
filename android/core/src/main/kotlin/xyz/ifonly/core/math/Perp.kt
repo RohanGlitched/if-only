@@ -121,4 +121,93 @@ object Perp {
         val d = mark(spot, skewYes, skewScale) - mark(spot, skewNo, skewScale)
         return d to d.toDouble() / spot
     }
+
+    // ------------------------------------------------------------------ v2 margin (perp.rs world_risk)
+
+    /** One position valued against the oracle and its market's skew. */
+    data class Holding(val size: Long, val entry: Long, val spot: Long, val skew: Long, val skewScale: Long)
+
+    /** Exit price of a position: the fill for −size at the current skew. */
+    fun exitPrice(spot: Long, skew: Long, size: Long, skewScale: Long): Long = fill(spot, skew, skewScale, -size)
+
+    data class WorldRisk(
+        /** Equity at the price that closes each position now. */
+        val equity: Long,
+        /** Equity at the oracle price. Liquidation uses this. */
+        val equityOracle: Long,
+        val im: Long,
+        val mm: Long,
+        /** Impact of closing everything from zero skew: Σ notional·|size|/(2·skew_scale). */
+        val impact: Long,
+        val bal: Long,
+        val upnl: Long,
+        val notional: Long,
+        /** min(equity − IM, equityOracle − impact − IM), or the balance when flat. */
+        val free: Long,
+        val liquidatable: Boolean,
+    ) {
+        val hasPositions get() = notional > 0
+        val leverage get() = if (hasPositions && equity > 0) notional.toDouble() / equity else 0.0
+        /** The program's margin_ok for a risk-increasing action. */
+        val marginOk get() = !hasPositions || free >= 0
+    }
+
+    fun worldRisk(bal: Long, holdings: List<Holding>, imBps: Int, mmBps: Int): WorldRisk {
+        var upExit = BigInteger.ZERO
+        var upOr = BigInteger.ZERO
+        var im = BigInteger.ZERO
+        var mm = BigInteger.ZERO
+        var impact = BigInteger.ZERO
+        var tot = BigInteger.ZERO
+        holdings.filter { it.size != 0L }.forEach { h ->
+            val ex = exitPrice(h.spot, h.skew, h.size, h.skewScale)
+            upExit += divFloor(b(h.size) * (b(ex) - b(h.entry)), b(ONE))
+            upOr += divFloor(b(h.size) * (b(h.spot) - b(h.entry)), b(ONE))
+            val n = b(abs(h.size)) * b(h.spot) / b(ONE)
+            tot += n
+            im += n * b(imBps.toLong()) / b(BPS)
+            mm += n * b(mmBps.toLong()) / b(BPS)
+            impact += n * b(abs(h.size)) / (b(2) * b(h.skewScale))
+        }
+        val equity = b(bal) + upExit
+        val equityOracle = b(bal) + upOr
+        val has = tot.signum() > 0
+        val a = equity - im
+        val c = equityOracle - impact - im
+        return WorldRisk(
+            equity = equity.toLong(), equityOracle = equityOracle.toLong(), im = im.toLong(), mm = mm.toLong(),
+            impact = impact.toLong(), bal = bal, upnl = upExit.toLong(), notional = tot.toLong(),
+            free = if (has) minOf(a, c).toLong() else bal,
+            liquidatable = has && equityOracle < mm + impact,
+        )
+    }
+
+    /**
+     * Oracle price of holding [i] at which the world becomes liquidatable (oracle equity = MM + impact),
+     * the other holdings fixed. Skew does not enter. Null if flat or no positive solution.
+     */
+    fun liquidationSpot(bal: Long, holdings: List<Holding>, i: Int, mmBps: Int): Double? {
+        val h = holdings[i]
+        if (h.size == 0L) return null
+        val mmr = mmBps / 10_000.0
+        var other = 0.0
+        var otherReq = 0.0
+        holdings.forEachIndexed { k, o ->
+            if (k == i || o.size == 0L) return@forEachIndexed
+            val n = abs(o.size) * o.spot.toDouble() / 1e6
+            other += o.size * (o.spot.toDouble() - o.entry) / 1e6
+            otherReq += n * mmr + n * abs(o.size) / (2.0 * o.skewScale)
+        }
+        val size = h.size.toDouble()
+        val k = abs(size) / 1e6 * (mmr + abs(size) / (2.0 * h.skewScale))
+        val denom = size / 1e6 - k
+        if (denom == 0.0) return null
+        val s = (otherReq - bal - other + size * h.entry / 1e6) / denom
+        return if (s > 0) s else null
+    }
+
+    /** Smallest notional of a risk-increasing trade ($1). */
+    const val MIN_NOTIONAL = 1_000_000L
+
+    fun isReducing(oldSize: Long, newSize: Long) = newSize == 0L || (newSize > 0 == oldSize > 0 && abs(newSize) <= abs(oldSize))
 }

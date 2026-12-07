@@ -83,7 +83,7 @@ fun SettingsScreen(vm: AppViewModel, s: Snapshot?, bottomPad: PaddingValues, onS
                     Icon(Glyph.Copy, c.ink2, size = 18.dp)
                 }
             }
-            if (s != null) {
+            if (s != null && w.connected) {
                 Spacer(Modifier.height(10.dp))
                 Row {
                     Text("Practice dollars", style = If.type.body, color = c.ink2, modifier = Modifier.weight(1f))
@@ -95,8 +95,10 @@ fun SettingsScreen(vm: AppViewModel, s: Snapshot?, bottomPad: PaddingValues, onS
                 }
             }
             Spacer(Modifier.height(12.dp))
-            PrimaryButton("Get practice dollars", Modifier.fillMaxWidth()) { vm.faucet() }
-            Spacer(Modifier.height(8.dp))
+            if (w.connected) {
+                PrimaryButton("Get practice dollars", Modifier.fillMaxWidth()) { vm.faucet() }
+                Spacer(Modifier.height(8.dp))
+            }
             when (w.kind) {
                 WalletKind.Practice -> SecondaryButton("Remove practice wallet", Modifier.fillMaxWidth(), color = c.down) { confirmRemove = true }
                 WalletKind.Phone -> SecondaryButton("Disconnect ${w.label ?: "wallet"}", Modifier.fillMaxWidth()) {

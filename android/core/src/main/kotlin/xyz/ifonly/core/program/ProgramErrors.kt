@@ -68,6 +68,23 @@ object ProgramErrors {
         6062 to ("WrongMint" to "Token mint does not match the configured USDC mint"),
         6063 to ("WrongEscrow" to "Wrong escrow account for this event"),
         6064 to ("WrongTokenProgram" to "Wrong token program"),
+        6065 to ("Conservation" to "Ledger conservation check failed"),
+        6066 to ("NotResolutionUpdate" to "This price update is not the first one at or after resolve_ts (needs prev_publish_time < resolve_ts <= publish_time)"),
+        6067 to ("ResolverNotAllowed" to "The resolver must be the admin, the keeper or the allowlisted resolver"),
+        6068 to ("BadSourceUrl" to "Source URL must be empty or start with https://"),
+        6069 to ("KeeperLimits" to "Keeper events must be oracle events near the money (threshold within 0.5%, p0 25-75%) and within the keeper limits"),
+        6070 to ("CreatorFundedEvent" to "The vault cannot allocate to or reclaim from a creator-funded event"),
+        6071 to ("BondLocked" to "The bond is still in its dispute window"),
+        6072 to ("DisputeWindowOver" to "The dispute window has passed"),
+        6073 to ("LpLocked" to "LP shares are locked for an hour after a deposit"),
+        6074 to ("VaultBookEmpty" to "The vault has no book value; deposits are paused"),
+        6075 to ("LandOwnerWindow" to "Only the owner can land in the first 10 minutes after resolution"),
+        6076 to ("PriceTooUncertain" to "The oracle price is too uncertain (confidence too wide) for a risk-increasing action"),
+        6077 to ("NotionalTooSmall" to "Trade notional is below the \$1 minimum"),
+        6078 to ("AccountNotEmpty" to "The account still holds a balance or positions"),
+        6079 to ("CondAssetMarket" to "A branch market cannot trade the asset an oracle event is conditioned on"),
+        6080 to ("SwapsClosed" to "Swaps have stopped for this event"),
+        6081 to ("LiquidationCapped" to "Nothing could be liquidated within the premium cap"),
     )
 
     fun message(code: Int): String? = messages[code]?.second

@@ -177,11 +177,13 @@ class FakeRepository(
         eventId, owner, bal.toList(), pos.map { row -> row.map { Perp.Position(it.size, it.entry) } }, landed, realized.toList(), fees,
     )
 
-    private fun legs(a: SimAccount, e: Event, w: World, oracles: Map<Asset, Oracle>) =
-        e.markets.mapIndexed { m, mk ->
-            val p = a.pos[w.index][m]
-            Perp.Leg(p.size, p.entry, mk.mark(oracles[mk.asset]!!.price, w))
+    private fun holdings(a: SimAccount, e: Event, w: World, oracles: Map<Asset, Oracle>, m: Int = -1, replace: Perp.Position? = null, skewDelta: Long = 0) =
+        e.markets.mapIndexed { k, mk ->
+            val p = if (k == m && replace != null) replace else a.pos[w.index][k].let { Perp.Position(it.size, it.entry) }
+            Perp.Holding(p.size, p.entry, oracles[mk.asset]!!.price, mk.skew[w.index] + if (k == m) skewDelta else 0, mk.skewScale)
         }
+
+    private fun risk(bal: Long, hs: List<Perp.Holding>, e: Event) = Perp.worldRisk(bal, hs, config.im(e.isReality), config.mm(e.isReality))
 
     /** Closes any world whose equity fell below maintenance, as the keeper would. */
     private fun liquidate(wallet: SimWallet, events: Map<Long, Event>, oracles: Map<Asset, Oracle>): Boolean {
@@ -192,14 +194,14 @@ class FakeRepository(
             World.entries.forEach { w ->
                 if (e.outcome != null && w != e.outcome) return@forEach
                 if (e.isReality && w == World.No) return@forEach
-                val legs = legs(a, e, w, oracles)
-                if (legs.none { it.size != 0L }) return@forEach
-                val eq = Perp.equity(a.bal[w.index], legs)
-                if (eq >= Perp.requirement(legs, config.mm(e.isReality))) return@forEach
-                legs.forEachIndexed { m, l ->
+                val hs = holdings(a, e, w, oracles)
+                // v2: liquidatable when oracle equity < MM + closing impact; positions close at fill.
+                if (!risk(a.bal[w.index], hs, e).liquidatable) return@forEach
+                hs.forEachIndexed { m, l ->
                     if (l.size == 0L) return@forEachIndexed
-                    val pnl = Perp.pnl(l.size, l.entry, l.mark)
-                    val penalty = Perp.bpsOf(Perp.notional(l.size, l.mark), config.liqPenaltyBps)
+                    val exit = Perp.exitPrice(l.spot, l.skew, l.size, l.skewScale)
+                    val pnl = Perp.pnl(l.size, l.entry, exit)
+                    val penalty = Perp.bpsOf(Perp.notional(l.size, exit), config.liqPenaltyBps)
                     a.bal[w.index] += pnl - penalty
                     a.realized[w.index] += pnl
                     state.userSkew.merge(key(a.eventId, w.index, m), -l.size, Long::plus)
@@ -257,9 +259,9 @@ class FakeRepository(
         val worlds = if (e.isOpen && !e.isReality) World.entries else listOf(e.outcome ?: World.Yes)
         worlds.forEach { wd ->
             if (a.bal[wd.index] < usdc) fail("You have ${Fmt.usd(a.bal[wd.index])} ${wd.dollar}. Merge at most that.")
-            val legs = legs(a, e, wd, oracles)
-            val free = Perp.equity(a.bal[wd.index], legs) - Perp.requirement(legs, config.im(e.isReality))
-            if (free < usdc) fail("Your ${wd.label} world positions need that margin. Free: ${Fmt.usd(free.coerceAtLeast(0))}.")
+            val r = risk(a.bal[wd.index] - usdc, holdings(a, e, wd, oracles), e)
+            val free = risk(a.bal[wd.index], holdings(a, e, wd, oracles), e).free
+            if (!r.marginOk) fail("Your ${wd.label} world positions need that margin. Free: ${Fmt.usd(free.coerceAtLeast(0))}.")
         }
         worlds.forEach { a.bal[it.index] -= usdc }
         w.usdc += usdc
@@ -268,7 +270,8 @@ class FakeRepository(
 
     override suspend fun swap(actor: Actor, eventId: Long, dir: PmAmm.Dir, amountIn: Long, minOut: Long): TxResult = write(actor.owner) { w, now ->
         val s = spec(eventId, now) ?: fail("That event isn't listed.")
-        if (now >= s.closeTs) fail("Odds trading closed for this event.")
+        val ev = eventModel(eventId, now)
+        if (!ev.swapsOpen(now)) fail("Odds trading closed for this event. Oracle events stop swaps in the last quarter of their life.")
         if (amountIn <= 0) fail("Enter an amount above zero.")
         val a = account(w, eventId)
         val inW = if (dir == PmAmm.Dir.BuyYes) World.No else World.Yes
@@ -277,9 +280,7 @@ class FakeRepository(
         val q = PmAmm.quote(pool, dir, amountIn, config.swapFeeBps, now) ?: fail("That swap is too large for the pool. Try a smaller amount.")
         if (q.out < minOut) fail("The odds moved. Check the new price and try again.")
         val e = eventModel(eventId, now)
-        val legs = legs(a, e, inW, oracles(now))
-        val after = Perp.equity(a.bal[inW.index] - amountIn, legs)
-        if (legs.any { it.size != 0L } && after < Perp.requirement(legs, config.imBps)) fail("Your ${inW.label} world positions need that margin. Close some first.")
+        if (!risk(a.bal[inW.index] - amountIn, holdings(a, e, inW, oracles(now)), e).marginOk) fail("Your ${inW.label} world positions need that margin. Close some first.")
         a.bal[inW.index] -= amountIn
         a.bal[inW.other.index] += q.out
         val uNew = (q.pool.y - q.pool.x) / q.pool.lastL
@@ -294,10 +295,10 @@ class FakeRepository(
             val e = eventModel(eventId, now)
             val a = account(w, eventId)
             val cur = a.pos[world.index][marketIdx]
-            val reducing = cur.size != 0L && cur.size * sizeDelta < 0 && abs(sizeDelta) <= abs(cur.size)
+            val reducing = Perp.isReducing(cur.size, cur.size + sizeDelta)
             when {
                 e.isReality -> if (world != World.Yes) fail("Reality has one world.")
-                e.isOpen -> if (now >= e.closeTs) fail("Trading in this event's worlds has closed. It resolves soon.")
+                e.isOpen -> if (now >= e.closeTs && !reducing) fail("Trading in this event's worlds has closed. You can still reduce positions.")
                 else -> {
                     if (world != e.outcome) fail("The ${world.label} world didn't happen; its positions are void.")
                     if (a.landed) fail("Your positions already landed. Trade them in Reality.")
@@ -320,16 +321,11 @@ class FakeRepository(
             val newBal = a.bal[world.index] + res.realized - fee
             // Margin check after the trade, at the new marks, unless it only reduces risk.
             if (!reducing) {
-                val legs = e.markets.mapIndexed { m, x ->
-                    val p = if (m == marketIdx) res.position else a.pos[world.index][m].let { Perp.Position(it.size, it.entry) }
-                    val sk = x.skew[world.index] + if (m == marketIdx) sizeDelta else 0
-                    Perp.Leg(p.size, p.entry, Perp.mark(Background.price(x.asset, now), sk, x.skewScale))
-                }
-                val eq = Perp.equity(newBal, legs)
-                val im = Perp.requirement(legs, config.im(e.isReality))
-                if (eq < im) {
+                if (Perp.notional(sizeDelta, fill) < Perp.MIN_NOTIONAL) fail("The smallest new position is $1.")
+                val r = risk(newBal, holdings(a, e, world, oracles(now), marketIdx, res.position, sizeDelta), e)
+                if (!r.marginOk) {
                     val what = if (e.isReality) "dollars" else world.dollar
-                    fail("Not enough $what for this size. You need ${Fmt.usd(im - eq)} more. ${if (e.isReality) "Deposit more" else "Split or buy $what"} first.")
+                    fail("Not enough $what for this size. You need ${Fmt.usd(-r.free)} more margin. ${if (e.isReality) "Deposit more" else "Split or buy $what"} first.")
                 }
             }
             a.bal[world.index] = newBal

@@ -42,7 +42,8 @@ You need JDK 21 and the Android SDK (platform 36, build-tools 36). `local.proper
 ./gw.sh :core:test               # math, Borsh, IDL cross-check, SDK golden vectors, simulator
 ./gw.sh :app:testDebugUnitTest   # renders every screen to app/build/shots/*.png (Robolectric + Roborazzi)
 ./gw.sh :app:assembleDebug
-./gw.sh :core:test -Pdevnet=true --tests '*DevnetSmoke*'                # live program: decoders, quote_swap vs our pm-AMM, trade/split/swap simulations
+./gw.sh :core:test -Pdevnet=true --tests '*DevnetSmoke*'                # live program: decoders, quote_swap vs our pm-AMM (exact), swap cut-off, trade/split/swap simulations
+./gw.sh :core:test -Pdevnet=true --tests '*DevnetFlow*'                 # a fresh practice key: faucet, then split/trade/swap/merge sent through the relayer
 ./gw.sh :app:testDebugUnitTest -Pdevnet=true --tests '*DevnetScreens*'  # screens rendered from a live devnet snapshot
 ```
 
@@ -54,10 +55,29 @@ Gradle properties:
 
 | Property | Default | What it sets |
 |---|---|---|
-| `-PapiBase=` | `https://ifonlymarkets.xyz` | Web app serving `/api/relay`, `/api/faucet` and `/api/rpc`. |
-| `-Prpc=` | `{apiBase}/api/rpc` | Primary RPC (the site's proxy keeps the Helius key server-side). Public devnet is the automatic fallback. |
+| `-PapiBase=` | `https://ifonlymarkets.xyz` | Web app serving `/api/relay`, `/api/faucet` and `/api/rpc/devnet`. |
+| `-PapiFallback=` | `https://iff-ten.vercel.app` | Used automatically when the primary doesn't resolve or answer. |
+| `-Prpc=` | `{apiBase}/api/rpc/devnet` | Primary RPC (the site's proxy keeps the Helius key server-side). Then the fallback site's proxy, then public devnet. |
 | `-PprogramId=` | the Anchor.toml devnet ID | Program ID. |
 | `-Psource=sim` | `devnet` | Starts on the simulator. Settings has the same switch, labelled "Simulated", under Debug. |
+
+## Wallets and fees
+
+- **Practice wallet:** a Keystore-sealed key. The relayer is the fee payer, and the faucet sends 1,000 test USDC plus a little SOL for account rent.
+- **Phone wallets (Solflare, Phantom, Backpack over MWA):** also go through the relayer, as the web app does, so they never need SOL for fees.
+  - The relayer is the fee payer and the wallet signs as owner (sign-only, built inside the session on a finalized blockhash). The relayer then co-signs and sends.
+  - If no relayer answers, or the wallet won't sign for another fee payer, the app falls back to sign-and-send with the wallet paying its own fee.
+  - Authorization uses chain `solana:devnet`.
+  - A newly connected wallet with no USDC gets the faucet automatically.
+  - The status pill reads "Approve in Solflare", then "Confirming on Solana". A rejection reads "Cancelled in Solflare. Nothing was sent."
+- **Landing:** "Land now" lands your own account. For the first 10 minutes after resolution only the owner can land; after that the keeper lands every account. Reality's price accounts go along read-only.
+- **Margin (program v2):** checked at exit prices and against oracle equity minus closing impact. Liquidation is at the oracle price. Risk-increasing trades need a fresh feed (120 s) and at least $1 notional, so ETH is reduce-only while its devnet feed is stale. Oracle events stop odds swaps in the last quarter of the pool's life.
+- **MWA identity:** `https://iff-ten.vercel.app` with `icon-512.png` (checked: 200, image/png).
+
+## Screenshots
+
+- `app/build/shots/devnet/devnet-*.png` come from live devnet only. The wallet shown is the practice key that `DevnetFlowTest` funded and traded with through the relayer.
+- `app/build/shots/simulated/SIMULATED-*.png` are the on-device simulator, for layout review only. Their badge reads "Simulated" and their data is invented, so never use them publicly.
 
 ## API contract (served by the web app)
 
@@ -67,7 +87,13 @@ Gradle properties:
 
 ## Release
 
-Signing uses `keys/ifonly-release.keystore` (alias `ifonly`) and `IFONLY_KEYSTORE_PASSWORD`. Keys are never committed. Publish `/.well-known/assetlinks.json` with the release certificate's SHA-256 so `https://ifonlymarkets.xyz/trade/{id}` opens the app.
+Signing uses `keys/ifonly-release.keystore` (alias `ifonly`) with its passwords in `keys/keystore.properties`. Both are gitignored and never committed; CI can use `IFONLY_KEYSTORE_PASSWORD` instead.
+
+Run `./gw.sh :app:assembleRelease` to build `app/build/outputs/apk/release/app-release.apk`.
+
+Release certificate SHA-256, for `/.well-known/assetlinks.json` (package `xyz.ifonly.app`):
+
+    66:FA:08:56:97:61:C3:D6:5B:76:7C:16:8D:BD:13:76:78:1D:EF:7D:1A:F1:3A:14:B6:05:8F:B0:FC:43:64:BC
 
 ## Fonts
 

@@ -93,9 +93,18 @@ class IfOnlyProgram(val id: Pubkey) {
         val next = r.u64()
         r.bool() // allow_manual_oracle
         val paused = r.bool()
+        // v2 fields carved out of the padding; zero means the default.
+        val stalenessRiskRaw = r.i64()
+        val confBpsRaw = r.u16()
+        val stalenessRisk = (if (stalenessRiskRaw > 0) stalenessRiskRaw else 120L).coerceAtMost(staleness)
         return ConfigAccount(
             admin, keeper, protocol, mint, tokenProgram, vaultUsdc,
-            ProgramConfig(taker, swap, land, im, mm, imR, mmR, fv, fp, fc, liqPen, maxPrem, mint.toBase58()),
+            ProgramConfig(
+                takerFeeBps = taker, swapFeeBps = swap, landFeeBps = land, imBps = im, mmBps = mm, imBpsReality = imR, mmBpsReality = mmR,
+                feeVaultPct = fv, feeProtocolPct = fp, feeCreatorPct = fc, liqPenaltyBps = liqPen, maxPremiumBps = maxPrem,
+                usdcMint = mint.toBase58(), maxStaleness = staleness, stalenessRisk = stalenessRisk,
+                maxConfBps = if (confBpsRaw > 0) confBpsRaw else 200,
+            ),
             staleness, next, paused,
         )
     }
@@ -128,7 +137,7 @@ class IfOnlyProgram(val id: Pubkey) {
         val kind = r.u8(); val condAsset = r.u8(); val condCmp = r.u8(); val condThreshold = r.u64()
         val resolver = r.pubkey()
         val closeTs = r.i64(); val resolveTs = r.i64(); val createdTs = r.i64()
-        r.i64(); r.u64() // resolved_ts, resolved_price
+        val resolvedTs = r.i64(); r.u64() // resolved_price
         val status = r.u8(); val outcome = r.u8()
         val escrow = r.pubkey()
         val totalSplit = r.u64()
@@ -162,6 +171,7 @@ class IfOnlyProgram(val id: Pubkey) {
             markets = markets, vaultBal = vaultBal,
             pool = if (k == EventKind.Reality) null else PmAmm.Pool(poolX, poolY, l0, t0, lLast, resolveTs),
             totalSplit = totalSplit, poolVolume = poolVolume, traders = nAccounts, trades = trades, feesTotal = fees,
+            resolvedTs = resolvedTs,
         )
         return EventAccount(model, escrow, creator, resolver, nOpen)
     }
@@ -188,9 +198,12 @@ class IfOnlyProgram(val id: Pubkey) {
 
     private fun data(name: String, args: BorshWriter.() -> Unit = {}) = BorshWriter().raw(Anchor.ixDiscriminator(name)).apply(args).bytes()
 
-    /** [oracle (writable, so its cache and history update), pyth] per market, in market order. */
-    fun priceAccounts(markets: List<Market>, pyth: (Asset) -> Pubkey): List<AccountMeta> =
-        markets.flatMap { listOf(AccountMeta.w(oracle(it.asset.id)), AccountMeta.r(pyth(it.asset))) }
+    /**
+     * [oracle, pyth] per market, in market order. Oracles go read-only by default (v2): the program uses
+     * the newer of the cache and the Pyth account without writing, so trades don't write-lock shared PDAs.
+     */
+    fun priceAccounts(markets: List<Market>, writable: Boolean = false, pyth: (Asset) -> Pubkey): List<AccountMeta> =
+        markets.flatMap { listOf(if (writable) AccountMeta.w(oracle(it.asset.id)) else AccountMeta.r(oracle(it.asset.id)), AccountMeta.r(pyth(it.asset))) }
 
     fun openAccount(owner: Pubkey, eventId: Long) = Instruction(
         id,
@@ -231,15 +244,25 @@ class IfOnlyProgram(val id: Pubkey) {
 
     fun decodeSwapQuote(b: ByteArray) = BorshReader(b).let { r -> SwapQuoteData(r.u64(), r.u64(), r.u64(), r.u64(), r.u64(), r.f64()) }
 
+    /** Closes an empty or landed world account and refunds its rent to the owner. */
+    fun closeAccount(owner: Pubkey, eventId: Long) = Instruction(
+        id, listOf(AccountMeta.ws(owner), AccountMeta.w(event(eventId)), AccountMeta.w(acct(eventId, owner))), data("close_account"),
+    )
+
+    /**
+     * Land: [realityPrices] are Reality's price accounts (read-only), needed when winning-world positions move.
+     * Only the owner may land during the first 10 minutes after resolution.
+     */
     fun land(
         cranker: Pubkey, owner: Pubkey, eventId: Long, escrow: Pubkey, realityEscrow: Pubkey, mint: Pubkey, tokenProgram: Pubkey,
+        realityPrices: List<AccountMeta> = emptyList(),
     ) = Instruction(
         id,
         listOf(
             AccountMeta.ws(cranker), AccountMeta.r(config), AccountMeta.w(event(eventId)), AccountMeta.w(acct(eventId, owner)),
             AccountMeta.r(owner), AccountMeta.w(event(0)), AccountMeta.w(acct(0, owner)), AccountMeta.w(escrow), AccountMeta.w(realityEscrow),
             AccountMeta.r(mint), AccountMeta.r(tokenProgram), AccountMeta.r(Programs.SYSTEM),
-        ),
+        ) + realityPrices,
         data("land"),
     )
 

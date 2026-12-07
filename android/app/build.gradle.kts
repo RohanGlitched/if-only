@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -16,14 +18,18 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        // The web app that hosts /api/relay, /api/faucet and /api/rpc. -PapiBase=https://... to override.
+        // The web app that hosts /api/relay, /api/faucet and /api/rpc/devnet. -PapiBase=https://... to override.
+        // If it doesn't resolve or answer, the app falls back to API_FALLBACK by itself.
         val apiBase = (project.findProperty("apiBase") as String?) ?: "https://ifonlymarkets.xyz"
+        val apiFallback = (project.findProperty("apiFallback") as String?) ?: "https://iff-ten.vercel.app"
         buildConfigField("String", "API_BASE", "\"$apiBase\"")
-        // Primary RPC: the site's /api/rpc proxy (keeps the Helius key on the server). Public devnet is the
-        // fallback when the proxy can't be reached. -Prpc=... (or http://10.0.2.2:8899) replaces the primary.
-        val rpc = (project.findProperty("rpc") as String?) ?: "$apiBase/api/rpc"
+        buildConfigField("String", "API_FALLBACK", "\"$apiFallback\"")
+        // RPC: the site's proxy (keeps the Helius key on the server), then the fallback site, then public devnet.
+        // -Prpc=... (or http://10.0.2.2:8899) replaces the primary.
+        val rpc = (project.findProperty("rpc") as String?) ?: "$apiBase/api/rpc/devnet"
         buildConfigField("String", "RPC_URL", "\"$rpc\"")
-        buildConfigField("String", "RPC_FALLBACK", "\"https://api.devnet.solana.com\"")
+        buildConfigField("String", "RPC_FALLBACK", "\"$apiFallback/api/rpc/devnet\"")
+        buildConfigField("String", "RPC_PUBLIC", "\"https://api.devnet.solana.com\"")
         val programId = (project.findProperty("programId") as String?) ?: "HnUBnTfGvLezvU7VgsZu9y6bb3yhzK8CaMWrCkwh8ngt"
         buildConfigField("String", "PROGRAM_ID", "\"$programId\"")
         // "devnet" reads the live program; "sim" starts on the on-device simulator (a debug toggle in Settings).
@@ -31,12 +37,18 @@ android {
         buildConfigField("String", "DEFAULT_SOURCE", "\"$source\"")
     }
 
+    // Release signing: keys/keystore.properties (gitignored, like the keystore itself), or
+    // IFONLY_KEYSTORE_PASSWORD for CI. Never committed, never printed.
+    val keyProps = Properties().apply {
+        val f = rootProject.file("keys/keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
     signingConfigs {
         create("release") {
-            storeFile = file("../keys/ifonly-release.keystore")
-            storePassword = System.getenv("IFONLY_KEYSTORE_PASSWORD") ?: ""
-            keyAlias = "ifonly"
-            keyPassword = System.getenv("IFONLY_KEYSTORE_PASSWORD") ?: ""
+            storeFile = rootProject.file("keys/" + (keyProps.getProperty("storeFile") ?: "ifonly-release.keystore"))
+            storePassword = keyProps.getProperty("storePassword") ?: System.getenv("IFONLY_KEYSTORE_PASSWORD") ?: ""
+            keyAlias = keyProps.getProperty("keyAlias") ?: "ifonly"
+            keyPassword = keyProps.getProperty("keyPassword") ?: System.getenv("IFONLY_KEYSTORE_PASSWORD") ?: ""
         }
     }
 

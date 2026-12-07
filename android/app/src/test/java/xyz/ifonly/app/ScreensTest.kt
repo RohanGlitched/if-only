@@ -41,8 +41,9 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 /**
- * Renders each screen on the JVM against the deterministic simulator and saves PNGs to
- * app/build/shots/, so the UI can be reviewed without a phone.
+ * Renders each screen on the JVM against the deterministic SIMULATOR, for layout review only. The data is
+ * invented, so the source is set to Simulated (the badge reads "Simulated") and files are written to
+ * app/build/shots/simulated/SIMULATED-*.png. Use DevnetScreensTest for anything shown publicly.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -68,9 +69,9 @@ class ScreensTest {
         repo.snapshot(me.owner)
     }
 
-    private fun vm() = AppViewModel(ApplicationProvider.getApplicationContext())
+    private fun vm() = AppViewModel(ApplicationProvider.getApplicationContext()).also { it.graph.setSource(Source.Simulated) }
 
-    private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/$name.png")
+    private fun shot(name: String) = rule.onRoot().captureRoboImage("build/shots/simulated/SIMULATED-$name.png")
 
     private fun show(dark: Boolean, content: @Composable () -> Unit) {
         rule.mainClock.autoAdvance = false

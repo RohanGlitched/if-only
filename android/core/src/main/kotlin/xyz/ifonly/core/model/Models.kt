@@ -42,6 +42,12 @@ data class ProgramConfig(
     val liqPenaltyBps: Int = 100,
     val maxPremiumBps: Int = 1500,
     val usdcMint: String? = null,
+    /** Price age limit for every read (600 s on devnet). */
+    val maxStaleness: Long = 600,
+    /** Tighter age limit for risk-increasing actions (default 120 s). */
+    val stalenessRisk: Long = 120,
+    /** Largest conf/price for risk-increasing actions (default 2%). */
+    val maxConfBps: Int = 200,
 ) {
     val maxLeverage get() = 10_000.0 / imBps
     val maxLeverageReality get() = 10_000.0 / imBpsReality
@@ -57,7 +63,11 @@ data class Oracle(
     val conf: Long,
     val publishTs: Long,
     val history: List<PriceSample>,
-)
+) {
+    fun age(now: Long) = (now - publishTs).coerceAtLeast(0)
+    /** Risk-increasing actions need a fresh, tight price (program staleness_risk and conf_bps). */
+    fun freshForRisk(now: Long, c: ProgramConfig) = age(now) <= c.stalenessRisk && conf * 10_000 <= price * c.maxConfBps
+}
 
 data class Market(
     val asset: Asset,
@@ -97,10 +107,19 @@ data class Event(
     val traders: Int,
     val trades: Long,
     val feesTotal: List<Long>,
+    /** When the resolution transaction ran (0 while open). */
+    val resolvedTs: Long = 0,
 ) {
     val isReality get() = kind == EventKind.Reality
     val isOpen get() = status == EventStatus.Open
     fun tradingOpen(now: Long) = isOpen && now < closeTs
+
+    /** Swaps stop here: close_ts, and for oracle events the last quarter of the pool's life. */
+    val swapCutoff: Long get() = PmAmm.swapCutoff(kind == EventKind.Oracle, closeTs, resolveTs, pool?.t0 ?: createdTs)
+    fun swapsOpen(now: Long) = isOpen && !isReality && now < swapCutoff
+
+    /** For this long after resolution only the owner may land (LAND_OWNER_WINDOW). */
+    val ownerLandUntil: Long get() = resolvedTs + 600
 
     /** P(YES) from the pm-AMM, or 1/0 once resolved. */
     fun pAmm(now: Long): Double = when {

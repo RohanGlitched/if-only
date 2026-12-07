@@ -95,6 +95,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 onDone()
             } catch (e: UserFacingException) {
                 _toasts.emit(Toast(e.message ?: "That didn't work.", error = true))
+            } catch (e: xyz.ifonly.app.wallet.UserDeclinedException) {
+                _toasts.emit(Toast(e.message ?: "Cancelled. Nothing was sent."))
             } catch (e: RpcException) {
                 _toasts.emit(Toast(graph.chain.explain(e), error = true))
             } catch (e: Exception) {
@@ -114,7 +116,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         run(if (size > 0) "Opening long" else "Opening short", { graph.repository.trade(it, eventId, world, marketIdx, size, 150) }, onDone)
     fun close(eventId: Long, world: World, marketIdx: Int, size: Long) =
         run("Closing", { graph.repository.trade(it, eventId, world, marketIdx, -size, 300) })
-    fun land(eventId: Long) = run("Landing", { graph.repository.land(it, eventId) })
+    fun land(eventId: Long) = run("Landing in Reality", { graph.repository.land(it, eventId) })
 
     fun usePractice() {
         wallet.usePractice()
@@ -126,13 +128,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _busy.value = "Opening ${app?.title ?: "your wallet"}"
             try {
-                wallet.connectPhone(s, app)
+                val address = wallet.connectPhone(s, app)
                 refresh()
                 onDone()
+                _toasts.emit(Toast("Connected ${wallet.state.value.label ?: "wallet"} ${address.take(4)}…${address.takeLast(4)}"))
+                // A fresh wallet starts with practice dollars, as the practice wallet does.
+                if ((_snapshot.value?.usdc ?: 0L) == 0L) {
+                    _busy.value = null
+                    faucet()
+                }
+            } catch (e: xyz.ifonly.app.wallet.UserDeclinedException) {
+                _toasts.emit(Toast(e.message ?: "Cancelled. Nothing was sent."))
             } catch (e: Exception) {
                 _toasts.emit(Toast(e.message ?: "The wallet didn't connect.", error = true))
             } finally {
-                _busy.value = null
+                if (_busy.value?.startsWith("Opening") == true) _busy.value = null
             }
         }
     }

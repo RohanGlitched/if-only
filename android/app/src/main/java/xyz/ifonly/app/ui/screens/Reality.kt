@@ -105,6 +105,7 @@ fun RealityScreen(vm: AppViewModel, s: Snapshot?, bottomPad: PaddingValues) {
                     Text(mk.asset.title, style = If.type.title, color = c.ink, modifier = Modifier.weight(1f))
                     Ticker(Fmt.price(spot, mk.asset), If.type.num, c.ink)
                 }
+                StaleChip(s, mk.asset)
                 Spacer(Modifier.height(8.dp))
                 LineChart(s.oracles[mk.asset]?.history.orEmpty(), c.ink, c.line, Modifier.fillMaxWidth().aspectRatio(2.2f))
                 Spacer(Modifier.height(10.dp))

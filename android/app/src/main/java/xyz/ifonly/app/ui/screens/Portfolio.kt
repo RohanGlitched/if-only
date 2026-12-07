@@ -95,7 +95,7 @@ fun PortfolioScreen(vm: AppViewModel, s: Snapshot?, bottomPad: PaddingValues, on
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("${if (l.size > 0) "Long" else "Short"} ${Fmt.size(l.size, a)}", style = If.type.label, color = if (l.size > 0) c.up else c.down)
-                        Text("Entry ${Fmt.price(l.entry, a)}  Mark ${Fmt.price(l.mark, a)}", style = If.type.numTiny, color = c.ink2)
+                        Text("Entry ${Fmt.price(l.entry, a)}  Exit ${Fmt.price(l.mark, a)}", style = If.type.numTiny, color = c.ink2)
                     }
                     Ticker(Fmt.signedUsd(l.pnl), If.type.num, c.pnl(l.pnl))
                 }
@@ -149,7 +149,13 @@ private fun EventHolding(vm: AppViewModel, s: Snapshot, e: Event, a: WorldAccoun
         }
         if (e.outcome != null && !a.landed) {
             Spacer(Modifier.height(12.dp))
-            PrimaryButton("Land the ${e.outcome!!.label} world in Reality", Modifier.fillMaxWidth(), color = c.world(e.outcome!!)) { vm.land(e.id) }
+            Text(
+                if (s.now < e.ownerLandUntil) "Only you can land for ${Fmt.countdown(e.ownerLandUntil - s.now)} more; then the keeper lands every account."
+                else "The keeper lands every account soon; land now to skip the wait.",
+                style = If.type.small, color = c.ink2,
+            )
+            Spacer(Modifier.height(8.dp))
+            PrimaryButton("Land now", Modifier.fillMaxWidth(), color = c.world(e.outcome!!)) { vm.land(e.id) }
         }
     }
 }

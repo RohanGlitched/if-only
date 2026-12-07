@@ -12,7 +12,10 @@ import kotlin.math.roundToLong
 
 enum class Side { Long, Short }
 
-/** What a trade does in each world, before it is sent. Shared by the app's ticket and the tests. */
+/**
+ * What a trade does in each world, before it is sent, using the program's v2 margin rules
+ * (perp.rs world_risk / margin_ok, mirrored in sdk/src/perp.ts). Shared by the app's ticket and the tests.
+ */
 object Ticket {
     data class Input(
         val eventId: Long,
@@ -36,28 +39,31 @@ object Ticket {
         val priceImpactBps: Long,
         val targetSpot: Long,
         val pnlAtTarget: Long,
-        /** Oracle price at which this world's equity hits maintenance; null if it can't. */
+        /** Oracle price at which this world becomes liquidatable; null if it can't. */
         val liqSpot: Double?,
         val liqDistance: Double?,
-        val equityAfter: Long,
-        val imAfter: Long,
+        val risk: Perp.WorldRisk,
         val available: Long,
         val otherWorldBalance: Long?,
         val problem: String?,
     ) {
         val ok get() = problem == null
+        val equityAfter get() = risk.equity
     }
 
-    fun available(s: Snapshot, e: Event, w: World, acct: WorldAccount?): Long {
-        if (acct == null) return 0
-        val legs = legs(s, e, w, acct)
-        return (Perp.equity(acct.bal[w.index], legs) - Perp.requirement(legs, s.config.im(e.isReality))).coerceAtLeast(0)
-    }
+    /** The account's holdings in world [w], optionally with market [m] replaced by [replace] at skew [skewDelta] more. */
+    fun holdings(s: Snapshot, e: Event, w: World, acct: WorldAccount?, m: Int = -1, replace: Perp.Position? = null, skewDelta: Long = 0): List<Perp.Holding> =
+        e.markets.mapIndexed { k, mk ->
+            val p = if (k == m && replace != null) replace else acct?.positions(w)?.getOrNull(k) ?: Perp.Position()
+            Perp.Holding(p.size, p.entry, s.spot(mk.asset), mk.skew[w.index] + if (k == m) skewDelta else 0, mk.skewScale)
+        }
 
-    fun legs(s: Snapshot, e: Event, w: World, acct: WorldAccount): List<Perp.Leg> = e.markets.mapIndexed { m, mk ->
-        val p = acct.positions(w).getOrNull(m) ?: Perp.Position()
-        Perp.Leg(p.size, p.entry, mk.mark(s.spot(mk.asset), w))
-    }
+    fun risk(s: Snapshot, e: Event, w: World, acct: WorldAccount): Perp.WorldRisk =
+        Perp.worldRisk(acct.bal[w.index], holdings(s, e, w, acct), s.config.im(e.isReality), s.config.mm(e.isReality))
+
+    /** Margin headroom for new risk (the program's free = min of the exit and oracle tests). */
+    fun available(s: Snapshot, e: Event, w: World, acct: WorldAccount?): Long =
+        if (acct == null) 0 else risk(s, e, w, acct).free.coerceAtLeast(0)
 
     fun preview(s: Snapshot, input: Input): Preview? {
         val e = s.event(input.eventId) ?: return null
@@ -72,48 +78,48 @@ object Ticket {
         val size = sign * Perp.sizeFor(notional, mark)
         val fill = mk.fill(spot, w, size)
         val fee = Perp.bpsOf(Perp.notional(size, fill), s.config.takerFeeBps)
-        val impact = if (mark > 0) abs(fill - mark) * 10_000 / mark else 0
+        val impactBps = if (mark > 0) abs(fill - mark) * 10_000 / mark else 0
 
-        // The world after the trade.
-        val bal = (acct?.bal?.get(w.index) ?: 0L) - fee
-        val existing = acct?.positions(w) ?: emptyList()
-        val legs = e.markets.mapIndexed { m, x ->
-            val p = existing.getOrNull(m) ?: Perp.Position()
-            val sk = x.skew[w.index] + if (m == input.marketIdx) size else 0
-            val pos = if (m == input.marketIdx) Perp.apply(p, size, fill).position else p
-            Perp.Leg(pos.size, pos.entry, Perp.mark(s.spot(x.asset), sk, x.skewScale))
-        }
-        val realized = if (existing.getOrNull(input.marketIdx) != null) Perp.apply(existing[input.marketIdx], size, fill).realized else 0
-        val eq = Perp.equity(bal + realized, legs)
-        val im = Perp.requirement(legs, s.config.im(e.isReality))
-        val avail = if (acct != null) available(s, e, w, acct) else 0
+        val old = acct?.positions(w)?.getOrNull(input.marketIdx) ?: Perp.Position()
+        val applied = Perp.apply(old, size, fill)
+        val reducing = Perp.isReducing(old.size, applied.position.size)
+        val balAfter = (acct?.bal?.get(w.index) ?: 0L) + applied.realized - fee
+        val after = holdings(s, e, w, acct, input.marketIdx, applied.position, size)
+        val im = s.config.im(e.isReality)
+        val mm = s.config.mm(e.isReality)
+        val risk = Perp.worldRisk(balAfter, after, im, mm)
+        val avail = available(s, e, w, acct)
 
-        val newSkew = mk.skew[w.index] + size
-        val liqMark = Perp.liquidationMark(bal + realized, legs, input.marketIdx, s.config.mm(e.isReality))
-        val liqSpot = liqMark?.let { Perp.oracleForMark(it, newSkew, mk.skewScale) / 1e6 }
+        val liqSpot = Perp.liquidationSpot(balAfter, after, input.marketIdx, mm)?.let { it / 1e6 }
         val liqDistance = liqSpot?.let { (it - spot / 1e6) / (spot / 1e6) }
 
+        // P&L at the target: oracle moves, the position closes at its exit price there.
         val targetSpot = (spot * (1 + input.targetMove)).roundToLong()
-        val targetMark = Perp.mark(targetSpot, newSkew, mk.skewScale)
-        val pnl = Perp.pnl(size, fill, targetMark)
+        val newSkew = mk.skew[w.index] + size
+        val pnl = Perp.pnl(size, fill, Perp.exitPrice(targetSpot, newSkew, size, mk.skewScale))
 
+        val oracle = s.oracles[mk.asset]
+        val overCap = abs(newSkew) > abs(mk.skew[w.index]) &&
+            abs(newSkew).toBigInteger() * 10_000.toBigInteger() > mk.skewScale.toBigInteger() * s.config.maxPremiumBps.toBigInteger()
         val problem = when {
             input.margin <= 0 -> "Enter an amount."
-            !e.isReality && !e.tradingOpen(s.now) && e.isOpen -> "Trading in this event's worlds has closed."
             !e.isReality && e.outcome != null && e.outcome != w -> "The ${w.label} world didn't happen."
-            !e.isReality && e.outcome != null -> "This event resolved. Land your positions to keep trading."
+            !e.isReality && e.outcome != null && !reducing -> "This event resolved. Land your positions to keep trading."
+            !e.isReality && e.isOpen && s.now >= e.closeTs && !reducing -> "Trading in this event's worlds has closed. You can still reduce positions."
+            !reducing && oracle != null && !oracle.freshForRisk(s.now, s.config) ->
+                "${mk.asset.symbol}'s price feed is ${oracle.age(s.now)} s old, so ${mk.asset.symbol} positions can only be reduced until it updates (limit ${s.config.stalenessRisk} s)."
             !e.isReality && input.leverage > s.config.maxLeverage + 1e-9 -> "Leverage is capped at ${Fmt.lev(s.config.maxLeverage)} before the event."
             input.leverage > s.config.maxLeverageReality + 1e-9 -> "Leverage is capped at ${Fmt.lev(s.config.maxLeverageReality)}."
-            abs(newSkew) > abs(mk.skew[w.index]) &&
-                abs(newSkew).toBigInteger() * 10_000.toBigInteger() > mk.skewScale.toBigInteger() * s.config.maxPremiumBps.toBigInteger() ->
-                "That size moves this world's price too far. Try a smaller size."
-            eq < im -> "Not enough ${if (e.isReality) "dollars" else w.dollar}. You need ${Fmt.usd(im - eq)} more."
+            !reducing && Perp.notional(size, fill) < Perp.MIN_NOTIONAL -> "The smallest new position is $1."
+            overCap -> "That size moves this world's price too far. Try a smaller size."
+            !reducing && !risk.marginOk ->
+                "Not enough ${if (e.isReality) "dollars" else w.dollar}. You need ${Fmt.usd(-risk.free)} more margin at this size."
             else -> null
         }
         return Preview(
             size = size, notional = Perp.notional(size, fill), fill = fill, mark = mark, spot = spot, fee = fee,
-            priceImpactBps = impact, targetSpot = targetSpot, pnlAtTarget = pnl, liqSpot = liqSpot, liqDistance = liqDistance,
-            equityAfter = eq, imAfter = im, available = avail,
+            priceImpactBps = impactBps, targetSpot = targetSpot, pnlAtTarget = pnl, liqSpot = liqSpot, liqDistance = liqDistance,
+            risk = risk, available = avail,
             otherWorldBalance = if (e.isReality) null else acct?.bal?.get(w.other.index) ?: 0,
             problem = problem,
         )
@@ -122,27 +128,25 @@ object Ticket {
     /** pm-AMM quote for "Buy odds": spend [amountIn] of one world's dollars for the other's. */
     fun swapQuote(s: Snapshot, e: Event, dir: PmAmm.Dir, amountIn: Long): PmAmm.Quote? {
         val pool = e.pool ?: return null
-        if (amountIn <= 0 || !e.tradingOpen(s.now)) return null
+        if (amountIn <= 0 || !e.swapsOpen(s.now)) return null
         return runCatching { PmAmm.quote(pool, dir, amountIn, s.config.swapFeeBps, s.now) }.getOrNull()
     }
 
-    /** Value of a world for a portfolio row: balance plus unrealized P&L. */
-    fun worldEquity(s: Snapshot, e: Event, w: World, acct: WorldAccount): Long =
-        Perp.equity(acct.bal[w.index], legs(s, e, w, acct))
+    /** Value of a world for a portfolio row: balance plus P&L at exit prices. */
+    fun worldEquity(s: Snapshot, e: Event, w: World, acct: WorldAccount): Long = risk(s, e, w, acct).equity
 
     data class LegView(val marketIdx: Int, val world: World, val size: Long, val entry: Long, val mark: Long, val pnl: Long, val liqSpot: Double?, val liqDistance: Double?)
 
     fun legViews(s: Snapshot, e: Event, acct: WorldAccount): List<LegView> {
         val worlds = if (e.isReality) listOf(World.Yes) else World.entries
         return worlds.flatMap { w ->
-            val legs = legs(s, e, w, acct)
-            legs.mapIndexedNotNull { m, l ->
-                if (l.size == 0L) return@mapIndexedNotNull null
-                val mk = e.markets[m]
-                val liqMark = Perp.liquidationMark(acct.bal[w.index], legs, m, s.config.mm(e.isReality))
-                val liq = liqMark?.let { Perp.oracleForMark(it, mk.skew[w.index], mk.skewScale) / 1e6 }
-                val spot = s.spot(mk.asset) / 1e6
-                LegView(m, w, l.size, l.entry, l.mark, Perp.pnl(l.size, l.entry, l.mark), liq, liq?.let { (it - spot) / spot })
+            val hs = holdings(s, e, w, acct)
+            hs.mapIndexedNotNull { m, h ->
+                if (h.size == 0L) return@mapIndexedNotNull null
+                val exit = Perp.exitPrice(h.spot, h.skew, h.size, h.skewScale)
+                val liq = Perp.liquidationSpot(acct.bal[w.index], hs, m, s.config.mm(e.isReality))?.let { it / 1e6 }
+                val spot = h.spot / 1e6
+                LegView(m, w, h.size, h.entry, exit, Perp.pnl(h.size, h.entry, exit), liq, liq?.let { (it - spot) / spot })
             }
         }
     }
