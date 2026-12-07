@@ -2,6 +2,7 @@
 import { CORS, deriveAll, impactJson, serverSnapshot } from "@/lib/server/data";
 import { clientIp, json } from "@/lib/server/env";
 import { allow } from "@/lib/server/rateLimit";
+import { modelOdds, resolutions } from "@/lib/server/apiExtras";
 
 export const dynamic = "force-dynamic";
 
@@ -14,8 +15,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const snap = await serverSnapshot();
     const v = deriveAll(snap).find((x) => x.event.id === id);
     if (!v) return json({ error: `There is no event ${id}.` }, 404, CORS);
+    const [model, res] = await Promise.all([modelOdds(), resolutions([v.event])]);
     return json(
-      { generated_at: snap.now, slot: snap.slot ?? null, event: impactJson(v, snap) },
+      { generated_at: snap.now, slot: snap.slot ?? null, event: impactJson(v, snap, { pModel: model.get(id)?.pFair ?? null, resolution: res.get(id) ?? null }) },
       200,
       { ...CORS, "cache-control": "public, s-maxage=3, stale-while-revalidate=15" },
     );
