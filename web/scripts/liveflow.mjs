@@ -112,7 +112,7 @@ await step("merge", async () => {
   await page.getByRole("radio", { name: "Merge" }).first().click();
   await page.waitForTimeout(800);
   await page.locator("#split-amt").fill("100");
-  await page.getByRole("button", { name: /^Merge \$100$/ }).click();
+  await page.getByRole("button", { name: /^Merge \$100(\.00)?$/ }).click();
   await settle("merge", /Merged \$100/);
 });
 await shot("done");
