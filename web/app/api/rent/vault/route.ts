@@ -1,21 +1,24 @@
 /**
  * Vault rent: the program's vault_deposit makes the depositor pay rent for their LP position account.
- * Practice wallets hold no SOL on program v3, so this sends exactly that rent, once per wallet ever,
- * and only to a wallet that has no LP position yet and holds practice USDC to deposit.
+ * Practice wallets hold no SOL on program v3+, so this sends exactly that rent (about 0.0007 SOL). It is a plain
+ * transfer the program cannot take back, so it has the strictest limits of any relayer grant:
+ * - once per wallet ever, and only to a wallet with no LP position that holds at least MIN_USDC practice USDC;
+ * - 3 per network per day, 6 per hour and 40 per day for everyone;
+ * - refused when Firestore cannot count it (fail closed).
  * Fees for the deposit itself are paid by the relayer through /api/relay.
  */
 import { LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { clientIp, connection, json, programId, relayerKeypair, usdcMint, RELAYER_LOW_MESSAGE, RELAYER_POLICY } from "@/lib/server/env";
 import { allow } from "@/lib/server/rateLimit";
-import { checkLimits, claimOnce, refund, type Limit } from "@/lib/server/limits";
+import { checkLimits, claimStrict, refund, unclaim, LIMITS_DOWN, LIMITS_DOWN_MESSAGE, type Limit } from "@/lib/server/limits";
 import idl from "@/lib/idl/if_only.json";
 
 export const dynamic = "force-dynamic";
 
 const RESERVE_LAMPORTS = Math.round(RELAYER_POLICY.faucetReserveSol * LAMPORTS_PER_SOL);
 const MAX_LAMPORTS = 5_000_000; // hard cap: an LP position account costs far less than 0.005 SOL
-const MIN_USDC = 1; // the wallet must hold practice USDC to deposit
+const MIN_USDC = 10; // the wallet must hold at least this much practice USDC to deposit
 
 function accountSpace(name: string, fallback: number): number {
   type T = string | { array?: [T, number]; defined?: { name: string } | string };
@@ -65,19 +68,22 @@ export async function POST(req: Request) {
   const tokenProgram = mintInfo?.owner.equals(TOKEN_2022_PROGRAM_ID) ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
   const ata = getAssociatedTokenAddressSync(mint, owner, true, tokenProgram);
   const usdc = await conn.getTokenAccountBalance(ata, "confirmed").then((b) => Number(b.value.uiAmount ?? 0)).catch(() => 0);
-  if (usdc < MIN_USDC) return json({ error: "Get practice USDC first, then deposit to the vault." }, 400);
+  if (usdc < MIN_USDC) return json({ error: `Hold at least $${MIN_USDC} of practice USDC to deposit to the vault. Get practice dollars first.` }, 400);
   if (payerLamports < RESERVE_LAMPORTS + need) return json({ error: RELAYER_LOW_MESSAGE, relayerLow: true }, 503);
 
+  const once = await claimStrict(`vault-rent-w:${w}`, req);
+  if (once === "down") return json({ error: LIMITS_DOWN_MESSAGE, retryAfter: 60 }, 503);
+  if (once === "used") return json({ error: "This wallet already got devnet SOL for vault rent once." }, 429);
   const budget: Limit[] = [
-    { key: `vault-rent-ip:${ip}`, max: 20, windowSec: 3600 },
-    { key: "vault-rent-all", max: 30, windowSec: 3600 },
+    { key: `vault-rent-ip:${ip}`, max: 3, windowSec: 86400 },
+    { key: "vault-rent-all", max: 6, windowSec: 3600 },
+    { key: "vault-rent-day", max: 40, windowSec: 86400 },
   ];
-  const over = await checkLimits(budget, req);
-  if (over) return json({ error: "Vault rent sponsoring is at its hourly limit. Try again later.", retryAfter: 600 }, 429);
-  const first = await claimOnce(`vault-rent-w:${w}`, req);
-  if (!first) {
-    await refund(budget, req);
-    return json({ error: "This wallet already got devnet SOL for vault rent once." }, 429);
+  const over = await checkLimits(budget, req, { failClosed: true });
+  if (over) {
+    await unclaim(`vault-rent-w:${w}`, req);
+    if (over === LIMITS_DOWN) return json({ error: LIMITS_DOWN_MESSAGE, retryAfter: 60 }, 503);
+    return json({ error: "Vault rent sponsoring is at its limit for now. Try again later, or add a little devnet SOL to the wallet.", retryAfter: 1800 }, 429);
   }
   try {
     const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
@@ -91,7 +97,7 @@ export async function POST(req: Request) {
     return json({ ok: true, needed: need, signature });
   } catch (e) {
     console.error("vault rent failed", e instanceof Error ? e.message : e);
-    await refund([...budget, { key: `vault-rent-w:${w}`, max: 1, windowSec: 365 * 86400 }], req);
+    await Promise.all([refund(budget, req), unclaim(`vault-rent-w:${w}`, req)]);
     return json({ error: "Could not send vault rent right now. Try again in a minute." }, 502);
   }
 }

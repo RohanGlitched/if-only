@@ -8,9 +8,8 @@ import { BN } from "@coral-xyz/anchor";
 import { ComputeBudgetProgram, PublicKey, SystemProgram, type TransactionInstruction } from "@solana/web3.js";
 import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import type { ActiveAccount } from "@/components/wallet/WalletProviders";
-import { accounts, chainConfig, configPda, methods, vaultPda } from "@/lib/tx/program";
+import { accounts, chainConfig, configPda, methods, rpcConnection, vaultPda } from "@/lib/tx/program";
 import { PROGRAM_ID } from "@/lib/tx/programInfo";
-import { relayerPubkey } from "@/lib/tx/instructions";
 import { sendViaRelay } from "@/lib/tx/chainActions";
 import { explainError } from "@/lib/tx/errors";
 
@@ -54,12 +53,11 @@ async function build(kind: "deposit" | "withdraw", owner: PublicKey, amount: num
   if (kind === "deposit") {
     return [cu, await methods().vaultDeposit(raw6(amount)).accountsPartial({ ...common, systemProgram: SystemProgram.programId }).instruction()];
   }
-  const relayer = await relayerPubkey();
-  return [
-    cu,
-    createAssociatedTokenAccountIdempotentInstruction(relayer, ownerUsdc, owner, cfg.usdcMint, cfg.tokenProgram),
-    await methods().vaultWithdraw(raw6(amount)).accountsPartial(common).instruction(),
-  ];
+  // withdraw pays out to the wallet's USDC account; if it was closed, the wallet pays to open it again
+  const ata = (await rpcConnection().getAccountInfo(ownerUsdc, "confirmed").catch(() => null))
+    ? []
+    : [createAssociatedTokenAccountIdempotentInstruction(owner, ownerUsdc, owner, cfg.usdcMint, cfg.tokenProgram)];
+  return [cu, ...ata, await methods().vaultWithdraw(raw6(amount)).accountsPartial(common).instruction()];
 }
 
 /** Ask the server to send exactly the LP account rent when the wallet cannot pay it (once per wallet). */

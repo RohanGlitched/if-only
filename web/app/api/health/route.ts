@@ -1,7 +1,8 @@
 /**
  * Operational health. No secrets.
  * - rpc: slot.
- * - relayer and keeper: SOL balances against the relayer policy (lib/server/env.ts RELAYER_POLICY).
+ * - relayer and keeper: SOL balances against the relayer policy (lib/server/env.ts RELAYER_POLICY), and the runway the
+ *   keeper measures (hours of SOL left at the burn of the last 3 hours, net of rent swept back; lib/server/runway.ts).
  * - faucet: the faucet key must be the test-USDC mint authority, and must not be the program keeper.
  * - indexer: Firestore configured, reachable, and its last indexed slot recent.
  * - listing: flagship and delisted events the site uses.
@@ -14,6 +15,7 @@ import { indexerUrl } from "@/lib/data/serverIndexer";
 import { firestoreIndexerOn, firestoreMeta } from "@/lib/data/indexerFirestore";
 import { listing, listingSource } from "@/lib/server/listing";
 import deployment from "@/lib/idl/devnet.json";
+import { relayerLow, runways } from "@/lib/server/runway";
 
 export const dynamic = "force-dynamic";
 
@@ -50,7 +52,8 @@ export async function GET(req: Request) {
     out.rpc = { ok: false, error: "The RPC did not answer." };
   }
 
-  // SOL balances
+  // SOL balances, and the runway the keeper measures
+  const rw = await runways(req).catch(() => ({ relayer: null, keeper: null }));
   if (relayer) {
     try {
       const lamports = await conn.getBalance(relayer.publicKey, "confirmed");
@@ -63,8 +66,11 @@ export async function GET(req: Request) {
         reserve_sol: RELAYER_POLICY.relayReserveSol,
         faucet_reserve_sol: RELAYER_POLICY.faucetReserveSol,
         rent_topup_sol: RELAYER_POLICY.rentTopUpSol,
-        rent_topups: rentOn ? "on" : "paused",
+        // the faucet's SOL top-up is sent only to clients that ask for it with rent: true (program v1 clients)
+        rent_topups: rentOn ? "on request only" : "paused",
         status: paused ? "paused" : rentOn ? "ok" : "low",
+        runway: rw.relayer,
+        runway_low: relayerLow(rw.relayer),
         ok: !paused,
         ...(paused
           ? { message: "The relayer is below its reserve, so sponsored transactions are paused until it is refilled." }
@@ -80,7 +86,7 @@ export async function GET(req: Request) {
   if (keeper) {
     try {
       const bal = sol(await conn.getBalance(new PublicKey(keeper), "confirmed"));
-      out.keeper = { address: keeper, sol: bal, low_sol: KEEPER_LOW_SOL, ok: bal >= KEEPER_LOW_SOL };
+      out.keeper = { address: keeper, sol: bal, low_sol: KEEPER_LOW_SOL, runway: rw.keeper, ok: bal >= KEEPER_LOW_SOL };
     } catch {
       out.keeper = { address: keeper, ok: false, error: "Could not read the keeper balance." };
     }

@@ -3,9 +3,13 @@
  * splits practice USDC into YES$ and NO$, and opens a position in the chosen world. Server only.
  *
  * The relayer is the fee payer and signs here; the practice-USDC faucet mints in the same transaction when the
- * wallet holds too little, and the relayer sends the rent for a new account to a wallet without devnet SOL
- * (program v1's open_account makes the owner pay it; with open_account_v2 the relayer pays directly).
- * The wallet adds the owner's signature and sends it. Spec: https://solana.com/docs/advanced/actions
+ * wallet holds too little, and the relayer pays the rent of the wallet's account in the event (open_account_v2: the
+ * program records the relayer as its rent payer, and the keeper sweeps it back) and, once per wallet ever, of its
+ * USDC account. The wallet adds the owner's signature and sends it. Spec: https://solana.com/docs/advanced/actions
+ *
+ * Order (R4): build, simulate, check the relayer's simulated spend against the fee plus the rent it is allowed,
+ * then claim and count the grants (the same Firestore budgets as the faucet and the relay, failing closed), and only
+ * then sign. A transaction that would fail, or would cost the relayer more, is never counted or signed.
  */
 import { AnchorProvider, BN, Program, type Idl } from "@coral-xyz/anchor";
 import {
@@ -27,7 +31,6 @@ import {
 } from "@solana/spl-token";
 import { connection, faucetKeypair, programId as envProgramId, relayerKeypair, RELAYER_POLICY } from "@/lib/server/env";
 import { loadIdl } from "@/lib/server/idl";
-import { WORLD_ACCOUNT_RENT_LAMPORTS } from "@/lib/data/rent";
 import { chainSnapshot } from "@/lib/data/chain";
 
 /** CAIP-2 id of Solana devnet (its genesis hash), for the X-Blockchain-Ids header. */
@@ -112,21 +115,34 @@ export interface BuiltBlink {
   tx: Transaction;
   message: string;
   minted: boolean;
-  rentSent: boolean;
 }
 
-export interface BlinkGrants {
-  /** may this call mint practice USDC (rate limited by the caller) */
-  mintAllowed: () => Promise<boolean>;
-  /** may this call send account rent (once per wallet, shared with the faucet) */
-  rentAllowed: () => Promise<boolean>;
+/** What one Blink transaction asks of the relayer and the faucet, known once it has simulated. */
+export interface BlinkNeeds {
+  /** mints practice USDC */
+  mint: boolean;
+  /** the relayer pays the rent of the wallet's USDC account (it does not exist yet) */
+  ata: boolean;
+  /** the relayer pays the rent of the wallet's account in the event (open_account_v2) */
+  worldRent: boolean;
 }
 
 /**
- * Builds the transaction for one Blink: [compute] [mint practice USDC] [rent] [open account] split trade.
+ * Called after the simulation passed and the relayer's spend is within bounds: claims and counts every grant the
+ * transaction uses. Returns null when allowed, else a plain sentence (and has given back anything it counted).
+ */
+export type BlinkAuthorize = (needs: BlinkNeeds) => Promise<string | null>;
+
+/** Token-2022 USDC account with the ImmutableOwner extension (what the ATA program creates). */
+const ATA_SPACE = 170;
+const WORLD_ACCOUNT_SPACE = 259;
+let rentCache: { ata: number; world: number } | null = null;
+
+/**
+ * Builds the transaction for one Blink: [compute] [USDC account] [mint practice USDC] [open account] split trade.
  * Throws plain sentences for anything the wallet should be told.
  */
-export async function buildBlinkTx(p: BlinkParams, ownerStr: string, grants: BlinkGrants): Promise<BuiltBlink> {
+export async function buildBlinkTx(p: BlinkParams, ownerStr: string, authorize: BlinkAuthorize): Promise<BuiltBlink> {
   const relayer = relayerKeypair();
   if (!relayer) throw new Error("Blinks are not configured on this server yet.");
   let owner: PublicKey;
@@ -145,10 +161,9 @@ export async function buildBlinkTx(p: BlinkParams, ownerStr: string, grants: Bli
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const methods = prog.methods as any;
 
-  const [snap, acctInfo, ownerLamports, relayerLamports, latest] = await Promise.all([
+  const [snap, acctInfo, relayerLamports, latest] = await Promise.all([
     chainSnapshot(),
     conn.getAccountInfo(acctPda, "confirmed"),
-    conn.getBalance(owner, "confirmed"),
     conn.getBalance(relayer.publicKey, "confirmed"),
     conn.getLatestBlockhash("confirmed"),
   ]);
@@ -163,10 +178,18 @@ export async function buildBlinkTx(p: BlinkParams, ownerStr: string, grants: Bli
   const tokenProgram = (await conn.getAccountInfo(usdcMint, "confirmed"))?.owner ?? TOKEN_2022_PROGRAM_ID;
   if (!tokenProgram.equals(TOKEN_2022_PROGRAM_ID) && !tokenProgram.equals(TOKEN_PROGRAM_ID)) throw new Error("Unknown token program for practice USDC.");
   const ownerUsdc = getAssociatedTokenAddressSync(usdcMint, owner, true, tokenProgram);
-  const bal = await conn
-    .getTokenAccountBalance(ownerUsdc, "confirmed")
-    .then((b) => Number(b.value.uiAmount ?? 0))
-    .catch(() => 0);
+  const [ataInfo, rent] = await Promise.all([
+    conn.getAccountInfo(ownerUsdc, "confirmed"),
+    rentCache
+      ? Promise.resolve(rentCache)
+      : Promise.all([conn.getMinimumBalanceForRentExemption(ATA_SPACE), conn.getMinimumBalanceForRentExemption(WORLD_ACCOUNT_SPACE)]).then(([ata, world]) => (rentCache = { ata, world })),
+  ]);
+  const bal = ataInfo
+    ? await conn
+        .getTokenAccountBalance(ownerUsdc, "confirmed")
+        .then((b) => Number(b.value.uiAmount ?? 0))
+        .catch(() => 0)
+    : 0;
 
   // Prices: [oracle PDA, Pyth account] per market of the event, in order.
   const priceMetas: AccountMeta[] = [];
@@ -184,36 +207,29 @@ export async function buildBlinkTx(p: BlinkParams, ownerStr: string, grants: Bli
   const size = (sign * p.usd * p.lev) / mark;
   const ixs: TransactionInstruction[] = [ComputeBudgetProgram.setComputeUnitLimit({ units: 900_000 })];
   let minted = false;
+  let ataPaid = false;
   if (bal + 1e-9 < p.usd) {
     const authority = faucetKeypair();
     if (!authority) throw new Error(`This wallet has $${bal.toFixed(2)} of practice USDC and the faucet is not configured. Get practice USDC at ifonlymarkets.xyz.`);
-    if (!(await grants.mintAllowed()))
-      throw new Error(`This wallet has $${bal.toFixed(2)} of practice USDC and got some in the last 30 minutes. Try a smaller amount, or come back later.`);
-    ixs.push(
-      createAssociatedTokenAccountIdempotentInstruction(relayer.publicKey, ownerUsdc, owner, usdcMint, tokenProgram),
-      createMintToInstruction(usdcMint, ownerUsdc, authority.publicKey, BigInt(BLINK_LIMITS.mintAmount) * BigInt(1_000_000), [], tokenProgram),
-    );
+    // the USDC account only when it does not exist yet (a once-per-wallet relayer grant, counted after simulation)
+    if (!ataInfo) {
+      ixs.push(createAssociatedTokenAccountIdempotentInstruction(relayer.publicKey, ownerUsdc, owner, usdcMint, tokenProgram));
+      ataPaid = true;
+    }
+    ixs.push(createMintToInstruction(usdcMint, ownerUsdc, authority.publicKey, BigInt(BLINK_LIMITS.mintAmount) * BigInt(1_000_000), [], tokenProgram));
     minted = true;
   }
 
-  let rentSent = false;
+  let worldRent = false;
   if (!acctInfo) {
-    if (has(idl, "open_account_v2")) {
-      ixs.push(
-        await methods
-          .openAccountV2()
-          .accountsPartial({ owner, payer: relayer.publicKey, event: eventPda, acct: acctPda, systemProgram: SystemProgram.programId })
-          .instruction(),
-      );
-    } else {
-      const need = WORLD_ACCOUNT_RENT_LAMPORTS - ownerLamports;
-      if (need > 0) {
-        if (!(await grants.rentAllowed())) throw new Error("This wallet needs a little devnet SOL for its account rent. Get some at faucet.solana.com, then try again.");
-        ixs.push(SystemProgram.transfer({ fromPubkey: relayer.publicKey, toPubkey: owner, lamports: need }));
-        rentSent = true;
-      }
-      ixs.push(await methods.openAccount().accountsPartial({ owner, event: eventPda, acct: acctPda, systemProgram: SystemProgram.programId }).instruction());
-    }
+    if (!has(idl, "open_account_v2")) throw new Error("This wallet needs an account in the event first. Open the event at ifonlymarkets.xyz.");
+    ixs.push(
+      await methods
+        .openAccountV2()
+        .accountsPartial({ owner, payer: relayer.publicKey, event: eventPda, acct: acctPda, systemProgram: SystemProgram.programId })
+        .instruction(),
+    );
+    worldRent = true;
   }
 
   const toBN = (v: number) => new BN(Math.round(v * 1_000_000).toString());
@@ -233,13 +249,36 @@ export async function buildBlinkTx(p: BlinkParams, ownerStr: string, grants: Bli
 
   const tx = new Transaction({ feePayer: relayer.publicKey, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight }).add(...ixs);
 
-  // Simulate before handing it to the wallet, so a doomed transaction is never offered.
-  const sim = await conn.simulateTransaction(new VersionedTransaction(tx.compileMessage()), { sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed" });
+  // Simulate before handing it to the wallet, so a doomed transaction is never offered, counted or signed; and bound
+  // what it costs the relayer: the fee plus the rent of the accounts it is allowed to create, nothing else.
+  const msg = tx.compileMessage();
+  const simulate = () =>
+    conn.simulateTransaction(new VersionedTransaction(msg), {
+      sigVerify: false,
+      replaceRecentBlockhash: true,
+      commitment: "confirmed",
+      accounts: { encoding: "base64", addresses: [relayer.publicKey.toBase58()] },
+    });
+  const [sim, feeRes] = await Promise.all([simulate(), conn.getFeeForMessage(msg, "confirmed").catch(() => ({ value: null }))]);
   if (sim.value.err) {
     const logs = (sim.value.logs ?? []).join("\n");
     const m = logs.match(/Error Message: ([^.\n]+)/);
     throw new Error(m ? `${m[1]}.` : "This trade would not go through right now. Try a smaller amount.");
   }
+  const fee = feeRes.value ?? 10_000;
+  const allowed = fee + (ataPaid ? rent.ata : 0) + (worldRent ? rent.world : 0);
+  let spend = relayerLamports - (sim.value.accounts?.[0]?.lamports ?? -Infinity);
+  if (!(spend <= allowed)) {
+    // another relayed transaction may have landed between the two reads: measure once more, back to back
+    const pre2 = await conn.getBalance(relayer.publicKey, "confirmed");
+    const sim2 = await simulate();
+    spend = sim2.value.err ? Infinity : pre2 - (sim2.value.accounts?.[0]?.lamports ?? -Infinity);
+  }
+  if (!(spend <= allowed)) throw new Error("This trade would cost our fee helper more than it pays. Try again in a moment.");
+
+  // Only now: claim and count the grants (faucet and relay budgets, failing closed).
+  const refused = await authorize({ mint: minted, ata: ataPaid, worldRent });
+  if (refused) throw new Error(refused);
 
   const signers = [relayer];
   if (minted) {
@@ -251,6 +290,6 @@ export async function buildBlinkTx(p: BlinkParams, ownerStr: string, grants: Bli
   const sym = snap.oracles.find((x) => x.assetId === mk.assetId)?.symbol ?? "";
   const message = `${p.side === "long" ? "Long" : "Short"} ${Math.abs(size).toFixed(size >= 1 || size <= -1 ? 2 : 4)} ${sym} at ${p.lev}x in the ${world} world, with $${p.usd} split into YES$ and NO$.${
     minted ? " Includes 1,000 practice USDC." : ""
-  }${rentSent ? " Includes devnet SOL for the account rent." : ""} Devnet, practice dollars; If Only pays the fee.`;
-  return { tx, message, minted, rentSent };
+  } Devnet, practice dollars; If Only pays the fee.`;
+  return { tx, message, minted };
 }

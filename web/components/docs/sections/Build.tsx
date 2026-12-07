@@ -346,6 +346,16 @@ export function RisksSection() {
           },
           { name: "World Vault", type: "Liquidity", desc: "The vault takes the other side of trades in both worlds. Its per-world solvency guard pauses new risk when traders' profits approach its balance." },
           { name: "pm-AMM liquidity", type: "Odds", desc: "Pool depth shrinks toward resolution, so the same trade moves the odds more late in an event. Quotes show the price impact first." },
+          {
+            name: "Pool re-pricing",
+            type: "Odds",
+            desc: "The keeper re-centres each event's odds pool toward the published model with reprice_pool, inside the World Vault's books. The program caps one call at 10 points of probability. The keeper also holds itself to at most 5 points per event per minute, sends no move under 0.1 point, and never re-prices in a slot with someone else's trade or swap on that event. These are operator rules enforced by the keeper until the next program version puts them on chain.",
+          },
+          {
+            name: "Sponsored fees",
+            type: "Network",
+            desc: "A relayer pays devnet fees and the rent of new accounts within shared hourly and daily budgets, and the program returns most of that rent to it. If it runs low, sponsored transactions pause for a while and the site shows a notice; nothing in your wallet is affected.",
+          },
         ]}
       />
     </DocSection>

@@ -4,8 +4,12 @@
  *      (without ?event, the first open flagship event)
  * POST /api/actions/trade?event=ID&world=..&side=..&usd=..  { account }  a devnet transaction for the account to sign
  * The transaction opens the account if needed, splits the dollars and opens the position, with our relayer as fee payer.
+ * Grants (the mint, the USDC account's rent, the event account's rent) use the same Firestore budgets as the faucet
+ * and the relay, plus a global hourly Blink budget, and are counted only after the transaction simulated within its
+ * spend bound (lib/server/blink.ts). Rent grants fail closed.
  */
-import { checkLimits, claimOnce } from "@/lib/server/limits";
+import { checkLimits, refund, LIMITS_DOWN, LIMITS_DOWN_MESSAGE, type Limit } from "@/lib/server/limits";
+import { grantAta, grantWorldRent } from "@/lib/server/grants";
 import { clientIp } from "@/lib/server/env";
 import { allow } from "@/lib/server/rateLimit";
 import { chainSnapshot } from "@/lib/data/chain";
@@ -112,27 +116,44 @@ export async function POST(req: Request) {
   }
   const ip = clientIp(req);
   if (!allow(`blink-burst:${ip}`, 10, 0.5)) return actionJson({ message: "Too many requests at once. Wait a few seconds." }, 429);
-  const over = await checkLimits(
-    [
-      { key: `blink-ip:${ip}`, max: 120, windowSec: 3600 },
-      { key: `blink-w:${account}`, max: 20, windowSec: 3600 },
-    ],
-    req,
-  );
-  if (over) return actionJson({ message: "This wallet or network has asked for many trades this hour. Try again later." }, 429);
+  if (!allow(`blink-build:${account}`, 6, 0.1)) return actionJson({ message: "Too many requests for this wallet at once. Wait a few seconds." }, 429);
   try {
-    const built = await buildBlinkTx(p, account, {
-      // shares the faucet's once-per-30-minutes wallet limit, so a Blink is not a second faucet
-      mintAllowed: async () =>
-        !(await checkLimits(
-          [
+    const built = await buildBlinkTx(p, account, async (needs) => {
+      // every Blink the relayer signs: per network, per wallet, and for everyone (hourly)
+      const base: Limit[] = [
+        { key: `blink-ip:${ip}`, max: 120, windowSec: 3600 },
+        { key: `blink-w:${account}`, max: 20, windowSec: 3600 },
+        { key: "blink-all", max: 600, windowSec: 3600 },
+      ];
+      // the mint shares the faucet's once-per-30-minutes wallet limit, so a Blink is not a second faucet
+      const mint: Limit[] = needs.mint
+        ? [
             { key: `faucet-w:${account}`, max: 1, windowSec: 1800 },
             { key: "faucet-all", max: 300, windowSec: 3600 },
-          ],
-          req,
-        )),
-      // shares the faucet's once-per-wallet rent grant
-      rentAllowed: () => claimOnce(`rent-w:${account}`, req),
+          ]
+        : [];
+      const over = await checkLimits([...base, ...mint], req, { failClosed: needs.ata || needs.worldRent });
+      if (over === LIMITS_DOWN) return LIMITS_DOWN_MESSAGE;
+      if (over)
+        return over.key.startsWith("faucet-w:")
+          ? "This wallet got practice USDC in the last 30 minutes. Try a smaller amount, or come back later."
+          : over.key === "blink-all" || over.key === "faucet-all"
+            ? "Blinks are at their hourly budget. Try again in a few minutes."
+            : "This wallet or network has asked for many trades this hour. Try again later.";
+      const counted = [...base, ...mint];
+      // the USDC account's rent: once per wallet ever, shared with the faucet (relay-ata), within the ATA caps
+      const ata = needs.ata ? await grantAta(account, ip, req) : null;
+      if (ata && !ata.ok) {
+        await refund(counted, req);
+        return ata.error;
+      }
+      // the event account's rent: the relay's world-rent budgets
+      const world = needs.worldRent ? await grantWorldRent([account], ip, req) : null;
+      if (world && !world.ok) {
+        await Promise.all([refund(counted, req), ata?.ok ? ata.undo() : null]);
+        return world.error;
+      }
+      return null;
     });
     const transaction = built.tx.serialize({ requireAllSignatures: false, verifySignatures: false }).toString("base64");
     return actionJson({ type: "transaction", transaction, message: built.message });

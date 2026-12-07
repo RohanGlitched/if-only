@@ -5,6 +5,7 @@ import "./globals.css";
 import { ThemeScript } from "@/components/shell/ThemeScript";
 import { Providers } from "@/components/shell/Providers";
 import { TopBar } from "@/components/shell/TopBar";
+import { RelayerNotice } from "@/components/shell/RelayerNotice";
 import { Footer } from "@/components/shell/Footer";
 import { dataMode } from "@/lib/data/source";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, SITE_URL } from "@/lib/site";
@@ -63,6 +64,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <Providers mode={mode}>
           <TopBar />
+          <RelayerNotice />
           <main id="main" className="flex flex-1 flex-col">
             {children}
           </main>

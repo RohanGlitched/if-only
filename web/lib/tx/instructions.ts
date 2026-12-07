@@ -103,7 +103,8 @@ export async function buildInstructions(a: Action, ownerStr: string): Promise<Tr
       if (wa && !wa.landed) {
         const bal = BigInt(String(wa.bal[w]));
         const pos = (wa.pos[w] as { size: { toString(): string } }[]).slice(0, ev.nMarkets);
-        cash = bal > BigInt(0) && pos.every((p) => BigInt(p.size.toString()) === BigInt(0));
+        // the wallet's USDC account must already exist to be paid (the relayer does not create token accounts)
+        cash = bal > BigInt(0) && pos.every((p) => BigInt(p.size.toString()) === BigInt(0)) && (await accountExists(ownerUsdc));
       }
     }
     const rem = cash
@@ -128,8 +129,6 @@ export async function buildInstructions(a: Action, ownerStr: string): Promise<Tr
       })
       .remainingAccounts(rem)
       .instruction();
-    // the wallet's USDC account must exist to be paid; the relayer creates it if it does not (idempotent)
-    if (cash && relayer) return [cu(400_000), createAssociatedTokenAccountIdempotentInstruction(relayer, ownerUsdc, owner, cfg.usdcMint, cfg.tokenProgram), ix];
     return [cu(400_000), ix];
   }
 
@@ -158,8 +157,8 @@ export async function buildInstructions(a: Action, ownerStr: string): Promise<Tr
     }
     case "merge": {
       if (!(a.usd > 0)) throw new Error("Enter an amount above zero.");
-      const relayer = await relayerPubkey();
-      ixs.unshift(createAssociatedTokenAccountIdempotentInstruction(relayer, ownerUsdc, owner, cfg.usdcMint, cfg.tokenProgram));
+      // merge pays out to the wallet's USDC account; if it was closed, the wallet pays to open it again
+      if (!(await accountExists(ownerUsdc))) ixs.unshift(createAssociatedTokenAccountIdempotentInstruction(owner, ownerUsdc, owner, cfg.usdcMint, cfg.tokenProgram));
       ixs.unshift(cu(400_000));
       ixs.push(
         await methods()

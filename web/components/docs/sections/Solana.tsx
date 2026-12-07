@@ -16,7 +16,7 @@ export function SolanaSection() {
           <strong className="font-medium text-ink">Pyth in the same transaction.</strong> Every instruction that prices anything receives Pyth&apos;s <C>PriceUpdateV2</C> account and checks its owner, feed id and verification first.
         </LI>
         <LI>
-          <strong className="font-medium text-ink">A landing crank.</strong> Flash events resolve every 20 minutes, and each trader account lands with its own <C>land</C> call. {LANDING_RULE} Only fees this low make that a crank anyone can run.
+          <strong className="font-medium text-ink">A landing crank.</strong> Flash events resolve through the day, as often as every 20 minutes, and each trader account lands with its own <C>land</C> call. {LANDING_RULE} Only fees this low make that a crank anyone can run.
         </LI>
         <LI>
           <strong className="font-medium text-ink">Token-2022 collateral</strong> through the token interface, for escrows and the vault.

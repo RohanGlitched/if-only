@@ -5,12 +5,15 @@
  *
  * Program v3: the relayer also pays the rent of a wallet's world accounts (open_account_v2, and the Reality account
  * land_v2 may create). The program records the relayer as the rent payer and refunds that rent only to it, so a
- * wallet with no SOL can trade and the rent cannot be farmed. Budgets cap how much rent can be locked per hour.
+ * wallet with no SOL can trade and the rent cannot be farmed. Budgets cap how much rent can be locked per hour and
+ * per day (lib/server/grants.ts); they are counted only after the simulation passes, and refused when Firestore does
+ * not answer. The relayer never pays token-account rent here (the faucet creates each wallet's USDC account).
  */
 import { PublicKey, Transaction } from "@solana/web3.js";
 import { clientIp, connection, json, programId, relayerKeypair, usdcMint, RELAYER_LOW_MESSAGE, RELAYER_POLICY } from "@/lib/server/env";
 import { allow } from "@/lib/server/rateLimit";
-import { checkLimits, claimOnce } from "@/lib/server/limits";
+import { checkLimits } from "@/lib/server/limits";
+import { grantWorldRent } from "@/lib/server/grants";
 import { checkRelayPolicy } from "@/lib/server/relayPolicy";
 import { loadIdl } from "@/lib/server/idl";
 
@@ -18,9 +21,6 @@ export const dynamic = "force-dynamic";
 
 const NOT_CONFIGURED = "The fee relayer is not configured on this server yet.";
 const MAX_TX_BYTES = 1232;
-/** Rent for one Token-2022 associated token account (165 bytes + account type + ImmutableOwner), the only rent the relayer pays. */
-const ATA_SPACE = 170;
-let ataRent: number | null = null;
 /** WorldAccount: 8-byte discriminator + 251 bytes (unchanged since v1). */
 const WORLD_ACCOUNT_SPACE = 259;
 let worldRent: number | null = null;
@@ -72,7 +72,7 @@ export async function POST(req: Request) {
     return json({ error: "Could not read that transaction. Only legacy transactions are relayed." }, 400);
   }
 
-  // 1. Only allowlisted instructions, and the relayer only as fee payer or as payer of the signer's own USDC account.
+  // 1. Only allowlisted instructions, and the relayer only as fee payer or as the recorded rent payer (v3).
   const policy = checkRelayPolicy(tx, relayer.publicKey, pid, usdcMint());
   if (!policy.ok) return json({ error: policy.error }, 400);
   for (const o of policy.owners) if (!allow(`relay-owner:${o}`, 12, 0.2)) return json({ error: "Too many transactions from this wallet. Wait a few seconds." }, 429);
@@ -104,23 +104,9 @@ export async function POST(req: Request) {
     const fee = feeRes.value ?? 0;
     if (!feeRes.value) return json({ error: "The transaction expired before it was sent. Try again." }, 400);
 
-    // Rent the relayer may pay: one USDC account per wallet, ever, and only when it does not exist yet.
-    let allowedRent = 0;
-    if (policy.ataCreates.length) {
-      const infos = await conn.getMultipleAccountsInfo(
-        policy.ataCreates.map((a) => new PublicKey(a.ata)),
-        "confirmed",
-      );
-      const missing = policy.ataCreates.filter((_, i) => !infos[i]);
-      if (missing.length) {
-        ataRent ??= await conn.getMinimumBalanceForRentExemption(ATA_SPACE);
-        for (const m of missing) {
-          if (!(await claimOnce(`relay-ata:${m.owner}`, req))) return json({ error: "The relayer already paid for this wallet's USDC account once. Pay its rent from the wallet this time." }, 400);
-        }
-        allowedRent = missing.length * ataRent;
-      }
-    }
     // v3: world-account rent the relayer sponsors, for accounts that do not exist yet (refunded to it on close).
+    let allowedRent = 0;
+    let undoRent: (() => Promise<void>) | null = null;
     if (policy.rentCreates.length) {
       const infos = await conn.getMultipleAccountsInfo(
         policy.rentCreates.map((a) => new PublicKey(a.account)),
@@ -130,19 +116,9 @@ export async function POST(req: Request) {
       if (missing.length) {
         worldRent ??= await conn.getMinimumBalanceForRentExemption(WORLD_ACCOUNT_SPACE);
         const owners = [...new Set(missing.map((m) => m.owner))];
-        const over2 = await checkLimits(
-          [
-            ...owners.map((o) => ({ key: `relay-rent-w:${o}`, max: 12, windowSec: 3600 })),
-            { key: `relay-rent-ip:${ip}`, max: 40, windowSec: 3600 },
-            { key: "relay-rent-all", max: 400, windowSec: 3600 },
-          ],
-          req,
-        );
-        if (over2)
-          return json(
-            { error: over2.key === "relay-rent-all" ? "The fee relayer has sponsored its hourly budget of new accounts. Try again in a few minutes." : "This wallet or network opened a lot of new accounts this hour. Try again later." },
-            429,
-          );
+        const g = await grantWorldRent(owners, ip, req);
+        if (!g.ok) return json({ error: g.error }, g.status);
+        undoRent = g.undo;
         allowedRent += missing.length * worldRent;
       }
     }
@@ -156,13 +132,17 @@ export async function POST(req: Request) {
       post = sim2.value.accounts?.[0]?.lamports ?? 0;
       spend = sim2.value.err ? Infinity : pre2 - post;
     }
-    if (spend > fee + allowedRent) return json({ error: "This transaction would cost the relayer more than the network fee." }, 400);
+    if (spend > fee + allowedRent) {
+      await undoRent?.();
+      return json({ error: "This transaction would cost the relayer more than the network fee." }, 400);
+    }
 
     // 4. Send and confirm.
     const signature = await conn.sendRawTransaction(tx.serialize(), { skipPreflight: true, maxRetries: 3 });
     const bh = await conn.getLatestBlockhash("confirmed");
     const conf = await conn.confirmTransaction({ signature, blockhash: tx.recentBlockhash!, lastValidBlockHeight: bh.lastValidBlockHeight }, "confirmed");
     if (conf.value.err) {
+      await undoRent?.();
       const t = await conn.getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }).catch(() => null);
       return json({ error: await explain(t?.meta?.logMessages, conf.value.err), signature }, 400);
     }

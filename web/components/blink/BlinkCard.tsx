@@ -83,6 +83,12 @@ function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
 /** Tone of a button from its label: "… if YES" in the YES world's colour, "… if NO" in the NO world's. */
 function tone(label: string, href = ""): "yes" | "no" | "plain" {
   if (/\bif YES\b/i.test(label) || /[?&]world=yes\b/.test(href)) return "yes";
@@ -172,7 +178,11 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
 
         setStage({ k: "send", label: "Confirming on Solana…" });
         const raw = signed.serialize({ requireAllSignatures: false, verifySignatures: false });
-        const sig = await connection.sendRawTransaction(raw, { preflightCommitment: "confirmed", maxRetries: 3 });
+        // sent by the site (only transactions our relayer signed), since the RPC proxy only reads
+        const sres = await fetch("/api/actions/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ transaction: bytesToBase64(raw) }) });
+        const sj = (await sres.json().catch(() => ({}))) as { signature?: string; error?: string };
+        if (!sres.ok || !sj.signature) throw new Error(sj.error || "Devnet did not take this transaction. Try again.");
+        const sig = sj.signature;
         const deadline = Date.now() + 60_000;
         for (;;) {
           const { value } = await connection.getSignatureStatuses([sig]);

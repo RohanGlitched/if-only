@@ -2,9 +2,9 @@
  * What the fee relayer will co-sign. Pure checks on a decoded legacy transaction; /api/relay adds the
  * simulation and balance checks. Server only.
  *
- * - The relayer appears only as the fee payer, as the payer (index 0) of an associated-token-account
- *   create-idempotent for the signer's own account of our USDC mint, and (program v3) as the `payer` (index 1) of
- *   open_account_v2 and land_v2. There the program records it as the account's rent payer, and close_account
+ * - The relayer appears only as the fee payer and (program v3) as the `payer` (index 1) of open_account_v2 and
+ *   land_v2. It never pays for a token account here: the faucet creates each wallet's USDC account once, and a
+ *   create-idempotent in a relayed transaction must be paid by the signing wallet (a no-op when the account exists). There the program records it as the account's rent payer, and close_account
  *   refunds the rent only to it, so a wallet cannot farm the rent the relayer sponsors. It is never any other
  *   account in our program's instructions.
  * - Program instructions are allowlisted by Anchor discriminator: the user actions only.
@@ -55,8 +55,6 @@ export interface PolicyOk {
   ok: true;
   /** wallets that signed besides the relayer */
   owners: string[];
-  /** owner ATAs the relayer is asked to create (rent it may pay) */
-  ataCreates: { owner: string; ata: string }[];
   /** v3: program accounts the relayer may pay rent for (open_account_v2 acct, land_v2 reality_acct), with their owner */
   rentCreates: { owner: string; account: string; ix: string }[];
   /** program instruction names, in order */
@@ -76,7 +74,6 @@ export function checkRelayPolicy(tx: Transaction, relayer: PublicKey, programId:
   const signers = new Set<string>();
   for (const ix of tx.instructions) for (const k of ix.keys) if (k.isSigner && !k.pubkey.equals(relayer)) signers.add(k.pubkey.toBase58());
 
-  const ataCreates: PolicyOk["ataCreates"] = [];
   const rentCreates: PolicyOk["rentCreates"] = [];
   const names: string[] = [];
   let cuPrice = 0;
@@ -113,8 +110,9 @@ export function checkRelayPolicy(tx: Transaction, relayer: PublicKey, programId:
       if (!signers.has(owner.toBase58())) return bad("The relayer only creates token accounts for the wallet that signs.");
       if (!getAssociatedTokenAddressSync(mint, owner, true, tokenProg).equals(ata)) return bad("That is not the wallet's own USDC account.");
       if (ix.keys.slice(1).some((k) => k.pubkey.equals(relayer))) return bad("The relayer can only pay for this account.");
-      if (!payer.equals(relayer) && !signers.has(payer.toBase58())) return bad("The account's payer must sign.");
-      if (payer.equals(relayer)) ataCreates.push({ owner: owner.toBase58(), ata: ata.toBase58() });
+      // The relayer never pays token-account rent (the faucet creates the account once, with its own budget).
+      if (payer.equals(relayer)) return bad("The relayer does not pay for token accounts. Get practice dollars from the faucet first: it sets up your USDC account.");
+      if (!signers.has(payer.toBase58())) return bad("The account's payer must sign.");
       continue;
     }
 
@@ -130,13 +128,16 @@ export function checkRelayPolicy(tx: Transaction, relayer: PublicKey, programId:
         if (!owner?.isSigner || owner.pubkey.equals(relayer)) return bad("The wallet that owns the account must sign.");
         if (name === "land_v2" && !(ix.keys[5] && owner.pubkey.equals(ix.keys[5].pubkey))) return bad("Land your own account: the cranker must be the owner.");
         // v4 cash landing: the first remaining account may be the owner's own USDC account (writable); any other
-        // writable extra account is refused, so a landing can only pay the wallet that lands it.
+        // writable extra account is refused, so a landing can only pay the wallet that lands it. A cash landing
+        // creates no Reality account, so no rent is allowed for it (the spend bound then refuses one that would).
+        let cashLanding = false;
         if (name === "land_v2" && usdcMint) {
           const extra = ix.keys.slice(LAND_V2_ACCOUNTS);
           const own = [TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID].map((tp) => getAssociatedTokenAddressSync(usdcMint, owner.pubkey, true, tp));
           if (extra.some((k, i) => k.isWritable && !(i === 0 && own.some((o) => o.equals(k.pubkey))))) return bad("A landing can only pay the wallet's own USDC account.");
+          cashLanding = !!extra[0]?.isWritable;
         }
-        if (at.length === 1 && ix.keys[createdAt]) rentCreates.push({ owner: owner.pubkey.toBase58(), account: ix.keys[createdAt].pubkey.toBase58(), ix: name });
+        if (at.length === 1 && ix.keys[createdAt] && !cashLanding) rentCreates.push({ owner: owner.pubkey.toBase58(), account: ix.keys[createdAt].pubkey.toBase58(), ix: name });
         names.push(name);
         programIxs++;
         continue;
@@ -155,10 +156,9 @@ export function checkRelayPolicy(tx: Transaction, relayer: PublicKey, programId:
   }
   if (programIxs === 0) return bad("The transaction has no If Only action.");
   if (signers.size === 0 && !names.every((n) => PERMISSIONLESS.has(n))) return bad("The transaction must be signed by the wallet that owns the accounts.");
-  if (new Set(ataCreates.map((a) => a.ata)).size !== ataCreates.length) return bad("Create each account once.");
   if (new Set(rentCreates.map((a) => a.account)).size !== rentCreates.length) return bad("Create each account once.");
   // Rent is sponsored for at most two accounts per transaction, and at most two wallets sign besides the relayer.
   if (rentCreates.length > 2) return bad("The relayer sponsors at most two new accounts per transaction.");
   if (signers.size > 2) return bad("At most two wallets can sign a relayed transaction.");
-  return { ok: true, owners: [...signers], ataCreates, rentCreates, names };
+  return { ok: true, owners: [...signers], rentCreates, names };
 }

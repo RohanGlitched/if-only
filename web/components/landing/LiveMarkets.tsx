@@ -198,7 +198,7 @@ export function LiveMarkets() {
             <div className="mt-6 border-t border-line">
               <EmptyState
                 title="No open events right now"
-                body="New events are listed every 20 minutes. Propose one of your own."
+                body="New events are listed through the day, as often as every 20 minutes. Propose one of your own."
                 action={
                   <ButtonLink href="/events#propose" variant="secondary" size="sm">
                     Propose an event

@@ -112,7 +112,7 @@ export function WhySolana() {
           The relayer pays it. {rentLine(rent !== null ? rent / 1e9 : null, rent !== null && sol ? (rent / 1e9) * sol : null, RELAYER_PAYS_RENT)} A $1,000 trade pays ${(((snapshot?.config.takerFeeBps ?? 6) * 1000) / 10_000).toFixed(2)} in fees, so the network cost is a rounding error.
         </Fact>
         <Fact
-          title="A landing crank every 20 minutes"
+          title="A landing crank after every flash event"
           figure={loading ? null : land ? (lamportsUsd(land.fee_lamports, sol) ?? `${land.fee_lamports} lamports`) : "Measured at the next landing"}
           sub={
             land
@@ -120,7 +120,7 @@ export function WhySolana() {
               : undefined
           }
         >
-          Flash events resolve every 20 minutes and every trader account is landed one by one. {LANDING_RULE} At these fees anyone can run it.
+          Flash events resolve through the day, as often as every 20 minutes, and every trader account is landed one by one. {LANDING_RULE} At these fees anyone can run it.
         </Fact>
         <Fact title="Pyth, read in the same transaction">
           Each trade passes Pyth&apos;s PriceUpdateV2 account, and the program checks its owner, feed id and verification before it prices anything. {STALENESS_LINE}
