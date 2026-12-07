@@ -28,7 +28,10 @@ const utcClock = (ts: number) => new Date(ts * 1000).toISOString().slice(11, 19)
 const utcDay = (ts: number) => new Date(ts * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const money = (v: number) => `$${v.toLocaleString("en-US", { minimumFractionDigits: v >= 1000 ? 0 : 2, maximumFractionDigits: 2 })}`;
 
-/** The macro events' written rules, by event id (and matched by question as a fallback). */
+/**
+ * The macro events' written rules, by event id. The question must match too, so a reused id on another cluster never
+ * borrows these numbers. There is no fallback: an event without an entry shows only its on-chain question.
+ */
 const MACRO: { ids: number[]; match: RegExp; rules: Rules }[] = [
   {
     ids: [8],
@@ -45,13 +48,27 @@ const MACRO: { ids: number[]; match: RegExp; rules: Rules }[] = [
   },
   {
     ids: [9],
-    match: /\bCPI\b/i,
+    match: /\bCPI\b.*0\.3%/i,
     rules: {
       headline: "YES if US CPI-U rose 0.3% or more in November 2026, month over month, seasonally adjusted.",
       clauses: [
         "Resolves from the BLS Consumer Price Index for All Urban Consumers (CPI-U), all items, seasonally adjusted, month-over-month percent change for November 2026.",
         "Uses the figure as first published on December 10, 2026, rounded by BLS to one decimal place. Later revisions do not count.",
         "YES if that change is 0.3% or more. NO if it is 0.2% or less.",
+        "If the release is delayed, the resolver waits for the first publication.",
+      ],
+      links: [{ label: "CPI release on bls.gov", href: "https://www.bls.gov/cpi/" }],
+    },
+  },
+  {
+    ids: [24],
+    match: /\bCPI\b.*\bflat or higher\b/i,
+    rules: {
+      headline: "YES if US CPI-U was flat or higher in November 2026 (a change of 0.0% or more), month over month, seasonally adjusted.",
+      clauses: [
+        "Resolves from the BLS Consumer Price Index for All Urban Consumers (CPI-U), all items, seasonally adjusted, month-over-month percent change for November 2026.",
+        "Uses the figure as first published on December 10, 2026, rounded by BLS to one decimal place. Later revisions do not count.",
+        "YES if that change is 0.0% or more. NO if it is −0.1% or less.",
         "If the release is delayed, the resolver waits for the first publication.",
       ],
       links: [{ label: "CPI release on bls.gov", href: "https://www.bls.gov/cpi/" }],
@@ -80,7 +97,7 @@ export function rulesFor(ev: EventAccount, pythAccount?: string, cluster = "devn
       links,
     };
   }
-  const hit = MACRO.find((m) => m.ids.includes(ev.id) && m.match.test(ev.question)) ?? MACRO.find((m) => m.match.test(ev.question));
+  const hit = MACRO.find((m) => m.ids.includes(ev.id) && m.match.test(ev.question));
   if (hit) return hit.rules;
   return {
     headline: ev.question,
@@ -98,12 +115,12 @@ export interface WorldLabel {
 }
 const MACRO_LABELS: { ids: number[]; match: RegExp; yes: WorldLabel; no: WorldLabel }[] = [
   { ids: [8], match: /\b(Fed|FOMC)\b.*\b(raise|hike)/i, yes: { short: "Fed hikes", long: "the Fed hikes" }, no: { short: "Fed holds", long: "the Fed holds" } },
-  { ids: [], match: /\b(Fed|FOMC)\b.*\bcut/i, yes: { short: "Fed cuts", long: "the Fed cuts" }, no: { short: "No cut", long: "the Fed does not cut" } },
-  { ids: [9], match: /\bCPI\b/i, yes: { short: "CPI hot", long: "CPI runs hot" }, no: { short: "CPI cool", long: "CPI comes in cool" } },
+  { ids: [9], match: /\bCPI\b.*0\.3%/i, yes: { short: "CPI ≥ 0.3%", long: "CPI rises 0.3% or more" }, no: { short: "CPI under 0.3%", long: "CPI comes in under 0.3%" } },
+  { ids: [24], match: /\bCPI\b.*\bflat or higher\b/i, yes: { short: "CPI flat or up", long: "CPI is flat or higher" }, no: { short: "CPI falls", long: "CPI falls" } },
 ];
 
 /** World labels for a manual event, or null when none is written for it. */
 export function macroLabels(ev: Pick<EventAccount, "id" | "question">): { yes: WorldLabel; no: WorldLabel } | null {
-  const hit = MACRO_LABELS.find((m) => m.ids.includes(ev.id) && m.match.test(ev.question)) ?? MACRO_LABELS.find((m) => m.match.test(ev.question));
+  const hit = MACRO_LABELS.find((m) => m.ids.includes(ev.id) && m.match.test(ev.question));
   return hit ? { yes: hit.yes, no: hit.no } : null;
 }
