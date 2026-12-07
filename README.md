@@ -48,7 +48,7 @@ The **World Vault** is the counterparty to every branch trade in both worlds and
 | SDK | `sdk/` | TypeScript: IDL, PDAs, decoders, instruction builders, and the pm-AMM and perp math matching the program. Import it from the repo (`./sdk/src`); it is not on npm. |
 | Web | `web/` | Next.js app: landing, terminal, events, portfolio, vault, stats, docs, the public Event Impact API (`/api/v1/*`), the practice-wallet faucet and the fee relayer. |
 | Keeper | `keeper/` | Services on a VM: oracle samples every 10 s, resolution, the landing crank, liquidations, rolling 20-minute events, the house market makers, and a Firestore indexer for history. |
-| Android | `android/` | Native Kotlin and Jetpack Compose app with Mobile Wallet Adapter and a Keystore-sealed practice wallet. Signed release v1.0.0: [if-only.apk](https://github.com/RohanGlitched/if-only/releases/download/v1.0.0/if-only.apk), SHA-256 `85ca976e57a4e253536a5aa1b74e948d29028ef29301ccf5939662f397c1042d`; install steps and the signing certificate at https://ifonlymarkets.xyz/android. |
+| Android | `android/` | Native Kotlin and Jetpack Compose app with Mobile Wallet Adapter and a Keystore-sealed practice wallet. Signed release v1.0.0: [if-only.apk](https://github.com/RohanGlitched/if-only/releases/download/v1.0.0/if-only.apk), SHA-256 `05e507a9182757f61a88de92bee6620dd5a54d581eae8460da993ebbc38686ed`; install steps and the signing certificate at https://ifonlymarkets.xyz/android. |
 
 ## Addresses (devnet)
 
