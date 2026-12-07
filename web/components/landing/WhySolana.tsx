@@ -55,10 +55,10 @@ export function lamportsUsd(lamports: number, sol: number | undefined): string |
 
 function Fact({ title, figure, sub, children }: { title: string; figure?: ReactNode; sub?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col bg-surface p-6 md:p-7">
-      <h3 className="text-base font-semibold text-ink">{title}</h3>
+    <div className="flex min-w-0 flex-col border-t border-line pt-6">
+      <h3 className="text-[15px] font-semibold text-ink">{title}</h3>
       {figure !== undefined && (
-        <div className="num mt-4 text-2xl font-semibold text-ink">
+        <div className="display-num mt-4 text-[39px] text-ink">
           {figure ?? <span className="skeleton block h-8 w-28" />}
         </div>
       )}
@@ -88,7 +88,7 @@ export function WhySolana() {
       title="Why Solana"
       lede="Two worlds per event means twice the accounts, a price read on every trade and a crank for every position that lands. That only works where a transaction costs a fraction of a cent and lands in under a second."
     >
-      <div className="grid gap-px overflow-hidden rounded-[14px] border border-line bg-line md:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-x-12 gap-y-12 md:grid-cols-2 lg:grid-cols-3">
         <Fact
           title="One slot per action"
           figure={loading ? null : f?.slot_time_s ? `${f.slot_time_s.toFixed(2)} s` : "—"}
@@ -132,7 +132,7 @@ export function WhySolana() {
       </div>
 
       <div className="mt-10 grid gap-6 md:grid-cols-2">
-        <div className="flex items-start gap-4 rounded-[14px] border border-line p-5 md:p-6">
+        <div className="flex items-start gap-4 rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_50%,transparent)] p-5 md:p-6">
           <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-line bg-raised text-ink-2" aria-hidden="true">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
               <rect x="4" y="1.5" width="8" height="13" rx="2" stroke="currentColor" strokeWidth="1.3" />
@@ -147,7 +147,7 @@ export function WhySolana() {
             </a>
           </div>
         </div>
-        <div className="flex items-start gap-4 rounded-[14px] border border-line p-5 md:p-6">
+        <div className="flex items-start gap-4 rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_50%,transparent)] p-5 md:p-6">
           <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-line bg-raised text-ink-2" aria-hidden="true">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
               <path d="M2 10.5l3.5-3.5 2.5 2.5L14 3.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />

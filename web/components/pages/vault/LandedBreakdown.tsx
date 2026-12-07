@@ -6,7 +6,8 @@ import { explorerTx } from "@/components/ui/Toast";
 import { signedUsd, usd } from "@/lib/format";
 import { EVENT_TYPE_LABEL, type VaultBreakdown } from "@/lib/vaultBreakdown";
 import { HOUSE_NET_NOTE, VAULT_FLASH_COST } from "@/lib/vaultCopy";
-import { Section, TableSkeleton } from "../common";
+import { TableSkeleton } from "../common";
+import { Sect as Section } from "../stats/kit";
 
 /** /api/vault/breakdown, re-read while some rows are still being looked up. */
 function useBreakdown(): { data: VaultBreakdown | null; error: string | null } {
@@ -57,10 +58,10 @@ export function LandedBreakdown() {
       ) : !data.rows.length ? (
         <EmptyState title="No landed events yet" body="Each event appears here once the vault's stake in it has landed." />
       ) : (
-        <div className="scroll-quiet overflow-x-auto rounded-[14px] border border-line bg-surface">
+        <div className="scroll-quiet overflow-x-auto rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_70%,transparent)]">
           <table className="num w-full min-w-[920px] text-sm">
             <thead>
-              <tr className="border-b border-line text-left text-xs text-ink-2">
+              <tr className="border-b border-line text-left text-xs text-ink-2 [&>th]:pt-3.5">
                 <th className="px-5 py-3 font-normal">Event</th>
                 <th className="px-3 py-3 text-right font-normal">Allocated</th>
                 <th className="px-3 py-3 text-right font-normal">Vault fees</th>
@@ -74,12 +75,13 @@ export function LandedBreakdown() {
             </thead>
             <tbody>
               {data.rows.map((r) => (
-                <tr key={r.eventId} className="border-b border-line last:border-b-0">
+                <tr key={r.eventId} className="border-b border-line transition-colors last:border-b-0 hover:bg-[color:color-mix(in_srgb,var(--raised)_50%,transparent)]">
                   <td className="max-w-[320px] px-5 py-3">
                     <a href={`/trade/${r.eventId}`} className="block truncate text-ink hover:underline" title={r.question}>
                       {r.question}
                     </a>
-                    <span className="text-xs text-ink-3">
+                    <span className="flex items-center gap-1.5 text-xs text-ink-3">
+                      <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${r.outcome.toUpperCase() === "YES" ? "bg-yes" : "bg-no"}`} />
                       {EVENT_TYPE_LABEL[r.type]}, resolved {r.outcome.toUpperCase()}
                     </span>
                   </td>
@@ -104,7 +106,7 @@ export function LandedBreakdown() {
             </tbody>
             {t && (
               <tfoot>
-                <tr className="border-t border-line text-ink">
+                <tr className="border-t border-line-2 bg-[color:color-mix(in_srgb,var(--raised)_45%,transparent)] text-ink">
                   <td className="px-5 py-3 font-medium">All {t.events} landed events</td>
                   <td className="px-3 py-3 text-right text-ink-2">{usd(t.allocated, 0)}</td>
                   <td className="px-3 py-3 text-right">{usd(t.vaultFees, 2)}</td>
@@ -122,11 +124,11 @@ export function LandedBreakdown() {
       )}
 
       {data && data.byType.length > 0 && (
-        <dl className="mt-6 grid gap-px overflow-hidden rounded-[14px] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="mt-8 grid border-y border-line sm:grid-cols-2 lg:grid-cols-4 [&>*]:border-line max-sm:[&>*+*]:border-t sm:[&>*:nth-child(even)]:border-l sm:max-lg:[&>*:nth-child(n+3)]:border-t lg:[&>*+*]:border-l">
           {data.byType.map((b) => (
-            <div key={b.type} className="min-w-0 bg-surface px-5 py-4">
+            <div key={b.type} className="min-w-0 py-4 sm:px-5 lg:first:pl-0">
               <dt className="text-xs text-ink-2">{EVENT_TYPE_LABEL[b.type]}</dt>
-              <dd className="num mt-1 text-sm text-ink">
+              <dd className="num mt-1.5 text-[15px] font-medium text-ink">
                 {b.feesPerDollar === null ? "—" : `$${(b.feesPerDollar * 1000).toFixed(2)} of fees per $1,000 allocated`}
               </dd>
               <dd className="num mt-0.5 text-xs text-ink-3">
@@ -137,13 +139,14 @@ export function LandedBreakdown() {
         </dl>
       )}
 
-      <div className="mt-8 max-w-[860px] text-sm leading-[22px] text-ink-2">
-        <h3 className="text-base font-semibold text-ink">{VAULT_FLASH_COST.title}</h3>
+      <div className="mt-12 max-w-[860px] text-sm leading-[22px] text-ink-2 md:text-[15px] md:leading-[24px]">
+        <h3 className="display text-[20px] text-ink">{VAULT_FLASH_COST.title}</h3>
         <p className="mt-2">{VAULT_FLASH_COST.body}</p>
-        <ul className="mt-3 list-disc pl-5">
+        <ul className="mt-4 border-t border-line">
           {VAULT_FLASH_COST.fixes.map((f) => (
-            <li key={f} className="mt-1">
-              {f}
+            <li key={f} className="flex gap-3 border-b border-line py-3">
+              <span aria-hidden="true" className="mt-[9px] h-1 w-3 shrink-0 rounded-full bg-ink-3" />
+              <span>{f}</span>
             </li>
           ))}
         </ul>

@@ -1,0 +1,13 @@
+import { chromium } from "playwright-core";
+const [url, js, w = "1440"] = process.argv.slice(2);
+const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+const ctx = await browser.newContext({ viewport: { width: +w, height: 900 } });
+const page = await ctx.newPage();
+const logs = [];
+page.on("console", (m) => logs.push(m.type() + ": " + m.text().slice(0, 400)));
+page.on("pageerror", (e) => logs.push("pageerror: " + e));
+await page.goto(url, { waitUntil: "domcontentloaded", timeout: 90000 });
+await page.waitForTimeout(3000);
+console.log(JSON.stringify(await page.evaluate(js), null, 1));
+console.log(logs.slice(0, 20).join("\n"));
+await browser.close();

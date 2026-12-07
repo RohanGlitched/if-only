@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SplitBar } from "@/components/ui/SplitBar";
 import { LandingSection } from "./Section";
 import { useData } from "@/components/data/DataProvider";
 import { Num, OddsBar, Skeleton, Term, EmptyState, ButtonLink } from "@/components/ui/primitives";
@@ -80,12 +81,21 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
             {now ? `Resolves in ${shortCountdown(v.event.resolveTs - now)}. ` : ""}Trading stops {closeLead(v.event)} before.
           </div>
         </div>
-        <div className="w-[148px] sm:w-[200px]">
-          <div className="num flex items-baseline justify-between text-sm">
-            <span className="text-yes">YES {odds(v.pAmm)}</span>
-            <span className="text-no">NO {odds(v.pAmm != null ? 1 - v.pAmm : null)}</span>
-          </div>
-          <OddsBar p={v.pAmm} thin className="mt-1.5" />
+        <div className="w-[148px] sm:w-[220px]">
+          <SplitBar
+            p={v.pAmm}
+            height={34}
+            label={`YES ${odds(v.pAmm)}, NO ${odds(v.pAmm != null ? 1 - v.pAmm : null)}`}
+            yes={(n) => <span className="num text-xs font-semibold text-yes-ink">{n ? odds(v.pAmm) : `YES ${odds(v.pAmm)}`}</span>}
+            no={(n) => <span className="num ml-auto text-xs font-semibold text-no-ink">{n ? odds(v.pAmm != null ? 1 - v.pAmm : null) : `NO ${odds(v.pAmm != null ? 1 - v.pAmm : null)}`}</span>}
+          />
+          {m && Math.abs(m.impactPct) >= 0.0005 && (
+            <div className="num mt-1.5 flex justify-between text-[11px] text-ink-3">
+              <span>{usd(m.cYes)}</span>
+              <span>{m.symbol} in each world</span>
+              <span>{usd(m.cNo)}</span>
+            </div>
+          )}
         </div>
         <div className="col-span-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-ink-3">
           {closedNote && <span className="text-ink-2">{closedNote}</span>}
@@ -151,7 +161,7 @@ export function LiveMarkets() {
                 ))
               : reality.markets.map((m, i) => <RealityRow key={m.assetId} m={m} i={i} />)}
           </ul>
-          <div className="mt-8 rounded-[10px] border border-line bg-surface px-4 py-3.5">
+          <div className="mt-8 rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_50%,transparent)] px-4 py-3.5">
             <div className="text-sm font-medium text-ink">
               <Term tip="Impact is the YES-world price minus the NO-world price of one asset: what the market thinks the event does to it.">How to read an event</Term>
             </div>

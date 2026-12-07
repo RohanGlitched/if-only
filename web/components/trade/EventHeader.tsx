@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { EventView } from "@/lib/data/derive";
 import { categoryName } from "@/lib/data/types";
-import { Num, Term } from "@/components/ui/primitives";
+import { Num, OddsBar, Term } from "@/components/ui/primitives";
 import { countdown, odds, pct, pp, signedPct, signedUsd, usd } from "@/lib/format";
 import { useData } from "@/components/data/DataProvider";
 import { explorerTx } from "@/components/ui/Toast";
@@ -13,7 +13,6 @@ import { PredictOdds, PredictOddsLine } from "./PredictOdds";
 import { PHOENIX_TIP, SpreadText, realityVsPhoenix, usePhoenixMark } from "./phoenix";
 import {
   When,
-  QuestionText,
   impactReading,
   localAt,
   oddsReading,
@@ -62,7 +61,10 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
   const condOracle = ev.cond ? snapshot?.oracles.find((o) => o.assetId === ev.cond!.assetId) : undefined;
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-2">
+      <h1 className="display max-w-[860px] text-[20px] leading-[26px] text-pretty text-ink md:text-[25px] md:leading-[31px]">
+        {ev.question}
+      </h1>
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-2">
         <span>{categoryName(ev.category)}</span>
         <span aria-hidden="true" className="h-3 w-px bg-line" />
         {phase === "resolved" ? (
@@ -76,14 +78,11 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
           </span>
         ) : (
           <span className="num">
-            Resolves <When ts={ev.resolveTs} className="text-ink" />
+            Resolves <When ts={ev.resolveTs} className="text-ink" /> your time
           </span>
         )}
       </div>
-      <h1 className="mt-2 max-w-[760px] text-lg leading-7 font-semibold text-pretty text-ink md:text-xl md:leading-[30px]">
-        <QuestionText question={ev.question} resolveTs={ev.resolveTs} />
-      </h1>
-      <WorldsLine view={view} />
+      {!(ev.cond && condOracle && phase !== "resolved") && <WorldsLine view={view} />}
       {ev.cond && condOracle && phase !== "resolved" && <ConditionLine cond={ev.cond} spot={condOracle.price} resolveTs={ev.resolveTs} />}
 
       {phase === "resolved" ? <ResolvedFacts view={view} /> : <OpenFacts view={view} model={model} marketIdx={marketIdx} />}
@@ -113,10 +112,11 @@ function OpenFacts({ view, model, marketIdx }: { view: EventView; model: ModelDo
             )}
           </dt>
           <dd className="mt-0.5 flex items-baseline gap-3 font-semibold whitespace-nowrap">
-            <span className="text-[25px] leading-[30px] text-yes">YES {odds(r.lead)}</span>
-            <span className="text-base text-no-ink">NO {odds(r.lead != null ? 1 - r.lead : null)}</span>
+            <span className="display-num text-[25px] leading-[30px] text-yes-ink">YES {odds(r.lead)}</span>
+            <span className="display-num text-[20px] text-no-ink">NO {odds(r.lead != null ? 1 - r.lead : null)}</span>
             {r.leadSource === "model" && <WhyPrice model={model} mIdx={marketIdx} impact={imp} />}
           </dd>
+          <OddsBar p={r.lead} thin className="mt-2 w-[200px] max-w-full" />
         </div>
         {r.frozen ? (
           <Fact
@@ -219,7 +219,10 @@ function ConditionLine({ cond, spot, resolveTs }: { cond: NonNullable<EventView[
         </span>
         <span className="text-ink-2">now</span>
       </span>
-      <span className="text-ink-2">
+      <span className="text-ink-2 sm:hidden">
+        YES needs {cond.cmp === "gte" ? "≥" : "<"} <span className="text-ink">{usd(cond.threshold, dp)}</span>, {meets ? "on the YES side" : "on the NO side"}
+      </span>
+      <span className="text-ink-2 max-sm:hidden">
         YES needs {cond.cmp === "gte" ? "at or above" : "below"} <span className="text-ink">{usd(cond.threshold, dp)}</span> at{" "}
         <Term tip={utcTimeFull(resolveTs)}>{localAt(resolveTs)}</Term>
         <span className="text-ink-3">
@@ -284,12 +287,12 @@ function RulesPanel({ view, pythAccount }: { view: EventView; pythAccount?: stri
   const rules = rulesFor(view.event, pythAccount, process.env.NEXT_PUBLIC_SOLANA_CLUSTER || "devnet");
   if (!rules) return null;
   return (
-    <div className="mt-4 rounded-[10px] border border-line">
+    <div className="mt-4 rounded-[10px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_50%,transparent)]">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-sm"
+        className="flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-[13px]"
       >
         <span className="min-w-0">
           <span className="text-ink">Resolution rules</span>

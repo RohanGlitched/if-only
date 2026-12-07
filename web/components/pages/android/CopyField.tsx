@@ -9,7 +9,7 @@ export function CopyField({ label, value, breakAt }: { label: string; value: str
   const sep = breakAt ?? "";
   const parts = sep ? value.split(sep) : null;
   return (
-    <div className="flex items-center gap-3 rounded-[10px] border border-line bg-bg py-2.5 pr-2.5 pl-4">
+    <div className="flex items-center gap-3 rounded-[8px] border border-line bg-[color:color-mix(in_srgb,var(--bg)_55%,var(--surface))] py-2.5 pr-2.5 pl-4">
       <code className={`min-w-0 flex-1 font-mono text-[13px] leading-[22px] text-ink select-all ${parts ? "break-normal" : "break-all"}`}>
         {parts
           ? parts.map((x, i) => (
@@ -35,7 +35,7 @@ export function CopyField({ label, value, breakAt }: { label: string; value: str
             // the value stays selectable by hand
           }
         }}
-        className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[8px] border border-line bg-raised px-2.5 text-xs font-medium text-ink-2 transition-colors hover:border-line-2 hover:text-ink"
+        className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-line-2 px-2.5 text-xs font-medium text-ink-2 transition-colors hover:border-ink-3 hover:text-ink"
       >
         {done ? (
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">

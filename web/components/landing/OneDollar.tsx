@@ -80,18 +80,25 @@ function World({
   const yes = tone === "yes";
   return (
     <div
-      className={`relative flex min-w-0 flex-col justify-between overflow-hidden p-5 transition-[flex-grow] duration-500 ease-out motion-reduce:transition-none sm:[flex:var(--g)_1_0%] md:p-6 ${yes ? "bg-yes-tint" : "bg-no-tint"}`}
+      className="relative flex min-w-0 flex-col justify-between overflow-hidden p-5 transition-[flex-grow] duration-500 ease-out motion-reduce:transition-none sm:[flex:var(--g)_1_0%] md:p-6"
       style={{ ["--g" as string]: share }}
     >
-      <span aria-hidden="true" className={`absolute inset-x-0 top-0 h-[2px] ${yes ? "bg-yes" : "bg-no"}`} />
+      {/* each world lit from its own edge, brighter as it gets likelier */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 transition-opacity duration-500"
+        style={{
+          background: `radial-gradient(110% 120% at ${yes ? "0%" : "100%"} 30%, color-mix(in srgb, var(--${yes ? "yes" : "no"}) ${Math.round(12 + 22 * share)}%, transparent), transparent 72%)`,
+        }}
+      />
       <div className="min-w-0">
-        <div className={`flex items-center gap-2 text-sm font-medium ${yes ? "text-yes" : "text-no"}`}>
+        <div className={`relative flex items-center gap-2 text-sm font-semibold ${yes ? "text-yes-ink" : "text-no-ink"}`}>
           <span className={`h-2 w-2 shrink-0 rounded-full ${yes ? "bg-yes" : "bg-no"}`} aria-hidden="true" />
           <span className="truncate">If {name}</span>
         </div>
-        <div className="num mt-0.5 text-xs text-ink-3">{odds(share)} chance</div>
+        <div className="num relative mt-0.5 text-xs text-ink-3">{odds(share)} chance</div>
       </div>
-      <dl className="mt-6 flex flex-col gap-3 sm:mt-8">
+      <dl className="relative mt-6 flex flex-col gap-3 sm:mt-8">
         <div>
           <dt className="text-xs text-ink-2">Margin you hold</dt>
           <dd className="num text-base font-medium text-ink">
@@ -100,7 +107,7 @@ function World({
         </div>
         <div>
           <dt className="text-xs text-ink-2">Position</dt>
-          <dd className="num text-xl font-semibold text-ink">{used ? `${usd(position, 0)} ${side} ${symbol}` : <span className="text-ink-3">None</span>}</dd>
+          <dd className="display-num mt-1 text-[31px] text-ink">{used ? `${usd(position, 0)} ${side} ${symbol}` : <span className="text-ink-3">None</span>}</dd>
         </div>
         <div>
           <dt className="text-xs text-ink-2">If this world happens</dt>
@@ -199,9 +206,10 @@ export function OneDollar() {
           </div>
 
           <div className="min-w-0">
-            <div className="flex min-h-[300px] overflow-hidden rounded-[14px] border border-line max-sm:flex-col" aria-live="polite">
+            <div className="flex min-h-[300px] overflow-hidden rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_45%,transparent)] max-sm:flex-col" aria-live="polite">
               <World tone="yes" name={phr.yesLong} share={share} margin={marginYes} position={marginYes * levYes} side={yesHigher ? "long" : "short"} symbol={symbol} used />
-              <span aria-hidden="true" className="w-px shrink-0 bg-line max-sm:h-px max-sm:w-full" />
+              <span aria-hidden="true" className="meniscus z-[1] max-sm:hidden" />
+              <span aria-hidden="true" className="meniscus-h z-[1] sm:hidden" />
               <World tone="no" name={phr.noLong} share={1 - share} margin={marginNo} position={marginNo * levNo} side={yesHigher ? "short" : "long"} symbol={symbol} used={both} />
             </div>
 

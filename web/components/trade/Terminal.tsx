@@ -12,7 +12,7 @@ import type { World } from "@/lib/data/types";
 import { useUserState } from "@/lib/tx/useTrader";
 import { EventRail } from "./EventRail";
 import { EventHeader } from "./EventHeader";
-import { Seam } from "./Seam";
+import { WorldStrip } from "./WorldStrip";
 import { Ticket, type Side, type TicketTab } from "./Ticket";
 import { Positions } from "./Positions";
 import { Kbd, ButtonLink } from "@/components/ui/primitives";
@@ -21,6 +21,11 @@ import { countdown, odds, shortAddr } from "@/lib/format";
 import { phaseOf, useLeadOdds } from "./common";
 import { bestMarketIdx } from "@/lib/eventText";
 
+/**
+ * The terminal. The whole screen takes the ambient light of the world you are in; switching worlds re-tints it in
+ * about 300 ms. Top: the event bar. Centre: the fork chart with the If-Only Lens. Below: the two worlds split at the
+ * seam. Right: the ticket. Bottom: positions per world.
+ */
 export function Terminal({ eventId }: { eventId: number }) {
   const { views, snapshot, error, now } = useData();
   const search = useSearchParams();
@@ -28,7 +33,7 @@ export function Terminal({ eventId }: { eventId: number }) {
   const view = views.find((v) => v.event.id === eventId) ?? null;
   const isReality = eventId === 0;
   const [marketIdx, setMarketIdx] = useState(() => Math.max(0, Number(search.get("m") ?? 0) || 0));
-  const [world, setWorld] = useState<World>(0);
+  const [world, setWorld] = useState<World>(() => (search.get("w") === "1" ? 1 : 0));
   const [side, setSide] = useState<Side>("long");
   const [tab, setTab] = useState<TicketTab>("trade");
   const [sheet, setSheet] = useState(false);
@@ -47,6 +52,12 @@ export function Terminal({ eventId }: { eventId: number }) {
       pickedFor.current = eventId;
     }
   }, [search, eventId, view]);
+
+  // ?w= picks a world (the landing's "Trade the NO world" deep link)
+  useEffect(() => {
+    const w = search.get("w");
+    if (w === "0" || w === "1") setWorld(Number(w) as World);
+  }, [search]);
 
   // A resolved event can only be traded in its winning world.
   useEffect(() => {
@@ -105,82 +116,111 @@ export function Terminal({ eventId }: { eventId: number }) {
       }
     : null;
 
-  return (
-    <div className="mx-auto w-full max-w-[1520px] lg:h-[calc(100dvh-56px)] lg:overflow-hidden xl:grid xl:grid-cols-[280px_minmax(0,1fr)]">
-      <aside className="hidden h-full min-h-0 border-r border-line xl:block">
-        <EventRail activeId={eventId} activeMarket={marketIdx} />
-      </aside>
+  // ambient light: the selected world is lit, the other dim; Reality is neutral
+  const aYes = isReality ? 0.18 : world === 0 ? 1 : 0.12;
+  const aNo = isReality ? 0.18 : world === 1 ? 1 : 0.12;
 
-      <div className="flex min-w-0 flex-col lg:h-full lg:min-h-0">
-        <div className="min-h-0 flex-1 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_368px]">
-          <div className="scroll-quiet min-w-0 px-4 pt-5 pb-28 md:px-6 lg:h-full lg:overflow-y-auto lg:pb-8">
-            <div className="mb-4 flex items-center justify-between gap-3 xl:hidden">
-              <button
-                type="button"
-                onClick={() => window.dispatchEvent(new Event("ifonly:palette"))}
-                className="flex h-9 min-w-0 items-center gap-2 rounded-[10px] border border-line bg-surface px-3 text-sm text-ink-2 hover:text-ink"
-              >
-                <span className="truncate">All events and markets</span>
-                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-                  <path d="M3 4.5l3 3 3-3" stroke="currentColor" strokeWidth="1.4" fill="none" strokeLinecap="round" />
-                </svg>
-              </button>
-              <span className="hidden items-center gap-1.5 text-xs text-ink-3 md:flex">
-                <Kbd>[</Kbd>
-                <Kbd>]</Kbd> previous or next event
-              </span>
+  return (
+    <div data-world={isReality ? undefined : world} className="relative isolate flex flex-1 flex-col">
+      <div aria-hidden="true" className="ambient" style={{ ["--a-yes" as string]: aYes, ["--a-no" as string]: aNo }} />
+      <div className="relative z-[1] mx-auto w-full max-w-[1680px] lg:h-[calc(100dvh-56px)] lg:overflow-hidden min-[1600px]:grid min-[1600px]:grid-cols-[264px_minmax(0,1fr)]">
+        <aside className="hidden h-full min-h-0 border-r border-line min-[1600px]:block">
+          <EventRail activeId={eventId} activeMarket={marketIdx} />
+        </aside>
+
+        <div className="flex min-w-0 flex-col lg:h-full lg:min-h-0">
+          <div className="min-h-0 flex-1 lg:grid lg:grid-cols-[minmax(0,1fr)_352px] 2xl:grid-cols-[minmax(0,1fr)_376px]">
+            <div className="scroll-quiet relative min-w-0 px-4 pt-4 pb-28 md:px-6 lg:h-full lg:overflow-y-auto lg:pb-10">
+              <div className="mb-3 flex items-center justify-between gap-3 min-[1600px]:hidden lg:absolute lg:top-4 lg:right-6 lg:z-10 lg:mb-0">
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new Event("ifonly:palette"))}
+                  className="flex h-8 min-w-0 items-center gap-2 rounded-full border border-line bg-surface/70 px-3 text-[13px] text-ink-2 hover:border-line-2 hover:text-ink"
+                >
+                  <span className="truncate">All events and markets</span>
+                  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                    <path d="M3 4.5l3 3 3-3" stroke="currentColor" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+                  </svg>
+                </button>
+                <span className="hidden items-center gap-1.5 text-xs text-ink-3 md:flex lg:hidden">
+                  <Kbd>[</Kbd>
+                  <Kbd>]</Kbd> previous or next event
+                </span>
+              </div>
+
+              {missing ? (
+                <NotFoundEvent id={eventId} />
+              ) : !view ? (
+                <TerminalSkeleton error={error} />
+              ) : (
+                <div className="flex min-w-0 flex-col gap-5">
+                  <div className="lg:pr-[208px] min-[1600px]:pr-0">
+                    <EventHeader view={view} marketIdx={marketIdx} />
+                  </div>
+
+                  <div className="relative -mx-4 border-y border-line bg-[color:color-mix(in_srgb,var(--surface)_28%,transparent)] md:mx-0 md:rounded-[12px] md:border">
+                    {!isReality && view.markets.length > 1 && (
+                      <div role="tablist" aria-label="Market" className="absolute top-2.5 left-1/2 z-10 flex -translate-x-1/2 gap-1 rounded-full border border-line bg-bg/80 p-0.5 backdrop-blur max-sm:hidden">
+                        {view.markets.map((m, i) => (
+                          <button
+                            key={m.symbol}
+                            role="tab"
+                            type="button"
+                            aria-selected={i === mi}
+                            onClick={() => setMarketIdx(i)}
+                            className={`h-6 rounded-full px-2.5 text-xs font-medium transition-colors ${i === mi ? "bg-raised text-ink" : "text-ink-2 hover:text-ink"}`}
+                          >
+                            {m.symbol}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <div className="aspect-[16/11] w-full p-1 sm:aspect-[16/8] md:p-2 lg:aspect-auto lg:h-[clamp(300px,42dvh,480px)]">
+                      {isReality ? (
+                        <RealityChart marketIdx={marketIdx} />
+                      ) : (
+                        <LiveFork
+                          view={view}
+                          marketIdx={mi}
+                          variant="terminal"
+                          world={world}
+                          lens={phase !== "resolved"}
+                          onLensSwitch={(w) => setWorld(w)}
+                          myPosition={
+                            acct
+                              ? {
+                                  yes: acct.pos[0]?.[mi] && acct.pos[0][mi].size !== 0 ? acct.pos[0][mi] : undefined,
+                                  no: acct.pos[1]?.[mi] && acct.pos[1][mi].size !== 0 ? acct.pos[1][mi] : undefined,
+                                }
+                              : undefined
+                          }
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  {!isReality && (
+                    <WorldStrip view={view} marketIdx={Math.min(marketIdx, view.markets.length - 1)} world={world} onWorld={(w) => setWorld(w)} balances={acct ? acct.bal : null} />
+                  )}
+
+                  <Positions view={view} />
+                  <StatusLine className="flex flex-wrap pt-1 lg:hidden" />
+                </div>
+              )}
             </div>
 
-            {missing ? (
-              <NotFoundEvent id={eventId} />
-            ) : !view ? (
-              <TerminalSkeleton error={error} />
-            ) : (
-              <div className="flex min-w-0 flex-col gap-5">
-                <EventHeader view={view} marketIdx={marketIdx} />
-
-                <div className="rounded-[14px] border border-line bg-surface">
-                  <div className="aspect-[16/10] w-full p-1 sm:aspect-[16/8] md:p-2 lg:aspect-auto lg:h-[clamp(300px,44dvh,460px)]">
-                    {isReality ? (
-                      <RealityChart marketIdx={marketIdx} />
-                    ) : (
-                      <LiveFork
-                        view={view}
-                        marketIdx={mi}
-                        myPosition={
-                          acct
-                            ? {
-                                yes: acct.pos[0]?.[mi] && acct.pos[0][mi].size !== 0 ? acct.pos[0][mi] : undefined,
-                                no: acct.pos[1]?.[mi] && acct.pos[1][mi].size !== 0 ? acct.pos[1][mi] : undefined,
-                              }
-                            : undefined
-                        }
-                      />
-                    )}
-                  </div>
-                </div>
-
-                {!isReality && (
-                  <Seam view={view} marketIdx={Math.min(marketIdx, view.markets.length - 1)} world={world} onWorld={(w) => setWorld(w)} balances={acct ? acct.bal : null} />
-                )}
-
-                <Positions view={view} />
-                <StatusLine className="flex flex-wrap pt-1 lg:hidden" />
-              </div>
-            )}
+            <aside className="scroll-quiet hidden min-h-0 border-l border-line px-4 pt-4 pb-6 lg:block lg:h-full lg:overflow-y-auto 2xl:px-5">
+              {ticketProps ? <Ticket {...ticketProps} sizeRef={sizeRef} /> : <span className="skeleton block h-[560px] rounded-[12px]" />}
+            </aside>
           </div>
-
-          <aside className="scroll-quiet hidden min-h-0 border-l border-line px-4 pt-5 pb-6 lg:block lg:h-full lg:overflow-y-auto 2xl:px-5">
-            {ticketProps ? <Ticket {...ticketProps} sizeRef={sizeRef} /> : <span className="skeleton block h-[560px] rounded-[14px]" />}
-          </aside>
+          <StatusLine className="hidden h-8 shrink-0 border-t border-line px-4 lg:flex md:px-6" />
         </div>
-        <StatusLine className="hidden h-8 shrink-0 border-t border-line px-4 lg:flex md:px-6" />
       </div>
 
       {/* Mobile: sticky action bar and bottom-sheet ticket */}
       {view && ticketProps && (
         <>
-          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-bg px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] lg:hidden">
+          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-[var(--glass)] px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur-xl lg:hidden">
             {isReality ? (
               <div className="grid grid-cols-2 gap-2">
                 {(["long", "short"] as Side[]).map((s) => (
@@ -192,7 +232,7 @@ export function Terminal({ eventId }: { eventId: number }) {
                       setTab("trade");
                       setSheet(true);
                     }}
-                    className={`h-12 rounded-[10px] text-sm font-medium text-[color:var(--on-yes)] ${s === "long" ? "bg-up" : "bg-down"}`}
+                    className={`h-12 rounded-[10px] text-sm font-semibold text-[color:var(--on-yes)] ${s === "long" ? "bg-up" : "bg-down"}`}
                   >
                     {s === "long" ? "Long" : "Short"} {view.markets[marketIdx]?.symbol}
                   </button>
@@ -208,7 +248,7 @@ export function Terminal({ eventId }: { eventId: number }) {
                       setWorld(w);
                       setSheet(true);
                     }}
-                    className={`flex h-12 items-center justify-between rounded-[10px] px-4 text-sm font-medium ${w === 0 ? "bg-yes text-[color:var(--on-yes)]" : "bg-no text-[color:var(--on-no)]"}`}
+                    className={`flex h-12 items-center justify-between rounded-[10px] px-4 text-sm font-semibold ${w === 0 ? "bg-yes text-[color:var(--on-yes)]" : "bg-no text-[color:var(--on-no)]"}`}
                   >
                     <span>Trade if {w === 0 ? "YES" : "NO"}</span>
                     <span className="num opacity-80">{odds(w === 0 ? lead?.lead : lead?.lead != null ? 1 - lead.lead : null)}</span>
@@ -220,7 +260,7 @@ export function Terminal({ eventId }: { eventId: number }) {
                 Trading closed. Resolves in {countdown(view.event.resolveTs - now)}
               </button>
             ) : (
-              <button type="button" onClick={() => setSheet(true)} className="h-12 w-full rounded-[10px] bg-ink text-sm font-medium text-bg">
+              <button type="button" onClick={() => setSheet(true)} className="h-12 w-full rounded-[10px] bg-ink text-sm font-semibold text-bg">
                 {view.event.outcome === 0 ? "YES" : "NO"} happened. See your result
               </button>
             )}
@@ -240,8 +280,8 @@ function MobileSheet({ onClose, children }: { onClose: () => void; children: Rea
   }, [onClose]);
   return (
     <div className="fixed inset-0 z-[60] lg:hidden" role="dialog" aria-modal="true" aria-label="Trade ticket">
-      <button type="button" aria-label="Close ticket" onClick={onClose} className="absolute inset-0 bg-[rgb(6_9_22/0.55)]" />
-      <div className="sheet-enter absolute inset-x-0 bottom-0 max-h-[86dvh] overflow-y-auto rounded-t-[14px] bg-bg pb-[env(safe-area-inset-bottom)]">
+      <button type="button" aria-label="Close ticket" onClick={onClose} className="absolute inset-0 bg-[rgb(4_6_16/0.6)] backdrop-blur-[2px]" />
+      <div className="sheet-enter absolute inset-x-0 bottom-0 max-h-[88dvh] overflow-y-auto rounded-t-[16px] border-t border-line bg-bg pb-[env(safe-area-inset-bottom)]">
         <div className="sticky top-0 z-10 flex items-center justify-between bg-bg px-4 pt-2 pb-1">
           <span className="w-8" />
           <span className="h-1 w-10 rounded-full bg-line-2" aria-hidden="true" />
@@ -266,7 +306,7 @@ function StatusLine({ className = "" }: { className?: string }) {
   return (
     <div className={`num items-center gap-x-4 gap-y-1 text-xs text-ink-3 ${className}`}>
       <span className="inline-flex items-center gap-1.5">
-        <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${fresh ? "bg-up" : "bg-ink-3"}`} />
+        <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${fresh ? "bg-up shadow-[0_0_6px_var(--up)]" : "bg-ink-3"}`} />
         {mode === "chain" ? "Solana devnet, practice dollars" : "Preview data"}
       </span>
       {programId && (
@@ -276,6 +316,7 @@ function StatusLine({ className = "" }: { className?: string }) {
       )}
       <span>Prices from Pyth</span>
       <span className="max-sm:hidden">Fees paid by our relayer</span>
+      <span className="max-md:hidden">Hover the future to see the other world. Shift locks the lens</span>
       {sha && <span className="font-mono max-sm:hidden">Build {sha.slice(0, 7)}</span>}
       <span className="ml-auto flex items-center gap-4 max-lg:ml-0">
         <Link href="/docs#risks" className="hover:text-ink-2">
@@ -300,15 +341,12 @@ function RealityChart({ marketIdx }: { marketIdx: number }) {
 
 function TerminalSkeleton({ error }: { error: string | null }) {
   return (
-    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6" aria-busy="true">
-      <div className="flex flex-col gap-5">
-        <span className="skeleton block h-4 w-40" />
-        <span className="skeleton block h-7 w-3/4" />
-        <span className="skeleton block h-[440px] w-full rounded-[14px]" />
-        <span className="skeleton block h-36 w-full rounded-[14px]" />
-        {error && <p className="text-sm text-ink-2">{error}. Retrying every few seconds.</p>}
-      </div>
-      <span className="skeleton hidden h-[560px] rounded-[14px] lg:block" />
+    <div className="flex flex-col gap-5" aria-busy="true">
+      <span className="skeleton block h-4 w-40" />
+      <span className="skeleton block h-7 w-3/4" />
+      <span className="skeleton block h-[440px] w-full rounded-[12px]" />
+      <span className="skeleton block h-36 w-full rounded-[12px]" />
+      {error && <p className="text-sm text-ink-2">{error}. Retrying every few seconds.</p>}
     </div>
   );
 }
@@ -316,7 +354,7 @@ function TerminalSkeleton({ error }: { error: string | null }) {
 function NotFoundEvent({ id }: { id: number }) {
   return (
     <div className="flex flex-col items-start gap-4 py-16">
-      <h1 className="text-xl font-semibold text-ink">There is no event {id}</h1>
+      <h1 className="display text-2xl text-ink">There is no event {id}</h1>
       <p className="max-w-[520px] text-ink-2">It may not have been created yet. Pick an open event, or trade plain perps in Reality.</p>
       <div className="flex gap-3">
         <ButtonLink href="/events">See all events</ButtonLink>
@@ -327,5 +365,3 @@ function NotFoundEvent({ id }: { id: number }) {
     </div>
   );
 }
-
-

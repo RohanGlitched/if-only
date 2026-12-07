@@ -103,15 +103,22 @@ export function ClosingCta() {
   const flag = useFlagship();
   const href = flag ? `/trade/${flag.view.event.id}` : "/events";
   return (
-    <section aria-labelledby="cta-title" className="border-t border-line">
-      <div className="mx-auto flex max-w-[1280px] flex-col items-start gap-8 px-4 py-20 md:flex-row md:items-end md:justify-between md:px-6 md:py-28">
+    <section aria-labelledby="cta-title" className="relative overflow-hidden border-t border-line">
+      {/* the two worlds' light, one last time */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{ background: "radial-gradient(45% 110% at 0% 100%, var(--yes-glow), transparent 70%), radial-gradient(45% 110% at 100% 100%, var(--no-glow), transparent 70%)" }}
+      />
+      <span aria-hidden="true" className="meniscus-h absolute inset-x-0 top-0 opacity-70" />
+      <div className="relative mx-auto flex max-w-[1280px] flex-col items-start gap-8 px-4 py-20 md:flex-row md:items-end md:justify-between md:px-6 md:py-28">
         <div className="max-w-[640px]">
           <svg width="56" height="40" viewBox="0 0 28 20" fill="none" aria-hidden="true" className="mb-6">
             <path d="M2 10H10.5" stroke="var(--ink)" strokeWidth="1.6" strokeLinecap="round" />
             <path d="M10.5 10C16 10 16.5 3 25.5 3" stroke="var(--yes)" strokeWidth="1.6" strokeLinecap="round" />
             <path d="M10.5 10C16 10 16.5 17 25.5 17" stroke="var(--no)" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
-          <h2 id="cta-title" className="display text-2xl text-balance text-ink md:text-3xl">
+          <h2 id="cta-title" className="display text-[31px] text-balance text-ink md:text-[49px]">
             Trade the world you believe in.
           </h2>
           <p className="mt-3 text-base text-ink-2 md:text-lg md:leading-[30px]">

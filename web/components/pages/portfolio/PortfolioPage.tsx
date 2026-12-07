@@ -10,10 +10,11 @@ import type { World, WorldAccount } from "@/lib/data/types";
 import { Button, ButtonLink, EmptyState, OddsBar, Term } from "@/components/ui/primitives";
 import { explorerTx } from "@/components/ui/Toast";
 import { odds, qty, shortAddr, shortCountdown, signedUsd, usd } from "@/lib/format";
-import { Figures, PageHeader, PageShell, PnlText, PreviewNote, Section, SideTag, TableSkeleton, useIndexed } from "../common";
+import { PnlText, PreviewNote, SideTag, TableSkeleton, useIndexed } from "../common";
+import { Header as PageHeader, HeroFigures, Sect as Section, Shell as PageShell, SplitBar, Surface, WorldName, worldLight } from "../stats/kit";
 import { mergeRows } from "@/components/trade/Positions";
 import { localTime, localZone, utcTimeFull } from "@/components/trade/common";
-import { tradeWords } from "@/lib/eventText";
+import { bestMarketIdx, tradeWords } from "@/lib/eventText";
 
 const MM = 0.05;
 
@@ -106,14 +107,17 @@ export function PortfolioPage() {
     return (
       <PageShell>
         <PageHeader title="Portfolio" lede="Your dollars and positions in every world, and what lands in Reality." />
-        <div className="mt-12 rounded-[14px] border border-line bg-surface px-6 py-16 text-center md:py-20">
+        <div className="relative mt-12 overflow-hidden rounded-[12px] border border-line px-6 py-16 text-center md:py-24">
+          <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1/2" style={worldLight(0)} />
+          <span aria-hidden="true" className="absolute inset-y-0 right-0 w-1/2" style={worldLight(1)} />
+          <div className="relative">
           <svg width="56" height="40" viewBox="0 0 28 20" fill="none" aria-hidden="true" className="mx-auto">
             <path d="M2 10H10.5" stroke="var(--ink)" strokeWidth="1.6" strokeLinecap="round" />
             <path d="M10.5 10C16 10 16.5 3 25.5 3" stroke="var(--yes)" strokeWidth="1.6" strokeLinecap="round" />
             <path d="M10.5 10C16 10 16.5 17 25.5 17" stroke="var(--no)" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
-          <h2 className="mt-5 text-lg font-semibold text-ink">Connect to see your portfolio</h2>
-          <p className="mx-auto mt-2 max-w-[440px] text-sm text-ink-2">
+          <h2 className="display mt-6 text-[25px] text-ink md:text-[31px]">Connect to see your portfolio</h2>
+          <p className="mx-auto mt-3 max-w-[460px] text-sm text-ink-2 md:text-base">
             The practice wallet takes one click and needs no install. It comes with 1,000 practice USDC, and fees are paid for you.
           </p>
           <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
@@ -124,8 +128,10 @@ export function PortfolioPage() {
               Look around the terminal
             </ButtonLink>
           </div>
+          </div>
         </div>
         <Explainer />
+        <SplitPreview />
         <StartHere />
       </PageShell>
     );
@@ -137,40 +143,43 @@ export function PortfolioPage() {
         title="Portfolio"
         lede="Your dollars and positions in every world. When an event resolves, the world that happened lands here in Reality."
         aside={
-          <div className="md:text-right">
-            <div className="text-xs text-ink-2">{acct.label}</div>
-            <div className="mt-0.5 font-mono text-[13px] text-ink">{shortAddr(acct.address, 6)}</div>
+          <div className="inline-flex items-center gap-3 rounded-full border border-line bg-[color:color-mix(in_srgb,var(--surface)_70%,transparent)] py-1.5 pr-4 pl-1.5">
+            <span aria-hidden="true" className="h-7 w-7 rounded-full" style={{ background: "conic-gradient(from 180deg, var(--yes), var(--no), var(--yes))" }} />
+            <span className="md:text-right">
+              <span className="block text-xs text-ink-2">{acct.label}</span>
+              <span className="block font-mono text-[13px] text-ink">{shortAddr(acct.address, 6)}</span>
+            </span>
           </div>
         }
       />
 
-      <div className="mt-10">
-        <Figures
-          cols={4}
-          items={[
-            { label: "Practice USDC in wallet", value: <span className="num">{usd(usdc, 2)}</span>, sub: "Ready to split into worlds" },
-            { label: <Term tip={TIPS.ev}>Expected value in events</Term>, value: <span className="num">{usd(totals.ev, 2)}</span>, sub: `${eventRows.length} open ${eventRows.length === 1 ? "event" : "events"}` },
-            { label: <Term tip={TIPS.upnl}>Unrealized P&amp;L</Term>, value: <PnlText v={totals.upnl} format={(n) => signedUsd(n, 2)} />, sub: "Odds-weighted across worlds" },
-            { label: "Fees paid", value: <span className="num">{usd(totals.fees, 2)}</span>, sub: "Across every event" },
-          ]}
-        />
-        <PreviewNote />
-      </div>
+      <HeroFigures
+        lead={{ label: <Term tip={TIPS.ev}>Expected value in events</Term>, value: usd(totals.ev, 2), sub: `${eventRows.length} open ${eventRows.length === 1 ? "event" : "events"}` }}
+        rest={[
+          { label: "Practice USDC in wallet", value: usd(usdc, 2), sub: "Ready to split into worlds" },
+          { label: <Term tip={TIPS.upnl}>Unrealized P&amp;L</Term>, value: <PnlText v={totals.upnl} format={(n) => signedUsd(n, 2)} />, sub: "Odds-weighted across worlds" },
+          { label: "Fees paid", value: usd(totals.fees, 2), sub: "Across every event" },
+        ]}
+      />
+      <PreviewNote />
 
       <Section id="worlds" title="Events you are in" lede="Each event shows both worlds side by side. Only one of them will happen.">
         {loading ? (
-          <div className="rounded-[14px] border border-line bg-surface">
+          <Surface>
             <TableSkeleton rows={4} />
-          </div>
+          </Surface>
         ) : eventRows.length === 0 ? (
-          <div className="rounded-[14px] border border-line bg-surface">
+          <Surface>
             <EmptyState
               title="You are not in any event yet"
               body={usdc > 0 ? "Split practice USDC into an event to get one dollar in each world, then trade in the world you expect." : "Get practice USDC from the wallet menu, then split it into an event."}
               action={<ButtonLink href="/events">Browse events</ButtonLink>}
             />
-          </div>
-        ) : (
+          </Surface>
+        ) : null}
+        {!loading && eventRows.length === 0 ? (
+          <SplitPreview inline />
+        ) : loading ? null : (
           <div className="flex flex-col gap-6">
             {eventRows.map((r) => (
               <EventBlock key={r.v.event.id} a={r.a} v={r.v} av={r.av} />
@@ -202,35 +211,35 @@ function WorldColumn({ w, a, v, av }: { w: World; a: WorldAccount; v: EventView;
   const rows = rowsFor(a, v, av, w);
   const name = w === 0 ? "YES" : "NO";
   return (
-    <div className={`h-full min-w-0 p-5 md:p-6 ${void_ ? "opacity-55" : ""}`} style={{ background: w === 0 ? "var(--yes-tint)" : "var(--no-tint)" }}>
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm font-medium text-ink">
-          <span className={`h-2 w-2 rounded-full ${w === 0 ? "bg-yes" : "bg-no"}`} aria-hidden="true" />
-          {name} world
+    <div className={`relative h-full min-w-0 p-5 md:p-6 ${void_ ? "opacity-55" : ""}`}>
+      {!void_ && <span aria-hidden="true" className="pointer-events-none absolute inset-0" style={worldLight(w, won ? 1 : 0.75)} />}
+      <div className="relative flex items-center justify-between gap-3">
+        <div className="text-sm font-semibold">
+          <WorldName w={w}>{name} world</WorldName>
         </div>
         <div className="num text-xs text-ink-2">
           {st === "open" ? `${odds(w === 0 ? v.pAmm : v.pAmm != null ? 1 - v.pAmm : null)} likely` : won ? "Happened" : "Void"}
         </div>
       </div>
-      <dl className="num mt-4 grid grid-cols-3 gap-3 text-sm">
+      <dl className="num relative mt-4 grid grid-cols-3 gap-3 text-sm">
         <div className="min-w-0">
           <dt className="text-xs text-ink-2">{name}$ balance</dt>
-          <dd className="mt-0.5 truncate font-semibold text-ink">{usd(a.bal[w], 2)}</dd>
+          <dd className="display-num mt-1 truncate text-[20px] text-ink">{usd(a.bal[w], 2)}</dd>
         </div>
         <div className="min-w-0">
           <dt className="text-xs text-ink-2">
             <Term tip={TIPS.equity}>Equity</Term>
           </dt>
-          <dd className="mt-0.5 truncate font-semibold text-ink">{usd(av.equity[w], 2)}</dd>
+          <dd className="display-num mt-1 truncate text-[20px] text-ink">{usd(av.equity[w], 2)}</dd>
         </div>
         <div className="min-w-0">
           <dt className="text-xs text-ink-2">
             <Term tip={TIPS.margin}>Margin used</Term>
           </dt>
-          <dd className="mt-0.5 truncate font-semibold text-ink">{usd(av.im[w], 2)}</dd>
+          <dd className="display-num mt-1 truncate text-[20px] text-ink">{usd(av.im[w], 2)}</dd>
         </div>
       </dl>
-      <div className="mt-5">
+      <div className="relative mt-5">
         {rows.length === 0 ? (
           <p className="text-sm text-ink-3">No open positions in this world.</p>
         ) : (
@@ -279,17 +288,31 @@ function EventBlock({ a, v, av }: { a: WorldAccount; v: EventView; av: AccountVi
   const open = v.event.status === "open";
   const { run, busy } = useTrader();
   return (
-    <article className="overflow-hidden rounded-[14px] border border-line bg-surface">
+    <article className="overflow-hidden rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_70%,transparent)]">
       <header className="flex flex-col gap-4 border-b border-line p-5 md:flex-row md:items-center md:justify-between md:p-6">
-        <div className="min-w-0 max-w-[720px]">
-          <Link href={`/trade/${v.event.id}`} className="text-base leading-[24px] text-ink hover:underline hover:decoration-[color:var(--line-2)] hover:underline-offset-4">
+        <div className="min-w-0 max-w-[760px]">
+          <Link href={`/trade/${v.event.id}`} className="text-base leading-[24px] font-medium text-ink hover:underline hover:decoration-[color:var(--line-2)] hover:underline-offset-4">
             {v.event.question}
           </Link>
-          {open && (
-            <div className="mt-3 max-w-[360px]">
-              <OddsBar p={v.pAmm} thin />
+          <div className="num mt-3 grid max-w-[460px] gap-1.5">
+            <div className="flex justify-between text-xs text-ink-2">
+              <span>
+                Your <span className="text-yes-ink">YES$ {usd(a.bal[0], 2)}</span>
+              </span>
+              <span>
+                <span className="text-no-ink">NO$ {usd(a.bal[1], 2)}</span>
+                {open && <span className="text-ink-3">, odds {odds(v.pAmm)} YES</span>}
+              </span>
             </div>
-          )}
+            <SplitBar
+              yes={a.bal[0]}
+              no={a.bal[1]}
+              height={4}
+              dimYes={!open && v.event.outcome !== 0}
+              dimNo={!open && v.event.outcome !== 1}
+              label={`Your dollars: YES$ ${usd(a.bal[0], 2)}, NO$ ${usd(a.bal[1], 2)}`}
+            />
+          </div>
         </div>
         <div className="flex shrink-0 gap-2">
           {!open && (
@@ -306,13 +329,10 @@ function EventBlock({ a, v, av }: { a: WorldAccount; v: EventView; av: AccountVi
           </ButtonLink>
         </div>
       </header>
-      <div className="grid gap-px bg-line md:grid-cols-2">
-        <div className="bg-surface">
-          <WorldColumn w={0} a={a} v={v} av={av} />
-        </div>
-        <div className="bg-surface">
-          <WorldColumn w={1} a={a} v={v} av={av} />
-        </div>
+      <div className="grid md:grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)]">
+        <WorldColumn w={0} a={a} v={v} av={av} />
+        <span aria-hidden="true" className="bg-[color:color-mix(in_srgb,var(--ink)_35%,var(--line))] max-md:h-px" />
+        <WorldColumn w={1} a={a} v={v} av={av} />
       </div>
     </article>
   );
@@ -321,37 +341,37 @@ function EventBlock({ a, v, av }: { a: WorldAccount; v: EventView; av: AccountVi
 function RealityBlock({ r, loading }: { r: { a: WorldAccount; v: EventView; av: AccountView } | null; loading: boolean }) {
   if (loading)
     return (
-      <div className="rounded-[14px] border border-line bg-surface">
+      <Surface>
         <TableSkeleton rows={3} />
-      </div>
+      </Surface>
     );
   const rows = r ? rowsFor(r.a, r.v, r.av, 0) : [];
   if (!r || (rows.length === 0 && Math.abs(r.a.bal[0]) < 0.005))
     return (
-      <div className="rounded-[14px] border border-line bg-surface">
+      <Surface>
         <EmptyState
           title="Nothing has landed yet"
           body="When an event you hold resolves, the winning world's dollars and positions move here at their entry prices. You can also trade Reality perps directly."
           action={<ButtonLink href="/trade/0" variant="secondary">Open Reality perps</ButtonLink>}
         />
-      </div>
+      </Surface>
     );
   return (
-    <div className="overflow-hidden rounded-[14px] border border-line bg-surface">
-      <dl className="num grid grid-cols-3 gap-px border-b border-line bg-line text-sm">
+    <Surface>
+      <dl className="num grid grid-cols-3 border-b border-line text-sm [&>*+*]:border-l [&>*]:border-line">
         {[
           ["Balance", usd(r.a.bal[0], 2)],
           ["Equity", usd(r.av.equity[0], 2)],
           ["Margin used", usd(r.av.im[0], 2)],
         ].map(([k, val]) => (
-          <div key={k} className="min-w-0 bg-surface px-5 py-4 md:px-6">
+          <div key={k} className="min-w-0 px-5 py-4 md:px-6">
             <dt className="text-xs text-ink-2">{k}</dt>
-            <dd className="mt-1 truncate text-base font-semibold text-ink">{val}</dd>
+            <dd className="display-num mt-1.5 truncate text-[20px] text-ink md:text-[25px]">{val}</dd>
           </div>
         ))}
       </dl>
       <div className="p-5 md:p-6">{rows.length ? <PositionList rows={rows} /> : <p className="text-sm text-ink-3">No open Reality positions.</p>}</div>
-    </div>
+    </Surface>
   );
 }
 
@@ -383,13 +403,13 @@ function Activity({ owner, mode }: { owner: string; mode: string }) {
   const rows = (data ?? []).filter((r) => r.owner === owner);
   if (!data && !error)
     return (
-      <div className="rounded-[14px] border border-line bg-surface">
+      <Surface>
         <TableSkeleton rows={4} />
-      </div>
+      </Surface>
     );
   if (rows.length === 0)
     return (
-      <div className="rounded-[14px] border border-line bg-surface">
+      <Surface>
         <EmptyState
           title={error ? "Activity is not available right now" : "No activity yet"}
           body={
@@ -400,10 +420,10 @@ function Activity({ owner, mode }: { owner: string; mode: string }) {
                 : "Every trade, split, swap and landing you make appears here with a link to Solana Explorer."
           }
         />
-      </div>
+      </Surface>
     );
   return (
-    <ul className="overflow-hidden rounded-[14px] border border-line bg-surface">
+    <ul className="overflow-hidden rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_70%,transparent)]">
       {rows.map((r) => {
         const v = views.find((x) => x.event.id === r.eventId);
         const q = v?.event.question ?? `Event ${r.eventId}`;
@@ -413,7 +433,7 @@ function Activity({ owner, mode }: { owner: string; mode: string }) {
           <li key={`${r.sig}:${r.kind}:${r.world}:${r.marketIdx}`} className="grid grid-cols-[1fr_auto] gap-4 border-b border-line px-5 py-3.5 last:border-b-0 md:px-6">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-sm text-ink">
-                {r.world !== null && <span className={`h-2 w-2 rounded-full ${r.world === 0 ? "bg-yes" : "bg-no"}`} aria-hidden="true" />}
+                {r.world !== null && <span className={`h-2 w-2 shrink-0 rounded-full ${r.world === 0 ? "bg-yes shadow-[0_0_6px_var(--yes)]" : "bg-no shadow-[0_0_6px_var(--no)]"}`} aria-hidden="true" />}
                 {t ? (
                   <span className="num">
                     <span className={t.closes ? "text-ink" : t.long ? "text-up" : "text-down"}>{t.verb}</span> {qty(Math.abs(r.size), Math.abs(r.size) >= 1 ? 2 : 4)}
@@ -445,15 +465,15 @@ function Activity({ owner, mode }: { owner: string; mode: string }) {
 function Explainer() {
   return (
     <Section id="how" title="What you will see here" lede="Your portfolio follows one dollar through both worlds.">
-      <ol className="grid gap-px overflow-hidden rounded-[14px] border border-line bg-line md:grid-cols-3">
+      <ol className="grid border-y border-line md:grid-cols-3 max-md:[&>*+*]:border-t md:[&>*+*]:border-l [&>*]:border-line">
         {[
           ["Split", "One practice USDC becomes one YES$ and one NO$. Both count as margin in their own world."],
           ["Trade in a world", "Positions in each world sit side by side, each with its own equity, margin and liquidation price."],
           ["Land", "When the event resolves, the world that happened moves into Reality at your entry prices. The other world is void."],
         ].map(([t, b], i) => (
-          <li key={t} className="bg-surface p-6">
-            <span className="num flex h-7 w-7 items-center justify-center rounded-full border border-line text-xs font-medium text-ink-2">{i + 1}</span>
-            <h3 className="mt-4 text-base font-semibold text-ink">{t}</h3>
+          <li key={t} className="py-6 md:px-8 md:py-8 md:first:pl-0">
+            <span className="num flex h-7 w-7 items-center justify-center rounded-full border border-line-2 text-xs font-medium text-ink-2">{i + 1}</span>
+            <h3 className="display mt-5 text-[20px] text-ink">{t}</h3>
             <p className="mt-2 text-sm text-ink-2">{b}</p>
           </li>
         ))}
@@ -471,17 +491,17 @@ function StartHere() {
   return (
     <Section id="start" title="Good places to start" lede="The most traded open events right now." aside={<ButtonLink href="/events" variant="secondary" size="sm">All events</ButtonLink>}>
       {open.length === 0 ? (
-        <div className="skeleton h-[180px] rounded-[14px]" />
+        <div className="skeleton h-[180px] rounded-[12px]" />
       ) : (
-        <ul className="overflow-hidden rounded-[14px] border border-line bg-surface">
+        <ul className="overflow-hidden rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_70%,transparent)]">
           {open.map((v) => (
             <li key={v.event.id} className="border-b border-line last:border-b-0">
-              <Link href={`/trade/${v.event.id}`} className="grid gap-3 px-5 py-4 transition-colors hover:bg-raised/60 md:grid-cols-[minmax(0,1fr)_220px_110px] md:items-center md:gap-8 md:px-6">
+              <Link href={`/trade/${v.event.id}`} className="grid gap-3 px-5 py-4 transition-colors hover:bg-[color:color-mix(in_srgb,var(--raised)_60%,transparent)] md:grid-cols-[minmax(0,1fr)_240px_110px] md:items-center md:gap-8 md:px-6">
                 <span className="min-w-0 text-sm text-ink">{v.event.question}</span>
                 <span className="block">
                   <span className="num mb-1.5 flex justify-between text-xs">
-                    <span className="text-ink">YES {odds(v.pAmm)}</span>
-                    <span className="text-ink-2">NO {odds(v.pAmm != null ? 1 - v.pAmm : null)}</span>
+                    <span className="text-yes-ink">YES {odds(v.pAmm)}</span>
+                    <span className="text-no-ink">NO {odds(v.pAmm != null ? 1 - v.pAmm : null)}</span>
                   </span>
                   <OddsBar p={v.pAmm} thin />
                 </span>
@@ -491,6 +511,62 @@ function StartHere() {
           ))}
         </ul>
       )}
+    </Section>
+  );
+}
+
+/**
+ * What one split looks like on a live event: an example amount ($100, labelled as one), with the event's live odds and
+ * live world prices. Nothing here is a position; it shows what a split would give.
+ */
+function SplitPreview({ inline = false }: { inline?: boolean }) {
+  const { views } = useData();
+  const v = views
+    .filter((x) => x.event.id !== 0 && x.event.status === "open" && x.tradable && x.pAmm != null && x.markets.length > 0)
+    .sort((a, b) => b.volume - a.volume)[0];
+  if (!v) return null;
+  const m = v.markets[bestMarketIdx(v)] ?? v.m0;
+  if (!m) return null;
+  const p = v.pAmm ?? 0.5;
+  const share = Math.min(0.7, Math.max(0.3, p));
+  const body = (
+    <figure className="overflow-hidden rounded-[12px] border border-line">
+      <div className="flex flex-col border-b border-line px-5 py-4 md:flex-row md:items-baseline md:justify-between md:gap-6 md:px-6">
+        <Link href={`/trade/${v.event.id}`} className="text-sm font-medium text-ink hover:underline hover:decoration-[color:var(--line-2)] hover:underline-offset-4">
+          {v.event.question}
+        </Link>
+        <span className="num mt-1 shrink-0 text-xs text-ink-3 md:mt-0">Example: split $100 into this event</span>
+      </div>
+      <div className="flex max-md:flex-col">
+        {([0, 1] as World[]).map((w) => {
+          const prob = w === 0 ? p : 1 - p;
+          const mark = m.worlds[w].mark;
+          return (
+            <div key={w} className={`relative min-w-0 px-5 py-6 md:px-7 md:py-8 ${w === 1 ? "md:text-right" : ""}`} style={{ flexBasis: `${(w === 0 ? share : 1 - share) * 100}%` }}>
+              <span aria-hidden="true" className="pointer-events-none absolute inset-0" style={worldLight(w)} />
+              <div className={`relative flex flex-col ${w === 1 ? "md:items-end" : ""}`}>
+                <div className="flex items-baseline gap-3 text-sm font-semibold">
+                  <WorldName w={w} />
+                  <span className="num font-normal text-ink-2">{odds(prob)} likely</span>
+                </div>
+                <div className="display-num mt-4 text-[39px] text-ink md:text-[49px]">100 {w === 0 ? "YES$" : "NO$"}</div>
+                <p className="num mt-2 text-sm text-ink-2">
+                  Margin in this world, where {m.symbol} trades at <span className="text-ink">{usd(mark)}</span>
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <figcaption className="border-t border-line px-5 py-3 text-xs text-ink-3 md:px-6">
+        Both balances exist at once. When the event resolves, the world that happened redeems 1:1 and the other is void.
+      </figcaption>
+    </figure>
+  );
+  if (inline) return <div className="mt-6">{body}</div>;
+  return (
+    <Section id="split" title="One dollar, two worlds" lede="A split gives you a dollar in each world. Live odds and prices from the most traded open event.">
+      {body}
     </Section>
   );
 }

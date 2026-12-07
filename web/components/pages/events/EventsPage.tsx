@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { useData } from "@/components/data/DataProvider";
 import { LiveFork } from "@/components/fork/LiveFork";
 import { ButtonLink, EmptyState, OddsBar, Term } from "@/components/ui/primitives";
+import { SplitBar } from "@/components/ui/SplitBar";
 import { CATEGORIES, categoryName } from "@/lib/data/types";
 import type { EventView } from "@/lib/data/derive";
 import { compactUsd, countdown, odds, pp, shortCountdown, usd } from "@/lib/format";
@@ -80,7 +81,7 @@ export function EventsPage() {
 
       {/* Featured */}
       <div className="mt-10 md:mt-12">
-        {featured ? <Featured v={featured} now={now} /> : <div className="skeleton h-[340px] rounded-[14px]" />}
+        {featured ? <Featured v={featured} now={now} /> : <div className="skeleton h-[340px] rounded-[12px]" />}
       </div>
 
       {/* Filters */}
@@ -118,18 +119,14 @@ export function EventsPage() {
       </div>
 
       {/* List */}
-      <div className="mt-5 overflow-hidden rounded-[14px] border border-line bg-surface">
-        <div className="hidden grid-cols-[minmax(0,1fr)_180px_150px_150px_110px_120px] gap-6 border-b border-line px-6 py-3 text-xs text-ink-2 lg:grid">
+      <div className="mt-5 overflow-hidden rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_60%,transparent)]">
+        <div className="hidden grid-cols-[minmax(0,5fr)_minmax(0,7fr)_96px] gap-8 border-b border-line px-6 py-3 text-xs text-ink-2 lg:grid">
           <span>Event</span>
-          <span>Odds of YES</span>
-          <span>
-            <Term tip={TIPS.perps}>Odds from perps</Term>
-          </span>
-          <span>
-            <Term tip={TIPS.impact}>Impact</Term>
-          </span>
-          <span className="text-right">
-            <Term tip={TIPS.volume}>Volume</Term>
+          <span className="flex justify-between">
+            <span>
+              YES world, <Term tip={TIPS.pool}>odds</Term> and price
+            </span>
+            <span>NO world, price and odds</span>
           </span>
           <span className="text-right">Resolves</span>
         </div>
@@ -154,12 +151,17 @@ export function EventsPage() {
             }
           />
         ) : (
-          <ul>
-            {reality && (status === "all" || status === "resolved") && cat === null && !q && <RealityRow v={reality} />}
-            {list.map((v) => (
-              <EventRow key={v.event.id} v={v} now={now} />
-            ))}
-          </ul>
+          <>
+            <ul>
+              {reality && (status === "all" || status === "resolved") && cat === null && !q && <RealityRow v={reality} />}
+              {list
+                .filter((v) => status === "resolved" || v.event.status === "open")
+                .map((v) =>
+                  status === "resolved" ? <ResolvedRow key={v.event.id} v={v} now={now} /> : <EventRow key={v.event.id} v={v} now={now} />,
+                )}
+            </ul>
+            {status === "all" && <RecentlyResolved list={list.filter((v) => v.event.status !== "open")} now={now} />}
+          </>
         )}
       </div>
       <PreviewNote />
@@ -212,10 +214,11 @@ function Featured({ v, now }: { v: EventView; now: number }) {
   const cond = worldConditions(v.event);
   const resolver = v.event.kind === "manual" ? v.event.resolver : null;
   return (
-    <div className="grid grid-cols-1 overflow-hidden rounded-[14px] border border-line bg-surface lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-      <div className="flex min-w-0 flex-col justify-between gap-8 p-6 md:p-8">
+    <div className="relative grid grid-cols-1 overflow-hidden rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_60%,transparent)] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      <span aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(50% 90% at 0% 0%, var(--yes-glow), transparent 70%), radial-gradient(50% 90% at 100% 100%, var(--no-glow), transparent 70%)" }} />
+      <div className="relative flex min-w-0 flex-col justify-between gap-8 p-6 md:p-8">
         <div>
-          <Link href={`/trade/${v.event.id}`} className="block text-lg leading-[28px] font-medium text-ink hover:underline hover:decoration-[color:var(--line-2)] hover:underline-offset-4 md:text-xl md:leading-[30px]">
+          <Link href={`/trade/${v.event.id}`} className="display block text-[20px] leading-[27px] text-ink hover:underline hover:decoration-[color:var(--line-2)] hover:underline-offset-4 md:text-[25px] md:leading-[32px]">
             {v.event.question}
           </Link>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-3">
@@ -251,7 +254,13 @@ function Featured({ v, now }: { v: EventView; now: number }) {
                 <span className="h-2 w-2 rounded-full bg-no" aria-hidden="true" />
               </span>
             </div>
-            <OddsBar p={v.pAmm} />
+            <SplitBar
+              p={v.pAmm}
+              height={52}
+              yes={(n) => <span className="num text-sm font-semibold text-ink">{n ? <span className="text-yes-ink">{odds(v.pAmm)}</span> : `${m?.symbol ?? ""} ${m ? usd(m.cYes) : "—"}`}</span>}
+              no={(n) => <span className="num ml-auto text-sm font-semibold text-ink">{n ? <span className="text-no-ink">{odds(v.pAmm != null ? 1 - v.pAmm : null)}</span> : `${m?.symbol ?? ""} ${m ? usd(m.cNo) : "—"}`}</span>}
+              label={`${m?.symbol} ${m ? usd(m.cYes) : ""} if YES, ${m ? usd(m.cNo) : ""} if NO`}
+            />
           </div>
         </div>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-5 text-sm">
@@ -293,9 +302,9 @@ function Featured({ v, now }: { v: EventView; now: number }) {
           <WhyPrice eventId={v.event.id} />
         </div>
       </div>
-      <div className="min-h-[260px] min-w-0 border-t border-line lg:border-t-0 lg:border-l">
+      <div className="relative min-h-[300px] min-w-0 border-t border-line lg:border-t-0 lg:border-l">
         <div className="aspect-[16/11] h-full w-full p-2 lg:aspect-auto">
-          <LiveFork view={v} marketIdx={mi} compact />
+          <LiveFork view={v} marketIdx={mi} variant="terminal" />
         </div>
       </div>
     </div>
@@ -325,23 +334,86 @@ function RealityRow({ v }: { v: EventView }) {
   );
 }
 
+/** Resolved events, compact: the last five, then the rest behind a disclosure, so open events lead the list. */
+function RecentlyResolved({ list, now }: { list: EventView[]; now: number }) {
+  const [all, setAll] = useState(false);
+  if (!list.length) return null;
+  const shown = all ? list : list.slice(0, 5);
+  return (
+    <div className="border-t border-line">
+      <div className="flex items-center justify-between px-5 pt-4 pb-2 text-xs text-ink-2 md:px-6">
+        <span>Recently resolved</span>
+        <span className="num text-ink-3">{list.length} in all</span>
+      </div>
+      <ul>
+        {shown.map((v) => (
+          <ResolvedRow key={v.event.id} v={v} now={now} />
+        ))}
+      </ul>
+      {list.length > 5 && (
+        <button
+          type="button"
+          aria-expanded={all}
+          onClick={() => setAll((x) => !x)}
+          className="w-full border-t border-line px-5 py-3 text-left text-sm text-ink-2 transition-colors hover:text-ink md:px-6"
+        >
+          {all ? "Show fewer" : `Show all resolved (${list.length})`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ResolvedRow({ v, now }: { v: EventView; now: number }) {
+  const e = v.event;
+  const w = (e.outcome ?? 0) as 0 | 1;
+  const at = e.resolvedTs || e.resolveTs;
+  return (
+    <li className="border-t border-line first:border-t-0">
+      <Link
+        href={`/trade/${e.id}`}
+        className="grid items-center gap-x-6 gap-y-1.5 px-5 py-2.5 transition-colors hover:bg-[color:color-mix(in_srgb,var(--raised)_55%,transparent)] md:px-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)_96px] lg:gap-8"
+      >
+        <span className="min-w-0 truncate text-sm text-ink-2">{e.question}</span>
+        <span className="flex min-w-0 items-center gap-4">
+          <SplitBar
+            p={null}
+            outcome={w}
+            height={22}
+            className="max-w-[260px] flex-1"
+            label={`${w === 0 ? "YES" : "NO"} happened`}
+            yes={w === 0 ? <span className="text-[11px] font-semibold text-yes-ink">YES happened</span> : <span />}
+            no={w === 1 ? <span className="ml-auto text-[11px] font-semibold text-no-ink">NO happened</span> : <span />}
+          />
+          <span className="num shrink-0 text-xs text-ink-3">
+            Volume <span className="text-ink-2">{compactUsd(v.volume)}</span>
+          </span>
+        </span>
+        <span className="num text-xs text-ink-3 lg:text-right">{e.status === "landed" ? "Landed" : "Landing"}, {shortCountdown(Math.max(60, now - at))} ago</span>
+      </Link>
+    </li>
+  );
+}
+
 function EventRow({ v, now }: { v: EventView; now: number }) {
   const e = v.event;
   const open = e.status === "open";
   const m = headlineMarket(v);
-  const resolvedLabel = e.outcome === 0 ? "Resolved YES" : "Resolved NO";
   const swapsOpen = !now || now < swapCloseTs(e);
   const model = asModel(useModel(open && !swapsOpen ? e.id : -1));
   const closedNote = open ? closedOddsNote(v.pAmm, model && model.eventId === e.id ? model.outputs.pFair : null, swapsOpen) : null;
   const perpGap = m?.pPerp != null && v.pAmm != null ? m.pPerp - v.pAmm : null;
+  const outcome = open ? null : ((e.outcome ?? 0) as 0 | 1);
+  const priced = m && Math.abs(m.impactPct) >= 0.0005;
+  const px = (w: 0 | 1) => (m ? usd(w === 0 ? m.cYes : m.cNo) : "—");
   return (
     <li className="border-b border-line last:border-b-0">
       <Link
         href={`/trade/${e.id}`}
-        className="group grid gap-4 px-5 py-5 transition-colors hover:bg-raised/60 md:px-6 lg:grid-cols-[minmax(0,1fr)_180px_150px_150px_110px_120px] lg:items-center lg:gap-6"
+        className="group grid gap-3 px-5 py-4 transition-colors hover:bg-[color:color-mix(in_srgb,var(--raised)_55%,transparent)] md:px-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)_96px] lg:items-center lg:gap-8"
       >
         <div className="min-w-0">
-          <div className="text-sm leading-[22px] text-ink lg:line-clamp-2">{e.question}</div>
+          <div className="text-[15px] leading-[22px] text-ink lg:line-clamp-2">{e.question}</div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
             <span className="rounded-full border border-line px-2 py-px text-ink-2">{categoryName(e.category)}</span>
             <span>{e.kind === "oracle" ? `${marketsLabel(v)}, resolves from Pyth` : `${marketsLabel(v)}, resolved by the If Only admin`}</span>
@@ -349,56 +421,77 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
         </div>
 
         <div className="min-w-0">
+          <SplitBar
+            p={v.pAmm}
+            outcome={outcome}
+            label={
+              open
+                ? `YES ${odds(v.pAmm)}, ${m?.symbol ?? ""} ${px(0)} if YES; NO ${odds(v.pAmm != null ? 1 - v.pAmm : null)}, ${px(1)} if NO`
+                : `${outcome === 0 ? "YES" : "NO"} happened`
+            }
+            yes={
+              outcome === 1 ? (
+                <span className="text-[11px] font-semibold">Void</span>
+              ) : (
+                (n: boolean) => (
+                  <>
+                    <span className="num text-[13px] font-semibold text-yes-ink">{outcome === 0 ? "YES happened" : n ? odds(v.pAmm) : `YES ${odds(v.pAmm)}`}</span>
+                    {!n && <span className="num truncate text-[13px] text-ink max-sm:hidden">{priced || outcome === 0 ? `${m?.symbol} ${px(0)}` : ""}</span>}
+                  </>
+                )
+              )
+            }
+            no={
+              outcome === 0 ? (
+                <span className="ml-auto text-[11px] font-semibold">Void</span>
+              ) : (
+                (n: boolean) => (
+                  <>
+                    {!n && <span className="num truncate text-[13px] text-ink max-sm:hidden">{priced || outcome === 1 ? `${m?.symbol} ${px(1)}` : ""}</span>}
+                    <span className="num ml-auto text-[13px] font-semibold text-no-ink">{outcome === 1 ? "NO happened" : n ? odds(v.pAmm != null ? 1 - v.pAmm : null) : `NO ${odds(v.pAmm != null ? 1 - v.pAmm : null)}`}</span>
+                  </>
+                )
+              )
+            }
+          />
+          <div className="num mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-3">
+            {open ? (
+              <>
+                <span>
+                  Odds from perps{" "}
+                  {m?.pPerp != null && showPerpOdds(perpGap) ? (
+                    <span className="text-ink-2">
+                      {odds(m.pPerp)} ({pp(perpGap, 0)})
+                    </span>
+                  ) : (
+                    <span className="text-ink-2" title={m?.pPerp != null ? PERP_ODDS_HIDDEN : undefined}>
+                      {m?.pPerp != null ? "off model" : "thin"}
+                    </span>
+                  )}
+                </span>
+                <span>
+                  Impact <span className="text-ink-2">{impactText(m) ?? "not priced yet"}</span>
+                </span>
+              </>
+            ) : (
+              <span>{e.status === "landed" ? "All positions landed in Reality" : "Positions landing now"}</span>
+            )}
+            <span>
+              Volume <span className="text-ink-2">{compactUsd(v.volume)}</span>
+            </span>
+            {closedNote && <span className="text-ink-2">{closedNote}</span>}
+          </div>
+        </div>
+
+        <div className="num text-sm lg:text-right">
           {open ? (
             <>
-              <div className="num mb-1.5 flex justify-between text-xs">
-                <span className="text-ink">YES {odds(v.pAmm)}</span>
-                <span className="text-ink-2">NO {odds(v.pAmm != null ? 1 - v.pAmm : null)}</span>
-              </div>
-              <OddsBar p={v.pAmm} thin />
-              {closedNote && <div className="mt-1.5 text-xs text-ink-2">{closedNote}</div>}
+              <span className="text-ink">{shortCountdown(e.resolveTs - now)}</span>
+              <span className="ml-1.5 text-xs text-ink-3 lg:mt-0.5 lg:ml-0 lg:block">to resolve</span>
             </>
           ) : (
-            <span className="inline-flex items-center gap-2 text-sm text-ink">
-              <span className={`h-2 w-2 rounded-full ${e.outcome === 0 ? "bg-yes" : "bg-no"}`} aria-hidden="true" />
-              {resolvedLabel}
-            </span>
+            <span className="text-ink-3">{e.status === "landed" ? "Landed" : "Landing"}</span>
           )}
-        </div>
-
-        {/* mobile: compact figures row */}
-        <div className="num grid grid-cols-3 gap-3 text-xs lg:contents">
-          <div className="min-w-0">
-            <div className="text-ink-3 lg:hidden">Odds from perps</div>
-            {open ? (
-              m?.pPerp != null && showPerpOdds(perpGap) ? (
-                <div className="text-sm text-ink">
-                  {odds(m.pPerp)} <span className="text-xs text-ink-3">{pp(perpGap, 0)}</span>
-                </div>
-              ) : (
-                <div className="text-sm text-ink-3" title={m?.pPerp != null ? PERP_ODDS_HIDDEN : undefined}>
-                  {m?.pPerp != null ? "Off model" : "Thin"}
-                </div>
-              )
-            ) : (
-              <div className="text-sm text-ink-3">Closed</div>
-            )}
-          </div>
-          <div className="min-w-0">
-            <div className="text-ink-3 lg:hidden">Impact</div>
-            <div className="truncate text-sm text-ink" title={impactText(m) ?? undefined}>{open ? (impactText(m) ?? <span className="text-ink-3">Not priced yet</span>) : <span className="text-ink-3">—</span>}</div>
-          </div>
-          <div className="min-w-0 lg:text-right">
-            <div className="text-ink-3 lg:hidden">Volume</div>
-            <div className="text-sm text-ink">{compactUsd(v.volume)}</div>
-          </div>
-        </div>
-
-        <div className="num hidden text-right text-sm lg:block">
-          {open ? <span className="text-ink">{shortCountdown(e.resolveTs - now)}</span> : <span className="text-ink-3">{e.status === "landed" ? "Landed" : "Landing"}</span>}
-        </div>
-        <div className="num -mt-1 text-xs text-ink-3 lg:hidden">
-          {open ? `Resolves in ${shortCountdown(e.resolveTs - now)}` : e.status === "landed" ? "All positions landed" : "Positions landing now"}
         </div>
       </Link>
     </li>

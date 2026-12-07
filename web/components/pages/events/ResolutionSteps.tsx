@@ -1,8 +1,10 @@
+import { LANDING_RULE, SWAP_CUTOFF_RULE } from "@/lib/copy";
+
 /** A true sequence, so the steps are numbered. Each carries a tiny diagram of the fork at that moment. */
 const STEPS = [
   {
     title: "Trading closes",
-    body: "Fifteen minutes before the resolve time, trading inside the two worlds and in the odds pool stops. Positions stay open and keep their margin.",
+    body: `Trading inside the two worlds stops at each event's own close time, shown on its page. ${SWAP_CUTOFF_RULE} Positions stay open and keep their margin.`,
     fig: "close",
   },
   {
@@ -12,7 +14,7 @@ const STEPS = [
   },
   {
     title: "Winners land",
-    body: "A crank (the owner for the first 10 minutes, then anyone) moves every winning-world balance and position into Reality at its original entry price. If you only traded the world that did not happen, your dollars in the winning world are untouched and redeem one to one. That is the refund.",
+    body: `A crank moves every winning-world balance and position into Reality at its original entry price. ${LANDING_RULE} If you only traded the world that did not happen, your dollars in the winning world are untouched and redeem one to one. That is the refund.`,
     fig: "land",
   },
 ] as const;

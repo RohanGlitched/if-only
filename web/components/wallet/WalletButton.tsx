@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletReadyState, type WalletName } from "@solana/wallet-adapter-base";
 import { usePractice, useActiveAccount, setActivePreference } from "./WalletProviders";
@@ -81,7 +82,7 @@ export function WalletButton({ compact = false }: { compact?: boolean }) {
         aria-expanded={menu}
         aria-haspopup="menu"
         title={loading ? undefined : `Total value ${usd(value.total, 2)}: USDC ${usd(value.usdc, 2)}${value.inEvents > 0.005 ? `, in events ${usd(value.inEvents, 2)}` : ""}${value.inReality > 0.005 ? `, in Reality ${usd(value.inReality, 2)}` : ""}`}
-        className="flex h-9 items-center gap-2 rounded-[10px] border border-line bg-surface pr-3 pl-1.5 text-sm hover:border-line-2"
+        className="flex h-9 items-center gap-2 rounded-full border border-line bg-[color:color-mix(in_srgb,var(--surface)_70%,transparent)] pr-3.5 pl-1.5 text-sm transition-colors hover:border-line-2"
       >
         <AccountAvatar kind={acct.kind} icon={acct.icon} />
         {!compact &&
@@ -148,7 +149,7 @@ function AccountMenu({ onClose, onSwitch }: { onClose: () => void; onSwitch: () 
   };
 
   return (
-    <div ref={ref} role="menu" className="sheet-enter absolute right-0 z-50 mt-2 w-[300px] rounded-[14px] border border-line bg-surface p-2 shadow-[var(--popover-shadow)]">
+    <div ref={ref} role="menu" className="pop-enter absolute right-0 z-50 mt-2 w-[300px] rounded-[12px] border border-line-2 bg-surface p-2 shadow-[var(--popover-shadow)]">
       <div className="px-2.5 pt-2 pb-3">
         <div className="text-xs text-ink-2">{acct.label}</div>
         <div className="mt-1 flex items-center justify-between gap-2">
@@ -319,15 +320,16 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
     onClose();
   };
 
-  return (
+  // portalled: the top bar's backdrop blur would otherwise become the containing block of this fixed dialog
+  return createPortal(
     <div className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center" role="presentation">
-      <button type="button" aria-label="Close" tabIndex={-1} onClick={onClose} className="absolute inset-0 bg-[rgb(6_9_22/0.55)]" />
+      <button type="button" aria-label="Close" tabIndex={-1} onClick={onClose} className="absolute inset-0 bg-[rgb(4_6_16/0.62)] backdrop-blur-[3px]" />
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="connect-title"
-        className="sheet-enter relative max-h-[92dvh] w-full max-w-[440px] overflow-y-auto rounded-t-[14px] border border-line bg-surface p-5 pb-[max(20px,env(safe-area-inset-bottom))] shadow-[var(--popover-shadow)] sm:rounded-[14px] sm:p-6"
+        className="sheet-enter relative max-h-[92dvh] w-full max-w-[440px] overflow-y-auto rounded-t-[16px] border border-line-2 bg-surface bg-[radial-gradient(60%_120px_at_0%_0%,var(--yes-glow),transparent),radial-gradient(60%_120px_at_100%_0%,var(--no-glow),transparent)] p-5 pb-[max(20px,env(safe-area-inset-bottom))] shadow-[var(--popover-shadow)] sm:rounded-[16px] sm:p-6"
       >
         <div className="flex items-start justify-between">
           <h2 id="connect-title" className="display text-lg">
@@ -344,7 +346,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
           type="button"
           data-autofocus
           onClick={startPractice}
-          className="group mt-5 flex w-full items-start gap-3 rounded-[10px] border border-line bg-raised p-4 text-left transition-colors hover:border-line-2"
+          className="group mt-5 flex w-full items-start gap-3 rounded-[12px] border border-line-2 bg-[color:color-mix(in_srgb,var(--raised)_70%,transparent)] p-4 text-left transition-colors hover:border-ink-3"
         >
           <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-surface">
             <svg width="22" height="16" viewBox="0 0 28 20" fill="none" aria-hidden="true">
@@ -415,7 +417,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
                       className="mt-1 flex w-full items-center justify-between gap-2 rounded-[8px] px-3 py-2 text-left text-xs text-ink-2 hover:bg-raised hover:text-ink"
                     >
                       <span>Or stay in this browser and approve in the Solflare app</span>
-                      {pending === MWA_NAME ? <Spinner className="h-3.5 w-3.5" /> : <span aria-hidden="true">→</span>}
+                      {pending === MWA_NAME ? <Spinner className="h-3.5 w-3.5" /> : <span className="text-ink">Connect</span>}
                     </button>
                   )}
                 </li>
@@ -461,7 +463,8 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
           If Only runs on Solana devnet with practice dollars. Your wallet is asked to sign on devnet, and our relayer pays the network fees.
         </p>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

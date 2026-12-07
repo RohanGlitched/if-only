@@ -61,6 +61,16 @@ export interface ForkChartProps {
   timeNote?: string;
   /** top-right label once resolved (default "Resolved YES" / "Resolved NO"); the hero's example run says "If NO happens" */
   resolvedLabel?: (winner: 0 | 1) => string;
+  /** v2 look: the terminal instrument, the hero band (no axes, transparent) or a small card */
+  variant?: "terminal" | "hero" | "card";
+  /** the world the viewer is in: its branch is emphasised, and the lens shows the other one */
+  world?: 0 | 1;
+  /** the If-Only Lens over the future part of the chart */
+  lens?: boolean;
+  /** a click inside the lens switches to the world it shows */
+  onLensSwitch?: (w: 0 | 1) => void;
+  /** start the draw-in later (the hero waits for its entrance) */
+  heroRevealDelayMs?: number;
   /** called when the resolve animation finishes */
   onResolved?: (winner: 0 | 1) => void;
 }

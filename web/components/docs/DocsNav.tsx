@@ -7,6 +7,8 @@ export interface TocItem {
   label: string;
   /** nested items render indented */
   sub?: boolean;
+  /** a group label shown above the first item of each group */
+  group?: string;
 }
 
 function useActiveSection(ids: string[]): string {
@@ -39,21 +41,30 @@ function useActiveSection(ids: string[]): string {
 
 export function DocsToc({ items }: { items: TocItem[] }) {
   const active = useActiveSection(items.map((i) => i.id));
+  // a group label above the first item of each group; the first label sits flush
+  const heads = items.map((it, i) => (it.group && it.group !== items[i - 1]?.group ? it.group : null));
+  const firstHead = heads.findIndex((h) => h !== null);
   return (
-    <nav aria-label="On this page" className="scroll-quiet sticky top-[80px] max-h-[calc(100dvh-104px)] overflow-y-auto pr-2 pb-6">
-      <div className="mb-3 text-sm font-medium text-ink">On this page</div>
-      <ul className="relative flex flex-col border-l border-line">
-        {items.map((it) => {
+    <nav aria-label="On this page" className="scroll-quiet sticky top-[88px] max-h-[calc(100dvh-112px)] overflow-y-auto pr-3 pb-8">
+      <ul className="relative flex flex-col">
+        {items.map((it, i) => {
           const on = it.id === active;
+          const head = heads[i];
           return (
             <li key={it.id}>
+              {head && <div className={`mb-2 pl-4 text-xs font-medium text-ink-3 ${i > firstHead ? "mt-6" : ""}`}>{head}</div>}
               <a
                 href={`#${it.id}`}
                 aria-current={on ? "location" : undefined}
-                className={`-ml-px block border-l py-1.5 text-sm transition-colors ${it.sub ? "pl-7" : "pl-4"} ${
-                  on ? "border-ink font-medium text-ink" : "border-transparent text-ink-2 hover:border-line-2 hover:text-ink"
-                }`}
+                className={`relative block rounded-[8px] py-[7px] text-sm transition-colors ${it.sub ? "pl-7" : "pl-4"} ${on ? "font-medium text-ink" : "text-ink-2 hover:text-ink"}`}
               >
+                {/* the active section is marked by a lit seam */}
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-y-0 left-0 transition-[width,background-color,box-shadow] duration-300 ${
+                    on ? "w-[2px] rounded-full bg-ink shadow-[0_0_10px_color-mix(in_srgb,var(--ink)_60%,transparent)]" : "w-px bg-line"
+                  }`}
+                />
                 {it.label}
               </a>
             </li>
@@ -69,7 +80,7 @@ export function MobileToc({ items }: { items: TocItem[] }) {
   const active = useActiveSection(items.map((i) => i.id));
   const cur = items.find((i) => i.id === active);
   return (
-    <div className="sticky top-14 z-30 -mx-4 border-b border-line bg-bg px-4 lg:hidden">
+    <div className="sticky top-14 z-30 -mx-4 border-b border-line bg-[var(--glass)] px-4 backdrop-blur-xl lg:hidden">
       <button
         type="button"
         aria-expanded={open}

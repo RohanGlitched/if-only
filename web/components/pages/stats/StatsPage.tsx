@@ -11,7 +11,9 @@ import { BotTag, HideBotsToggle, useBots, useHideBots, Who } from "@/components/
 import { explorerTx } from "@/components/ui/Toast";
 import { PublicKey } from "@solana/web3.js";
 import { activityLabel } from "@/lib/eventText";
-import { Figures, PageHeader, PageShell, PreviewNote, Section, TableSkeleton, useIndexed } from "../common";
+import { PreviewNote, TableSkeleton, useIndexed } from "../common";
+import { Header, HeroFigures, Ledger, Sect as Section, Shell, SplitBar, Surface, WorldName } from "./kit";
+import { TEAM_CUT } from "@/lib/copy";
 import { LABEL, TIP, useProof } from "@/lib/proof";
 import { explorerAddr } from "@/components/ui/Toast";
 import { FeesChart, FeesLegend, VolumeChart } from "./charts";
@@ -67,40 +69,47 @@ export function StatsPage() {
   }, [series]);
 
   return (
-    <PageShell>
-      <PageHeader
+    <Shell>
+      <Header
         title="Stats and revenue"
         lede="How much trades, what it earns and who earns it. Fees are booked per world, so revenue is counted the way it will settle: weighted by the odds of each world."
       />
 
-      <div className="mt-10">
-        {!snapshot ? (
-          <div className="skeleton h-[184px] rounded-[14px]" />
-        ) : (
-          <Figures
-            cols={4}
-            items={[
-              { label: <Term tip={TIP.feesWeighted}>{LABEL.feesWeighted}</Term>, value: <span className="num">{proof ? usd(proof.fees.weighted, 2) : "—"}</span>, sub: "By each world's odds" },
-              { label: <Term tip={TIP.protocol}>{LABEL.protocol}</Term>, value: <span className="num">{proof ? usd(proof.fees.protocol, 2) : "—"}</span>, sub: `${proof?.split.protocol ?? 20}%, odds-weighted` },
-              { label: <Term tip={TIP.volume}>{LABEL.volume}</Term>, value: <span className="num">{proof ? compactUsd(proof.volume) : "—"}</span>, sub: `${n} events and Reality` },
+      {!snapshot ? (
+        <div className="skeleton mt-14 h-[220px] rounded-[12px]" />
+      ) : (
+        <>
+          <HeroFigures
+            lead={{ label: <Term tip={TIP.feesWeighted}>{LABEL.feesWeighted}</Term>, value: proof ? usd(proof.fees.weighted, 2) : "—", sub: "By each world's odds" }}
+            rest={[
+              { label: <Term tip={TIP.protocol}>{LABEL.protocol}</Term>, value: proof ? usd(proof.fees.protocol, 2) : "—", sub: `${proof?.split.protocol ?? 20}%, odds-weighted` },
+              { label: <Term tip={TIP.volume}>{LABEL.volume}</Term>, value: proof ? compactUsd(proof.volume) : "—", sub: `${n} events and Reality` },
               {
                 label: <Term tip={TIPS.outside}>Wallets other than our bots</Term>,
-                value: <span className="num">{proof?.wallets ? proof.wallets.people.toLocaleString("en-US") : "—"}</span>,
+                value: proof?.wallets ? proof.wallets.people.toLocaleString("en-US") : "—",
                 sub: proof?.wallets ? `Of ${proof.wallets.total} in total; many are our own test runs` : "From the indexer",
               },
-              { label: <Term tip={TIPS.feesYes}>Fees in YES worlds</Term>, value: <span className="num">{proof ? usd(proof.fees.yes, 2) : "—"}</span>, sub: "Kept where YES happens" },
-              { label: <Term tip={TIPS.feesNo}>Fees in NO worlds</Term>, value: <span className="num">{proof ? usd(proof.fees.no, 2) : "—"}</span>, sub: "Kept where NO happens" },
-              { label: <Term tip={TIPS.feesReality}>Fees in Reality</Term>, value: <span className="num">{proof ? usd(proof.fees.reality, 2) : "—"}</span>, sub: "Final" },
-              { label: <Term tip={TIP.creator}>{LABEL.creator}</Term>, value: <span className="num">{proof ? usd(proof.fees.creator, 2) : "—"}</span>, sub: `${proof?.split.creator ?? 10}%, odds-weighted` },
             ]}
           />
-        )}
-        <PreviewNote />
-        <HouseShareLine />
-        <BotsNote />
-        <TeamCutNote />
-        <Ledgers />
-      </div>
+          {proof && <WorldFees yes={proof.fees.yes} no={proof.fees.no} reality={proof.fees.reality} />}
+          <div className="mt-10">
+            <Ledger
+              cols={4}
+              items={[
+                { label: <Term tip={TIPS.feesYes}>Fees in YES worlds</Term>, value: proof ? usd(proof.fees.yes, 2) : "—", sub: "Kept where YES happens" },
+                { label: <Term tip={TIPS.feesNo}>Fees in NO worlds</Term>, value: proof ? usd(proof.fees.no, 2) : "—", sub: "Kept where NO happens" },
+                { label: <Term tip={TIPS.feesReality}>Fees in Reality</Term>, value: proof ? usd(proof.fees.reality, 2) : "—", sub: "Final" },
+                { label: <Term tip={TIP.creator}>{LABEL.creator}</Term>, value: proof ? usd(proof.fees.creator, 2) : "—", sub: `${proof?.split.creator ?? 10}%, odds-weighted` },
+              ]}
+            />
+          </div>
+        </>
+      )}
+      <PreviewNote />
+      <HouseShareLine />
+      <BotsNote />
+      <TeamCutNote />
+      <Ledgers />
 
       <UnitEconomics />
 
@@ -121,7 +130,7 @@ export function StatsPage() {
           />
         }
       >
-        <div className="rounded-[14px] border border-line bg-surface p-5 md:p-6">
+        <Surface className="p-5 md:p-7">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <FeesLegend />
             {seriesTotals && <div className="num text-xs text-ink-2">{usd(seriesTotals.fees, 0)} in this range</div>}
@@ -140,31 +149,32 @@ export function StatsPage() {
             )}
           </div>
           {series && series.length > 0 && <SeriesTable points={series} bucket={bucket} />}
-        </div>
+        </Surface>
       </Section>
 
       <Section id="volume" title="Volume" lede="Dollar volume per period across events, odds pools and Reality. History includes early test events that are no longer listed, so it can run a little above the total at the top.">
-        <div className="rounded-[14px] border border-line bg-surface p-5 md:p-6">
+        <Surface className="p-5 md:p-7">
           {seriesTotals && (
-            <div className="num mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-              <span className="text-ink">
-                {usd(seriesTotals.volume, 0)} <span className="text-ink-2">traded</span>
+            <div className="num mb-6 flex flex-wrap items-baseline gap-x-10 gap-y-2">
+              <span className="flex items-baseline gap-2">
+                <span className="display-num text-[25px] text-ink md:text-[31px]">{usd(seriesTotals.volume, 0)}</span>
+                <span className="text-sm text-ink-2">traded</span>
               </span>
-              <span className="text-ink">
-                {seriesTotals.trades.toLocaleString("en-US")} <span className="text-ink-2">trades</span>
+              <span className="flex items-baseline gap-2">
+                <span className="display-num text-[25px] text-ink md:text-[31px]">{seriesTotals.trades.toLocaleString("en-US")}</span>
+                <span className="text-sm text-ink-2">trades</span>
               </span>
             </div>
           )}
           {series ? series.length ? <VolumeChart points={series} bucket={bucket} /> : <EmptyState title="No volume in this range yet" /> : <div className="skeleton h-[220px]" />}
-        </div>
+        </Surface>
       </Section>
 
       <Section id="by-event" title="Revenue by event" lede="Each event's fees in both worlds, today's odds, and its fees odds-weighted. Every event's ledgers live in its own account; the link opens it on the explorer.">
-        <div className="overflow-hidden rounded-[14px] border border-line bg-surface">
-          <div className="hidden grid-cols-[minmax(0,1fr)_100px_100px_80px_120px_110px] gap-6 border-b border-line px-6 py-3 text-xs text-ink-2 lg:grid">
+        <Surface>
+          <div className="hidden grid-cols-[minmax(0,1fr)_240px_80px_120px_110px] gap-6 border-b border-line px-6 py-3 text-xs text-ink-2 lg:grid">
             <span>Event</span>
-            <span className="text-right">Fees, YES</span>
-            <span className="text-right">Fees, NO</span>
+            <span>Fees, YES and NO</span>
             <span className="text-right">Odds</span>
             <span className="text-right">
               <Term tip={TIP.feesWeighted}>Odds-weighted</Term>
@@ -183,7 +193,7 @@ export function StatsPage() {
                   <li key={v.event.id} className="border-b border-line last:border-b-0">
                     <Link
                       href={`/trade/${v.event.id}`}
-                      className="grid gap-3 px-5 py-4 transition-colors hover:bg-raised/60 lg:grid-cols-[minmax(0,1fr)_100px_100px_80px_120px_110px] lg:items-center lg:gap-6 lg:px-6"
+                      className="grid gap-3 px-5 py-4 transition-colors hover:bg-[color:color-mix(in_srgb,var(--raised)_60%,transparent)] lg:grid-cols-[minmax(0,1fr)_240px_80px_120px_110px] lg:items-center lg:gap-6 lg:px-6"
                     >
                       <div className="min-w-0">
                         <div className="text-sm text-ink lg:truncate">{v.event.question}</div>
@@ -204,9 +214,20 @@ export function StatsPage() {
                           )}
                         </div>
                       </div>
-                      <div className="num grid grid-cols-3 gap-3 text-sm sm:grid-cols-5 lg:contents">
-                        <Cell label="Fees, YES" v={usd(v.feesYes, 0)} dim={!open && v.event.outcome !== 0} dot="yes" />
-                        <Cell label="Fees, NO" v={usd(v.feesNo, 0)} dim={!open && v.event.outcome !== 1} dot="no" />
+                      <div className="num min-w-0">
+                        <div className="mb-2 flex justify-between gap-3 text-xs">
+                          <span className={!open && v.event.outcome !== 0 ? "text-ink-3 line-through decoration-[color:var(--line-2)]" : "text-yes-ink"}>
+                            <span className="lg:hidden">Fees, YES </span>
+                            {usd(v.feesYes, 0)}
+                          </span>
+                          <span className={!open && v.event.outcome !== 1 ? "text-ink-3 line-through decoration-[color:var(--line-2)]" : "text-no-ink"}>
+                            <span className="lg:hidden">Fees, NO </span>
+                            {usd(v.feesNo, 0)}
+                          </span>
+                        </div>
+                        <SplitBar yes={v.feesYes} no={v.feesNo} height={4} dimYes={!open && v.event.outcome !== 0} dimNo={!open && v.event.outcome !== 1} label={`Fees: YES world ${usd(v.feesYes, 0)}, NO world ${usd(v.feesNo, 0)}`} />
+                      </div>
+                      <div className="num grid grid-cols-3 gap-3 text-sm lg:contents">
                         <Cell label="Odds" v={open ? odds(p) : p === 1 ? "YES" : "NO"} />
                         <Cell label="Odds-weighted" v={usd(v.expectedRevenue, 2)} strong />
                         <Cell label="Creator" v={usd(v.creatorExpected, 2)} />
@@ -217,7 +238,7 @@ export function StatsPage() {
               })}
             </ul>
           )}
-        </div>
+        </Surface>
       </Section>
 
       <Leaderboard />
@@ -229,7 +250,35 @@ export function StatsPage() {
       <Section id="why" title="Why revenue is weighted by odds" lede="A fee paid inside a world is paid in that world's dollars. If the world does not happen, those dollars, and the fee, are void.">
         <WhyWeighted />
       </Section>
-    </PageShell>
+    </Shell>
+  );
+}
+
+/** The fees booked so far, as one split: Reality (final), then the YES worlds and the NO worlds, the seam between them. */
+function WorldFees({ yes, no, reality }: { yes: number; no: number; reality: number }) {
+  const t = yes + no + reality;
+  if (!(t > 0)) return null;
+  return (
+    <figure className="mt-10" aria-label={`Fees booked: Reality ${usd(reality, 2)}, YES worlds ${usd(yes, 2)}, NO worlds ${usd(no, 2)}`}>
+      <figcaption className="num mb-3 grid grid-cols-1 gap-1.5 text-sm sm:grid-cols-3 sm:items-baseline sm:gap-4">
+        <span className="flex items-center gap-2 text-ink-2">
+          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-ink-3" />
+          Reality <span className="text-ink">{usd(reality, 2)}</span>
+        </span>
+        <span className="sm:justify-self-center">
+          <WorldName w={0}>
+            YES worlds <span className="text-ink">{usd(yes, 2)}</span>
+          </WorldName>
+        </span>
+        <span className="sm:justify-self-end sm:text-right">
+          <WorldName w={1}>
+            NO worlds <span className="text-ink">{usd(no, 2)}</span>
+          </WorldName>
+        </span>
+      </figcaption>
+      <SplitBar yes={yes} no={no} reality={reality} height={10} />
+      <p className="mt-3 text-xs text-ink-3">Fees booked so far, by where they were paid. Only the world that happens keeps its share.</p>
+    </figure>
   );
 }
 
@@ -248,7 +297,7 @@ function Cell({ label, v, strong, dim, dot }: { label: string; v: string; strong
   return (
     <div className="min-w-0 lg:text-right">
       <div className="text-xs text-ink-3 lg:hidden">{label}</div>
-      <div className={`flex items-center gap-1.5 truncate lg:justify-end ${strong ? "font-semibold text-ink" : dim ? "text-ink-3 line-through decoration-[color:var(--line-2)]" : "text-ink"}`}>
+      <div className={`flex items-center gap-1.5 truncate lg:justify-end ${strong ? "font-semibold text-ink" : dim ? "text-ink-3 line-through decoration-[color:var(--line-2)]" : v === "YES" ? "font-medium text-yes-ink" : v === "NO" ? "font-medium text-no-ink" : "text-ink"}`}>
         {dot && <span className={`h-1.5 w-1.5 shrink-0 rounded-full lg:hidden ${dot === "yes" ? "bg-yes" : "bg-no"}`} aria-hidden="true" />}
         {v}
       </div>
@@ -307,12 +356,12 @@ function WhyWeighted() {
         <p>
           Before an event resolves, the honest estimate of what the business earns is the probability-weighted sum. The odds pool supplies that probability live, so the number updates with every trade.
         </p>
-        <p className="rounded-[10px] border border-line bg-surface px-4 py-3 font-mono text-xs text-ink">expected = p × fees_yes + (1 − p) × fees_no</p>
+        <p className="rounded-[8px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_60%,transparent)] px-4 py-3 font-mono text-xs text-ink">expected = p × fees_yes + (1 − p) × fees_no</p>
         <p>
           Volume in both worlds grows the expected number either way: the business earns whichever world happens.
         </p>
       </div>
-      <div className="rounded-[14px] border border-line bg-surface p-5 md:p-6">
+      <Surface className="p-5 md:p-7">
         <div className="text-sm font-medium text-ink">Try it</div>
         <p className="mt-1 text-xs text-ink-3">An example with numbers you choose.</p>
         <div className="mt-5 grid grid-cols-2 gap-4">
@@ -345,6 +394,20 @@ function WhyWeighted() {
           className="range mt-1"
           style={{ ["--accent" as string]: "var(--yes)", ["--fill" as string]: `${p * 100}%` }}
         />
+        <div className="mt-5">
+          <div className="relative flex h-16 overflow-hidden rounded-[8px] border border-line">
+            <div className="relative flex min-w-0 items-end px-3 pb-2 transition-[width] duration-300" style={{ width: `${p * 100}%` }}>
+              <span aria-hidden="true" className="absolute inset-0" style={{ background: "radial-gradient(140% 140% at 0% 50%, var(--yes-glow), transparent 75%)" }} />
+              <span className="num relative truncate text-xs text-yes-ink">{p > 0.12 ? usd(a, 0) : ""}</span>
+            </div>
+            <span aria-hidden="true" className="w-[2px] shrink-0 bg-ink shadow-[0_0_10px_color-mix(in_srgb,var(--ink)_50%,transparent)]" />
+            <div className="relative flex min-w-0 flex-1 items-end justify-end px-3 pb-2">
+              <span aria-hidden="true" className="absolute inset-0" style={{ background: "radial-gradient(140% 140% at 100% 50%, var(--no-glow), transparent 75%)" }} />
+              <span className="num relative truncate text-xs text-no-ink">{p < 0.88 ? usd(b, 0) : ""}</span>
+            </div>
+          </div>
+          <p className="mt-2 text-xs text-ink-3">The seam sits at the odds: each world&apos;s fees count by its share.</p>
+        </div>
         <dl className="num mt-5 flex flex-col gap-2 border-t border-line pt-4 text-sm">
           <div className="flex justify-between">
             <dt className="text-ink-2">If YES happens</dt>
@@ -356,7 +419,7 @@ function WhyWeighted() {
           </div>
           <div className="flex justify-between">
             <dt className="font-medium text-ink">Expected revenue</dt>
-            <dd className="text-base font-semibold text-ink">{usd(e, 2)}</dd>
+            <dd className="display-num text-[25px] text-ink">{usd(e, 2)}</dd>
           </div>
           <div className="flex justify-between text-xs">
             <dt className="text-ink-3">Vault 70%, protocol 20%, creator 10%</dt>
@@ -365,7 +428,7 @@ function WhyWeighted() {
             </dd>
           </div>
         </dl>
-      </div>
+      </Surface>
     </div>
   );
 }
@@ -374,9 +437,7 @@ function WhyWeighted() {
 /** Today the team lists every event, so both non-vault shares of the fees go to the team. Said where the split is shown. */
 function TeamCutNote() {
   return (
-    <p className="mt-2 text-xs text-ink-3">
-      Fees split 70% to the World Vault, 20% to the protocol and 10% to the event&apos;s creator. Today the If Only team creates every listed event, so the protocol&apos;s 20% and the creator&apos;s 10% both go to the team.
-    </p>
+    <p className="mt-2 text-xs text-ink-3">{TEAM_CUT}</p>
   );
 }
 
@@ -455,11 +516,11 @@ function UnitEconomics() {
   ];
   return (
     <Section id="unit" title="What one trade costs and earns" lede="Fees come from the program's Config. Network costs are measured on devnet, not typed in.">
-      <dl className="overflow-hidden rounded-[14px] border border-line bg-surface">
+      <dl className="border-t border-line">
         {rows.map((r) => (
-          <div key={r.k} className="grid gap-1 border-b border-line px-5 py-3.5 last:border-b-0 md:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,7fr)] md:items-baseline md:gap-6 md:px-6">
+          <div key={r.k} className="grid gap-1 border-b border-line py-4 md:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,7fr)] md:items-baseline md:gap-8 md:py-5">
             <dt className="text-sm text-ink">{r.k}</dt>
-            <dd className="num text-sm font-semibold text-ink md:text-right">{r.v}</dd>
+            <dd className="display-num text-[20px] text-ink md:text-right">{r.v}</dd>
             <dd className="text-xs text-ink-3">{r.note}</dd>
           </div>
         ))}
@@ -500,7 +561,7 @@ export function HouseShareLine() {
   return (
     <p className="num mt-4 text-sm text-ink-2">
       {houseShareText(h)}
-      <span className="text-xs text-ink-3"> · lifetime, {h.source === "indexer" ? "from the indexer" : "from the leaderboard"}</span>
+      <span className="text-xs text-ink-3">. Lifetime, {h.source === "indexer" ? "from the indexer" : "from the leaderboard"}.</span>
     </p>
   );
 }
@@ -541,7 +602,7 @@ function Leaderboard() {
       lede="Wallets by lifetime volume across every event, the odds pools and Reality. P&L is realised: closed trades, liquidations and landings."
       aside={<HideBotsToggle hide={hide} onChange={setHide} />}
     >
-      <div className="overflow-hidden rounded-[14px] border border-line bg-surface">
+      <Surface>
         <div className="hidden grid-cols-[28px_minmax(0,1fr)_96px_64px_80px_96px_56px] gap-4 border-b border-line px-6 py-3 text-xs text-ink-2 lg:grid">
           <span>#</span>
           <span>Wallet</span>
@@ -569,7 +630,7 @@ function Leaderboard() {
             ))}
           </ol>
         )}
-      </div>
+      </Surface>
       {data && data.length > 0 && (
         <p className="num mt-3 text-xs text-ink-3">
           {data.length.toLocaleString("en-US")} wallets: {(data.length - people).toLocaleString("en-US")} labelled bots and {people.toLocaleString("en-US")} other wallets, many of them our own test runs. Updates every few seconds from the indexer.
@@ -587,7 +648,7 @@ function LbRow({ r, rank, bots }: { r: LeaderboardRow; rank: number; bots: Map<s
   return (
     <li className="border-b border-line last:border-b-0">
       <div className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-3 px-5 py-3.5 lg:grid-cols-[28px_minmax(0,1fr)_96px_64px_80px_96px_56px] lg:gap-4 lg:px-6">
-        <span className="num text-xs text-ink-3">{rank}</span>
+        <span className={`num text-xs ${rank <= 3 ? "font-semibold text-ink" : "text-ink-3"}`}>{rank}</span>
         <span className="min-w-0">
           <Who address={r.owner} bots={bots} link n={5} className="text-sm" />
           <span className="num mt-0.5 block text-xs text-ink-3 lg:hidden">
@@ -621,7 +682,7 @@ function RecentActivity() {
       lede="The newest trades, odds swaps, splits and landings across every listed event, straight from devnet."
       aside={<HideBotsToggle hide={hide} onChange={setHide} />}
     >
-      <div className="overflow-hidden rounded-[14px] border border-line bg-surface">
+      <Surface>
         {!data ? (
           error ? (
             <EmptyState title="Activity is not available right now" body={error} />
@@ -640,7 +701,7 @@ function RecentActivity() {
             ))}
           </ul>
         )}
-      </div>
+      </Surface>
     </Section>
   );
 }
@@ -680,15 +741,15 @@ function BotsSection() {
   if (mode === "mock" || !data || !data.length) return null;
   return (
     <Section id="bots" title="The bots" lede="House market makers trade every market toward a published model so there is always a price, each with only a small lean of its own. Each wallet is listed here and tagged wherever it appears.">
-      <ul className="grid gap-px overflow-hidden rounded-[14px] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
+      <ul className="border-t border-line">
         {data.map((b) => (
-          <li key={b.address} className="min-w-0 bg-surface px-5 py-4">
-            <div className="flex items-center gap-2">
-              <span className="truncate text-sm font-medium text-ink">{b.name}</span>
+          <li key={b.address} className="grid gap-2 border-b border-line py-4 md:grid-cols-[minmax(0,3fr)_minmax(0,7fr)_auto] md:items-baseline md:gap-8">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-[15px] font-semibold text-ink">{b.name}</span>
               <BotTag />
             </div>
-            <p className="mt-1.5 text-xs leading-5 text-ink-2">{botBlurb(b.name, b.blurb)}</p>
-            <div className="mt-2">
+            <p className="max-w-[72ch] text-sm leading-[22px] text-ink-2">{botBlurb(b.name, b.blurb)}</p>
+            <div className="md:text-right">
               <Who address={b.address} bots={new Map()} link n={5} />
             </div>
           </li>
@@ -712,9 +773,9 @@ function Ledgers() {
     { k: "Practice USDC mint", a: snapshot.config.usdcMint, note: "Token-2022" },
   ];
   return (
-    <dl className="mt-6 grid gap-px overflow-hidden rounded-[14px] border border-line bg-line sm:grid-cols-3">
+    <dl className="mt-8 grid border-y border-line sm:grid-cols-3 max-sm:[&>*+*]:border-t sm:[&>*+*]:border-l [&>*]:border-line">
       {items.map((it) => (
-        <div key={it.k} className="min-w-0 bg-surface px-4 py-3.5 md:px-6">
+        <div key={it.k} className="min-w-0 py-4 sm:px-6 sm:first:pl-0">
           <dt className="text-xs text-ink-2">{it.k}</dt>
           <dd className="mt-1 truncate">
             {it.a ? (

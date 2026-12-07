@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useData } from "@/components/data/DataProvider";
 import { useTrader } from "@/lib/tx/useTrader";
 import { odds } from "@/lib/format";
-import { Kbd } from "@/components/ui/primitives";
+import { Kbd, OddsBar } from "@/components/ui/primitives";
 
 interface Item {
   id: string;
@@ -142,12 +142,12 @@ export function CommandPalette() {
   let lastGroup = "";
   return (
     <div className="fixed inset-0 z-[90] flex items-start justify-center px-3 pt-[12vh]" role="presentation">
-      <button type="button" aria-label="Close search" onClick={() => setOpen(false)} className="absolute inset-0 bg-[rgb(6_9_22/0.55)]" />
+      <button type="button" aria-label="Close search" onClick={() => setOpen(false)} className="absolute inset-0 bg-[rgb(4_6_16/0.62)] backdrop-blur-[3px]" />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Search"
-        className="sheet-enter relative w-full max-w-[620px] overflow-hidden rounded-[14px] border border-line bg-surface shadow-[var(--popover-shadow)]"
+        className="pop-enter relative w-full max-w-[640px] overflow-hidden rounded-[14px] border border-line-2 bg-surface shadow-[var(--popover-shadow)]"
       >
         <div className="flex items-center gap-3 border-b border-line px-4">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" className="text-ink-3">
@@ -198,8 +198,9 @@ export function CommandPalette() {
                   <span className="min-w-0 flex-1 truncate">{it.label}</span>
                   {it.p != null && (
                     <span className="num flex items-center gap-2 text-xs">
-                      <span className="text-yes">YES {odds(it.p)}</span>
-                      <span className="text-no">NO {odds(1 - it.p)}</span>
+                      <span className="text-yes-ink">YES {odds(it.p)}</span>
+                      <OddsBar p={it.p} thin className="w-14" />
+                      <span className="text-no-ink">NO {odds(1 - it.p)}</span>
                     </span>
                   )}
                   {it.hint && <span className="text-xs text-ink-3">{it.hint}</span>}

@@ -50,16 +50,23 @@ export function Ticket(props: TicketProps) {
 
   return (
     <div
-      className={`relative flex flex-col rounded-[14px] border bg-surface transition-colors duration-300 ${
-        isReality ? "border-line" : world === 0 ? "border-[color:color-mix(in_srgb,var(--yes)_45%,var(--line))]" : "border-[color:color-mix(in_srgb,var(--no)_45%,var(--line))]"
-      }`}
+      data-world={isReality ? undefined : world}
+      className={`relative flex flex-col overflow-hidden rounded-[12px] border bg-[color:color-mix(in_srgb,var(--surface)_62%,transparent)] backdrop-blur-md ${isReality ? "border-line" : "world-frame"}`}
     >
       {!isReality && (
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute inset-x-0 top-0 h-28 rounded-t-[14px] transition-colors duration-300 ${world === 0 ? "bg-yes-tint" : "bg-no-tint"}`}
-          style={{ maskImage: "linear-gradient(to bottom, black, transparent)", WebkitMaskImage: "linear-gradient(to bottom, black, transparent)" }}
-        />
+        <>
+          {/* the rim is lit from the selected world's edge; switching worlds swings it across */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-px transition-[background-position] duration-300 ease-[var(--ease-out-quart)]"
+            style={{ background: "linear-gradient(90deg, var(--yes), transparent 45%, transparent 55%, var(--no))", backgroundSize: "200% 100%", backgroundPosition: world === 0 ? "0% 0" : "100% 0" }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-40 transition-opacity duration-300"
+            style={{ background: `radial-gradient(90% 100% at ${world === 0 ? "0%" : "100%"} 0%, var(--world-glow), transparent 70%)` }}
+          />
+        </>
       )}
       <div className="relative p-4 md:p-5">
         {!isReality && (

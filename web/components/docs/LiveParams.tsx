@@ -21,16 +21,16 @@ export function LiveParams() {
       ]
     : [];
   return (
-    <div className="my-6 min-w-0 overflow-hidden rounded-[10px] border border-line bg-surface">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-4 py-2.5">
+    <div className="my-7 min-w-0">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5">
         <span className="text-sm font-medium text-ink">Parameters in force</span>
-        <span className="text-xs text-ink-2">{mode === "mock" ? "Preview data" : "Read from the Config account on devnet"}</span>
+        <span className="flex items-center gap-2 text-xs text-ink-2">{mode !== "mock" && <span className="live-dot" aria-hidden="true" />}{mode === "mock" ? "Preview data" : "Read from the Config account on devnet"}</span>
       </div>
-      <dl className="grid sm:grid-cols-3">
+      <dl className="grid border-t border-line sm:grid-cols-3">
         {(rows.length ? rows : Array.from({ length: 9 }, () => ["", ""] as [string, string])).map(([k, v], i) => (
-          <div key={i} className="border-b border-line px-4 py-3 sm:border-r sm:[&:nth-child(3n)]:border-r-0 sm:[&:nth-last-child(-n+3)]:border-b-0 max-sm:last:border-b-0">
+          <div key={i} className="border-b border-line py-3.5 sm:border-r sm:px-4 sm:[&:nth-child(3n)]:border-r-0 sm:[&:nth-child(3n+1)]:pl-0">
             <dt className="text-xs text-ink-2">{k || <span className="skeleton block h-3 w-20" />}</dt>
-            <dd className="num mt-1 text-sm font-medium text-ink">{v || <span className="skeleton block h-4 w-14" />}</dd>
+            <dd className="num mt-1 text-[15px] font-semibold text-ink">{v || <span className="skeleton block h-4 w-14" />}</dd>
           </div>
         ))}
       </dl>

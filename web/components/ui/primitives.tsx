@@ -7,21 +7,21 @@ type Variant = "primary" | "secondary" | "ghost" | "yes" | "no" | "danger";
 type Size = "sm" | "md" | "lg";
 
 const variantCls: Record<Variant, string> = {
-  primary: "bg-ink text-bg hover:opacity-90",
-  secondary: "bg-raised text-ink border border-line hover:border-line-2",
+  primary: "bg-ink text-bg hover:bg-[color:color-mix(in_srgb,var(--ink)_88%,var(--bg))]",
+  secondary: "bg-[color:color-mix(in_srgb,var(--raised)_80%,transparent)] text-ink shadow-[inset_0_0_0_1px_var(--line-2)] hover:shadow-[inset_0_0_0_1px_var(--ink-3)]",
   ghost: "text-ink-2 hover:text-ink hover:bg-raised",
   yes: "bg-yes text-[color:var(--on-yes)] hover:opacity-90",
   no: "bg-no text-[color:var(--on-no)] hover:opacity-90",
   danger: "bg-down text-white hover:opacity-90",
 };
 const sizeCls: Record<Size, string> = {
-  sm: "h-8 px-3 text-sm",
-  md: "h-10 px-4 text-sm",
-  lg: "h-12 px-5 text-base",
+  sm: "h-8 px-3 text-[13px] rounded-[8px]",
+  md: "h-10 px-4 text-sm rounded-[8px]",
+  lg: "h-12 px-6 text-[15px] rounded-full",
 };
 
 export function buttonClass(variant: Variant = "primary", size: Size = "md", extra = "") {
-  return `inline-flex items-center justify-center gap-2 rounded-[10px] font-medium whitespace-nowrap transition-[opacity,background-color,border-color,color] duration-150 disabled:cursor-not-allowed disabled:opacity-45 ${variantCls[variant]} ${sizeCls[size]} ${extra}`;
+  return `inline-flex items-center justify-center gap-2 font-semibold whitespace-nowrap transition-[opacity,background-color,box-shadow,color,transform] duration-150 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45 ${variantCls[variant]} ${sizeCls[size]} ${extra}`;
 }
 
 export function Button({
@@ -149,7 +149,7 @@ export function Term({ children, tip, className = "" }: { children: ReactNode; t
           role="tooltip"
           id={id}
           style={{ transform: `translateX(calc(-50% + ${shift}px))` }}
-          className={`pointer-events-none absolute left-1/2 z-50 w-max max-w-[min(280px,calc(100vw-16px))] rounded-[8px] border border-line bg-surface px-3 py-2 text-left text-xs font-normal leading-[18px] text-ink-2 shadow-[var(--popover-shadow)] ${below ? "top-full mt-2" : "bottom-full mb-2"}`}
+          className={`pop-enter pointer-events-none absolute left-1/2 z-50 w-max max-w-[min(300px,calc(100vw-16px))] rounded-[8px] border border-line-2 bg-surface px-3 py-2 text-left text-xs font-normal leading-[18px] text-ink-2 shadow-[var(--popover-shadow)] ${below ? "top-full mt-2" : "bottom-full mb-2"}`}
         >
           {tip}
         </span>
@@ -198,7 +198,7 @@ export function Skeleton({ className = "" }: { className?: string }) {
 export function Panel({ className = "", children, as = "div", ...rest }: { className?: string; children: ReactNode; as?: "div" | "section" | "aside" } & React.HTMLAttributes<HTMLElement>) {
   const C = as;
   return (
-    <C {...rest} className={`rounded-[14px] border border-line bg-surface ${className}`}>
+    <C {...rest} className={`rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_72%,transparent)] ${className}`}>
       {children}
     </C>
   );
@@ -208,9 +208,10 @@ export function Panel({ className = "", children, as = "div", ...rest }: { class
 export function OddsBar({ p, className = "", thin }: { p: number | null; className?: string; thin?: boolean }) {
   const v = p == null ? 0.5 : Math.min(1, Math.max(0, p));
   return (
-    <span className={`flex w-full overflow-hidden rounded-full ${thin ? "h-1" : "h-1.5"} ${className}`} aria-hidden="true">
-      <span className="h-full bg-yes transition-[width] duration-700 ease-out" style={{ width: `${v * 100}%` }} />
-      <span className="h-full flex-1 bg-no" style={{ marginLeft: 2 }} />
+    <span className={`relative flex w-full items-center ${thin ? "h-1" : "h-1.5"} ${className}`} aria-hidden="true">
+      <span className="h-full rounded-l-full bg-yes transition-[width] duration-700 ease-out" style={{ width: `${v * 100}%` }} />
+      <span className="relative z-[1] h-[calc(100%+6px)] w-[2px] shrink-0 rounded-full bg-ink shadow-[0_0_6px_color-mix(in_srgb,var(--ink)_60%,transparent)]" />
+      <span className="h-full flex-1 rounded-r-full bg-no" />
     </span>
   );
 }
@@ -243,7 +244,7 @@ export function Segmented<T extends string | number>({
   label: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className={`grid auto-cols-fr grid-flow-col gap-1 rounded-[10px] border border-line bg-raised p-1 ${className}`}>
+    <div role="radiogroup" aria-label={label} className={`grid auto-cols-fr grid-flow-col gap-0.5 rounded-[10px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_70%,transparent)] p-0.5 ${className}`}>
       {options.map((o) => {
         const on = o.value === value;
         const tone =
@@ -255,7 +256,7 @@ export function Segmented<T extends string | number>({
                 ? "bg-up text-[color:var(--on-yes)]" /* --on-yes is dark ink in dark mode and white in light, which passes on both greens */
                 : o.tone === "down"
                   ? "bg-down text-[color:var(--on-yes)]"
-                  : "bg-surface text-ink shadow-[0_0_0_1px_var(--line)]";
+                  : "bg-surface text-ink shadow-[0_0_0_1px_var(--line-2),0_1px_2px_rgb(0_0_0/0.2)]";
         return (
           <button
             key={String(o.value)}
@@ -263,7 +264,7 @@ export function Segmented<T extends string | number>({
             role="radio"
             aria-checked={on}
             onClick={() => onChange(o.value)}
-            className={`${size === "sm" ? "h-7 text-xs" : "h-8 text-sm"} rounded-[7px] px-3 font-medium transition-colors ${on ? tone : "text-ink-2 hover:text-ink"}`}
+            className={`${size === "sm" ? "h-7 text-xs" : "h-8 text-sm"} rounded-[8px] px-3 font-medium transition-colors ${on ? tone : "text-ink-2 hover:text-ink"}`}
           >
             {o.label}
           </button>
@@ -276,7 +277,7 @@ export function Segmented<T extends string | number>({
 export function SectionHeading({ title, lede, className = "", id }: { title: ReactNode; lede?: ReactNode; className?: string; id?: string }) {
   return (
     <div className={`max-w-[680px] ${className}`}>
-      <h2 id={id} className="display text-2xl text-ink md:text-3xl">
+      <h2 id={id} className="display text-[25px] text-balance text-ink md:text-[39px]">
         {title}
       </h2>
       {lede && <p className="mt-3 text-base text-ink-2 md:text-lg md:leading-[30px]">{lede}</p>}

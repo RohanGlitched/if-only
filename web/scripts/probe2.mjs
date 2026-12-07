@@ -1,0 +1,15 @@
+import { chromium } from "playwright-core";
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+const logs = [];
+page.on("console", (m) => logs.push(m.type() + ": " + m.text().slice(0, 300)));
+page.on("pageerror", (e) => logs.push("pageerror: " + e));
+await page.goto("http://localhost:3062/trade/18", { waitUntil: "domcontentloaded" });
+await page.waitForSelector("canvas", { timeout: 60000 });
+await page.waitForTimeout(2500);
+await page.mouse.move(800, 600);
+await page.waitForTimeout(800);
+const url = await page.evaluate(() => window.__off?.toDataURL()); (await import("node:fs")).writeFileSync("shots-v2/_off.png", Buffer.from(url.split(",")[1], "base64"));
+console.log(await page.evaluate(() => { const o = window.__off; if (!o) return "no off"; const c = o.getContext("2d"); const d = c.getImageData(0, 0, o.width, o.height).data; let n = 0, bright = 0; for (let i = 0; i < d.length; i += 4) { n++; if (d[i] + d[i+1] + d[i+2] > 200) bright++; } return [o.width, o.height, n, bright]; }));
+console.log(logs.join("\n"));
+await browser.close();

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { ButtonLink } from "@/components/ui/primitives";
 import { CopyField } from "@/components/pages/android/CopyField";
 import { qrPath } from "@/lib/qr";
@@ -88,15 +87,17 @@ function Qr({ value }: { value: string }) {
   );
 }
 
-function Phone({ dark, light, alt, priority }: { dark: string; light?: string; alt: string; priority?: boolean }) {
+function Phone({ dark, light, alt, priority, className = "" }: { dark: string; light?: string; alt: string; priority?: boolean; className?: string }) {
   const img = (name: string, cls: string) => (
     // Plain img: small pre-sized WebP files in /public, no optimizer needed.
     // eslint-disable-next-line @next/next/no-img-element
     <img src={`/android/${name}.webp`} alt={alt} width={640} height={1423} loading={priority ? "eager" : "lazy"} decoding="async" className={`block h-auto w-full ${cls}`} />
   );
   return (
-    <div className="rounded-[30px] border border-line bg-raised p-[7px] shadow-[0_24px_48px_-24px_rgb(3_6_20/0.45)]">
-      <div className="overflow-hidden rounded-[24px] border border-line bg-bg">
+    <div
+      className={`rounded-[34px] border border-line-2 bg-[color:color-mix(in_srgb,var(--raised)_85%,transparent)] p-[6px] shadow-[0_40px_80px_-40px_rgb(2_4_14/0.7),inset_0_1px_0_color-mix(in_srgb,var(--ink)_10%,transparent)] ${className}`}
+    >
+      <div className="overflow-hidden rounded-[28px] border border-line bg-bg">
         {light ? (
           <>
             {img(dark, "hidden dark:block")}
@@ -114,26 +115,32 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="min-w-0">
       <dt className="text-xs text-ink-3">{label}</dt>
-      <dd className="num mt-1 truncate text-sm text-ink">{value}</dd>
+      <dd className="num mt-1 truncate text-sm font-medium text-ink">{value}</dd>
     </div>
   );
 }
+
+const WORLD_LIGHT = "radial-gradient(55% 60% at 0% 45%, var(--yes-glow), transparent 72%), radial-gradient(55% 60% at 100% 55%, var(--no-glow), transparent 72%)";
 
 export default function AndroidPage() {
   return (
     <>
       {/* ---------- hero ---------- */}
-      <section className="relative overflow-hidden">
-        <div className="mx-auto grid max-w-[1280px] items-center gap-12 px-4 pt-12 pb-16 md:px-6 md:pt-20 md:pb-24 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16">
+      <section className="relative isolate overflow-hidden">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10" style={{ background: WORLD_LIGHT }} />
+        <div className="mx-auto grid max-w-[1280px] items-center gap-14 px-4 pt-14 pb-20 md:px-6 md:pt-20 md:pb-28 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-10">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs text-ink-2">
-              <span className="rounded-full border border-line bg-surface px-2.5 py-1">Android</span>
-              <span className="rounded-full border border-line bg-surface px-2.5 py-1">
+              <span className="rounded-full border border-line-2 px-2.5 py-1">Android</span>
+              <span className="rounded-full border border-line-2 px-2.5 py-1">
                 Version <span className="num text-ink">{APK_VERSION}</span>
               </span>
-              <span className="rounded-full border border-line bg-surface px-2.5 py-1">Solana devnet</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-line-2 px-2.5 py-1">
+                <span className="live-dot" aria-hidden="true" />
+                Solana devnet
+              </span>
             </div>
-            <h1 className="display mt-6 text-[31px] leading-[1.15] text-pretty text-ink md:text-[39px]">
+            <h1 className="display mt-7 text-[31px] leading-[1.08] text-pretty text-ink md:text-[49px]">
               If Only, native on Android.
               <span className="mt-1 block text-ink-2">Trade a world from your phone.</span>
             </h1>
@@ -141,7 +148,7 @@ export default function AndroidPage() {
               A Kotlin and Jetpack Compose app on the same devnet program as this site. Connect Solflare, Phantom or Backpack through Mobile Wallet Adapter, or start with a practice wallet sealed by the Android
               Keystore.
             </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <div className="mt-9 flex flex-col gap-3 sm:flex-row">
               <ButtonLink href={APK_URL} size="lg" download>
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                   <path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M3 13.5h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -152,7 +159,7 @@ export default function AndroidPage() {
                 Verify the build
               </ButtonLink>
             </div>
-            <dl className="mt-10 grid max-w-[560px] grid-cols-2 gap-x-6 gap-y-5 border-t border-line pt-6 sm:grid-cols-4">
+            <dl className="mt-12 grid max-w-[580px] grid-cols-2 gap-x-6 gap-y-5 border-t border-line pt-6 sm:grid-cols-4">
               <Fact label="Size" value="3.5 MB" />
               <Fact label="Needs" value="Android 9 or later" />
               <Fact label="Package" value={<span className="font-mono text-[13px]">xyz.ifonly.app</span>} />
@@ -160,27 +167,32 @@ export default function AndroidPage() {
             </dl>
           </div>
 
-          <div className="min-w-0">
-            <div className="mx-auto w-full max-w-[320px] rounded-[14px] border border-line bg-surface p-6 md:max-w-[400px] md:p-8">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <div className="text-sm font-medium text-ink">Scan to download</div>
-                  <div className="mt-0.5 text-xs text-ink-2">Point your phone&apos;s camera at the code</div>
-                </div>
-                <svg width="28" height="20" viewBox="0 0 28 20" fill="none" aria-hidden="true" className="shrink-0">
-                  <path d="M2 10H10.5" stroke="var(--ink-2)" strokeWidth="1.6" strokeLinecap="round" />
-                  <path d="M10.5 10C16 10 16.5 3 25.5 3" stroke="var(--yes)" strokeWidth="1.6" strokeLinecap="round" />
-                  <path d="M10.5 10C16 10 16.5 17 25.5 17" stroke="var(--no)" strokeWidth="1.6" strokeLinecap="round" />
-                </svg>
-              </div>
-              <div className="mt-6 overflow-hidden rounded-[12px] border border-line bg-white p-3">
+          {/* the app between the two worlds' light, with the download code beside it */}
+          <div className="relative mx-auto flex w-full max-w-[560px] items-end justify-center gap-6 sm:justify-start lg:justify-end">
+            <Phone dark="devnet-03-event" light="devnet-04-event-light" alt="If Only Android: an event's fork chart and its two worlds" priority className="w-[62%] max-w-[280px] shrink-0 sm:w-[260px] xl:w-[280px]" />
+            <div className="hidden w-[200px] shrink-0 rounded-[16px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_88%,transparent)] p-5 backdrop-blur sm:block">
+              <div className="text-sm font-semibold text-ink">Scan to download</div>
+              <div className="mt-0.5 text-xs leading-[18px] text-ink-2">Point your phone&apos;s camera at the code</div>
+              <div className="mt-4 overflow-hidden rounded-[10px] bg-white p-2.5">
                 <Qr value={APK_URL} />
               </div>
-              <p className="mt-5 text-xs leading-[18px] break-all text-ink-3">
+              <p className="mt-4 text-[11px] leading-[16px] break-all text-ink-3">
                 <span className="text-ink-2">GitHub release {APK_VERSION}: </span>
                 {APK_URL.replace("https://", "")}
               </p>
             </div>
+          </div>
+          {/* phones: the code sits under the hero copy */}
+          <div className="mx-auto w-full max-w-[320px] rounded-[16px] border border-line bg-surface p-5 sm:hidden">
+            <div className="text-sm font-semibold text-ink">Scan to download</div>
+            <div className="mt-0.5 text-xs text-ink-2">Point your phone&apos;s camera at the code</div>
+            <div className="mt-4 overflow-hidden rounded-[10px] bg-white p-3">
+              <Qr value={APK_URL} />
+            </div>
+            <p className="mt-4 text-xs leading-[18px] break-all text-ink-3">
+              <span className="text-ink-2">GitHub release {APK_VERSION}: </span>
+              {APK_URL.replace("https://", "")}
+            </p>
           </div>
         </div>
       </section>
@@ -189,19 +201,19 @@ export default function AndroidPage() {
       <section aria-labelledby="screens-title" className="border-t border-line">
         <div className="mx-auto max-w-[1280px] px-4 py-20 md:px-6 md:py-28">
           <div className="max-w-[680px]">
-            <h2 id="screens-title" className="display text-2xl text-ink md:text-3xl">
+            <h2 id="screens-title" className="display text-[25px] text-ink md:text-[39px]">
               Every screen, read from devnet.
             </h2>
-            <p className="mt-3 text-base text-ink-2 md:text-lg md:leading-[30px]">
+            <p className="mt-4 text-base text-ink-2 md:text-lg md:leading-[30px]">
               These are captures of the app on live devnet data, using a practice wallet that the app&apos;s own flow test funded and traded with through the relayer.
             </p>
           </div>
-          <ul className="-mx-4 mt-12 flex snap-x snap-mandatory gap-5 overflow-x-auto px-4 pb-4 md:mx-0 md:mt-16 md:grid md:grid-cols-3 md:gap-x-8 md:gap-y-14 md:overflow-visible md:px-0 md:pb-0">
+          <ul className="scroll-quiet -mx-4 mt-12 flex snap-x snap-mandatory gap-6 overflow-x-auto px-4 pb-4 md:mx-0 md:mt-16 md:grid md:grid-cols-3 md:gap-x-10 md:gap-y-16 md:overflow-visible md:px-0 md:pb-0">
             {SHOTS.map((s, i) => (
-              <li key={s.dark} className="w-[68vw] max-w-[280px] shrink-0 snap-center md:w-auto md:max-w-none">
-                <div className="mx-auto max-w-[300px]">
+              <li key={s.dark} className={`w-[68vw] max-w-[280px] shrink-0 snap-center md:w-auto md:max-w-none ${i % 3 === 1 ? "md:translate-y-16" : ""}`}>
+                <div className="mx-auto max-w-[290px]">
                   <Phone dark={s.dark} light={s.light} alt={`If Only Android: ${s.title}`} priority={i < 3} />
-                  <h3 className="mt-5 text-base font-medium text-ink">{s.title}</h3>
+                  <h3 className="mt-6 text-base font-semibold text-ink">{s.title}</h3>
                   <p className="mt-1.5 text-sm leading-[22px] text-ink-2">{s.body}</p>
                 </div>
               </li>
@@ -210,22 +222,29 @@ export default function AndroidPage() {
         </div>
       </section>
 
-      {/* ---------- install ---------- */}
-      <section aria-labelledby="install-title" className="border-t border-line bg-surface">
+      {/* ---------- install: a true sequence ---------- */}
+      <section aria-labelledby="install-title" className="border-t border-line md:pt-10">
         <div className="mx-auto max-w-[1280px] px-4 py-20 md:px-6 md:py-28">
-          <h2 id="install-title" className="display text-2xl text-ink md:text-3xl">
+          <h2 id="install-title" className="display text-[25px] text-ink md:text-[39px]">
             Install in four steps.
           </h2>
-          <ol className="mt-12 grid gap-px overflow-hidden rounded-[14px] border border-line bg-line md:mt-16 md:grid-cols-2 lg:grid-cols-4">
+          <ol className="relative mt-12 grid gap-10 md:mt-16 md:grid-cols-2 lg:grid-cols-4 lg:gap-8">
+            <span aria-hidden="true" className="absolute top-4 right-0 left-0 hidden h-px bg-line lg:block" />
             {STEPS.map((s, i) => (
-              <li key={s.title} className="flex flex-col bg-bg p-6 md:p-7">
-                <span className="num flex h-8 w-8 items-center justify-center rounded-full border border-line bg-raised text-sm font-semibold text-ink">{i + 1}</span>
+              <li key={s.title} className="relative flex flex-col">
+                <span
+                  className={`num relative z-[1] flex h-8 w-8 items-center justify-center rounded-full border bg-bg text-sm font-semibold ${
+                    i === STEPS.length - 1 ? "border-[color:color-mix(in_srgb,var(--yes)_60%,transparent)] text-yes-ink shadow-[0_0_16px_var(--yes-glow)]" : "border-line-2 text-ink"
+                  }`}
+                >
+                  {i + 1}
+                </span>
                 <h3 className="mt-5 text-base font-semibold text-ink">{s.title}</h3>
-                <p className="mt-2 text-sm leading-[22px] text-ink-2">{s.body}</p>
+                <p className="mt-2 max-w-[38ch] text-sm leading-[22px] text-ink-2">{s.body}</p>
               </li>
             ))}
           </ol>
-          <p className="mt-6 max-w-[72ch] text-sm text-ink-2">
+          <p className="mt-12 max-w-[72ch] border-t border-line pt-6 text-sm text-ink-2">
             The app runs on Solana devnet with practice dollars that have no cash value. It is built from the{" "}
             <a href={`${REPO_URL}/tree/main/android`} target="_blank" rel="noreferrer" className="link">
               android folder of the public repo
@@ -236,20 +255,20 @@ export default function AndroidPage() {
       </section>
 
       {/* ---------- verify ---------- */}
-      <section id="verify" aria-labelledby="verify-title" className="border-t border-line">
+      <section id="verify" aria-labelledby="verify-title" className="scroll-mt-16 border-t border-line">
         <div className="mx-auto grid max-w-[1280px] gap-10 px-4 py-20 md:px-6 md:py-28 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-20">
           <div className="lg:sticky lg:top-24 lg:self-start">
-            <h2 id="verify-title" className="display text-2xl text-ink md:text-3xl">
+            <h2 id="verify-title" className="display text-[25px] text-ink md:text-[39px]">
               Check what you install.
             </h2>
-            <p className="mt-3 text-base text-ink-2 md:text-lg md:leading-[30px]">
+            <p className="mt-4 text-base text-ink-2 md:text-lg md:leading-[30px]">
               Compare the file&apos;s hash before you open it. The signing certificate is the same one this site publishes for Android App Links.
             </p>
           </div>
-          <div className="flex min-w-0 flex-col gap-8">
+          <div className="flex min-w-0 flex-col gap-10">
             <div>
               <div className="flex items-baseline justify-between gap-4">
-                <h3 className="text-sm font-medium text-ink">APK SHA-256</h3>
+                <h3 className="text-sm font-semibold text-ink">APK SHA-256</h3>
                 <span className="text-xs text-ink-3">if-only.apk, {APK_VERSION}</span>
               </div>
               <div className="mt-3">
@@ -258,7 +277,7 @@ export default function AndroidPage() {
             </div>
             <div>
               <div className="flex items-baseline justify-between gap-4">
-                <h3 className="text-sm font-medium text-ink">Signing certificate SHA-256</h3>
+                <h3 className="text-sm font-semibold text-ink">Signing certificate SHA-256</h3>
                 <span className="text-xs text-ink-3">CN=If Only, O=If Only, C=IN</span>
               </div>
               <div className="mt-3">
@@ -272,9 +291,9 @@ export default function AndroidPage() {
                 for the package <span className="font-mono text-[13px] text-ink">xyz.ifonly.app</span>.
               </p>
             </div>
-            <div className="rounded-[14px] border border-line bg-surface p-5 md:p-6">
-              <h3 className="text-sm font-medium text-ink">Run the check yourself</h3>
-              <div className="mt-4 flex flex-col gap-4">
+            <div className="border-t border-line pt-8">
+              <h3 className="text-sm font-semibold text-ink">Run the check yourself</h3>
+              <div className="mt-5 flex flex-col gap-5">
                 {[
                   { os: "macOS or Linux", cmd: "shasum -a 256 if-only.apk" },
                   { os: "Windows", cmd: "certutil -hashfile if-only.apk SHA256" },
@@ -293,42 +312,40 @@ export default function AndroidPage() {
         </div>
       </section>
 
-      {/* ---------- features ---------- */}
+      {/* ---------- features: a definition list on hairlines, not a card grid ---------- */}
       <section aria-labelledby="inside-title" className="border-t border-line">
-        <div className="mx-auto max-w-[1280px] px-4 py-20 md:px-6 md:py-28">
-          <h2 id="inside-title" className="display text-2xl text-ink md:text-3xl">
+        <div className="mx-auto grid max-w-[1280px] gap-10 px-4 py-20 md:px-6 md:py-28 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-20">
+          <h2 id="inside-title" className="display text-[25px] text-ink md:text-[39px] lg:sticky lg:top-24 lg:self-start">
             Built for the phone.
           </h2>
-          <div className="mt-12 grid gap-px overflow-hidden rounded-[14px] border border-line bg-line md:mt-16 md:grid-cols-2 lg:grid-cols-3">
+          <dl className="border-t border-line">
             {FEATURES.map((f) => (
-              <div key={f.title} className="bg-surface p-6 md:p-7">
-                <h3 className="text-base font-semibold text-ink">{f.title}</h3>
-                <p className="mt-2 text-sm leading-[22px] text-ink-2">{f.body}</p>
+              <div key={f.title} className="grid gap-1.5 border-b border-line py-5 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-8">
+                <dt className="text-[15px] font-semibold text-ink">{f.title}</dt>
+                <dd className="text-sm leading-[22px] text-ink-2">{f.body}</dd>
               </div>
             ))}
-          </div>
+          </dl>
         </div>
       </section>
 
       {/* ---------- closing ---------- */}
-      <section aria-labelledby="android-cta" className="border-t border-line">
+      <section aria-labelledby="android-cta" className="relative isolate overflow-hidden border-t border-line">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 opacity-70" style={{ background: WORLD_LIGHT }} />
         <div className="mx-auto flex max-w-[1280px] flex-col items-start gap-8 px-4 py-20 md:flex-row md:items-end md:justify-between md:px-6 md:py-24">
           <div className="max-w-[620px]">
-            <h2 id="android-cta" className="display text-2xl text-balance text-ink md:text-3xl">
+            <h2 id="android-cta" className="display text-[25px] text-balance text-ink md:text-[39px]">
               On a laptop? The terminal is one click away.
             </h2>
-            <p className="mt-3 text-base text-ink-2 md:text-lg md:leading-[30px]">The web app and the Android app trade the same events on the same program. Connect the same wallet and your positions show on both.</p>
+            <p className="mt-4 text-base text-ink-2 md:text-lg md:leading-[30px]">The web app and the Android app trade the same events on the same program. Connect the same wallet and your positions show on both.</p>
           </div>
           <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
             <ButtonLink href="/events" size="lg">
               Open the terminal
             </ButtonLink>
-            <Link
-              href="/docs"
-              className="inline-flex h-12 items-center justify-center gap-2 rounded-[10px] border border-line bg-raised px-5 text-base font-medium whitespace-nowrap text-ink transition-colors hover:border-line-2"
-            >
+            <ButtonLink href="/docs" variant="secondary" size="lg">
               Read the docs
-            </Link>
+            </ButtonLink>
           </div>
         </div>
       </section>

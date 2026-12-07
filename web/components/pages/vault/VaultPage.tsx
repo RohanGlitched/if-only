@@ -8,7 +8,8 @@ import { useToast } from "@/components/ui/Toast";
 import { useUserState } from "@/lib/tx/useTrader";
 import { Button, EmptyState, Segmented, Term } from "@/components/ui/primitives";
 import { compactUsd, odds, pct, signedUsd, usd } from "@/lib/format";
-import { Figures, PageHeader, PageShell, PreviewNote, Section, TableSkeleton } from "../common";
+import { PreviewNote, TableSkeleton } from "../common";
+import { Header, HeroFigures, Ledger, Sect, Shell, SplitBar, Surface, TermRows, WorldName } from "../stats/kit";
 import { LABEL, TIP, useProof } from "@/lib/proof";
 import { HOUSE_MM } from "@/lib/site";
 import { explorerTx } from "@/components/ui/Toast";
@@ -53,80 +54,113 @@ export function VaultPage() {
   const proof = useProof();
   const vaultPct = (snapshot?.config.feeSplit.vault ?? 70) / 100;
 
+  const feesY = v ? v.feesEarnedYes * vaultPct : 0;
+  const feesN = v ? v.feesEarnedNo * vaultPct : 0;
+
   return (
-    <PageShell>
-      <PageHeader
+    <Shell>
+      <Header
         title="World Vault"
         lede="The vault is the other side of every branch perp, in both worlds of every event, and it seeds every odds pool. Liquidity providers deposit practice USDC, receive shares and earn 70% of all fees."
       />
 
-      <div className="mt-10">
-        {!v ? (
-          <div className="skeleton h-[184px] rounded-[14px]" />
-        ) : (
-          <Figures
-            cols={4}
-            items={[
-              { label: <Term tip={TIPS.tvl}>Total value</Term>, value: <span className="num">{compactUsd(tvl)}</span>, sub: `${v.totalShares.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 })} shares` },
-              { label: <Term tip={TIPS.share}>Share price</Term>, value: <span className="num">{sharePrice != null ? `$${sharePrice.toFixed(4)}` : "—"}</span>, sub: "Book value per share" },
-              { label: <Term tip={TIPS.free}>Free USDC</Term>, value: <span className="num">{compactUsd(v.freeUsdc)}</span>, sub: tvl ? `${pct(v.freeUsdc / tvl, 1)} of total, withdrawable now` : undefined },
-              { label: <Term tip={TIPS.allocated}>Allocated to events</Term>, value: <span className="num">{compactUsd(v.allocated)}</span>, sub: tvl ? `${pct(v.allocated / tvl, 0)} of total` : undefined },
-              { label: <Term tip={TIP.vault}>{LABEL.vault}</Term>, value: <span className="num">{proof ? usd(proof.fees.vault, 2) : "—"}</span>, sub: "70%, odds-weighted" },
-              {
-                label: <Term tip={TIPS.realised}>Fees realised</Term>,
-                value: <span className="num">{usd((v.feesEarnedYes + v.feesEarnedNo) * vaultPct, 2)}</span>,
-                sub: "70% of landed events",
-              },
-              {
-                label: <Term tip={TIPS.pnl}>Result of landed events</Term>,
-                value: <span className={`num ${v.pnlRealized >= 0 ? "text-ink" : "text-down"}`}>{signedUsd(v.pnlRealized, 2)}</span>,
-                sub: "Fees in, profits out",
-              },
-              { label: "Events landed", value: <span className="num">{proof ? proof.landed : "—"}</span>, sub: proof ? `${proof.open} open now` : undefined },
+      {!v ? (
+        <div className="skeleton mt-14 h-[220px] rounded-[12px]" />
+      ) : (
+        <>
+          <HeroFigures
+            lead={{
+              label: <Term tip={TIPS.tvl}>Total value</Term>,
+              value: compactUsd(tvl),
+              sub: `${v.totalShares.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 })} shares outstanding`,
+            }}
+            rest={[
+              { label: <Term tip={TIPS.share}>Share price</Term>, value: sharePrice != null ? `$${sharePrice.toFixed(4)}` : "—", sub: "Book value per share" },
+              { label: <Term tip={TIPS.free}>Free USDC</Term>, value: compactUsd(v.freeUsdc), sub: tvl ? `${pct(v.freeUsdc / tvl, 1)} of total, withdrawable now` : undefined },
+              { label: <Term tip={TIPS.allocated}>Allocated to events</Term>, value: compactUsd(v.allocated), sub: tvl ? `${pct(v.allocated / tvl, 0)} of total` : undefined },
             ]}
           />
-        )}
-        <PreviewNote />
-        {v && v.pnlRealized < 0 && (
-          <p className="mt-4 max-w-[860px] text-sm leading-[22px] text-ink-2">
-            <span className="text-ink">Reading this figure.</span> The vault takes the other side of every trade and seeds every odds pool. On landed events, traders&apos; winning positions and traders who moved the odds
-            toward the outcome took out {usd(Math.abs(v.pnlRealized), 2)} more than the fees paid in. That is the price of always quoting; fees on open events and in Reality are not in this figure yet.
-          </p>
-        )}
-        <p className="mt-3 text-xs text-ink-3">{HOUSE_MM}</p>
-      </div>
-
-      <div className="mt-16 grid gap-10 md:mt-24 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-12">
-        <div>
-          <h2 className="display text-xl text-ink md:text-[25px] md:leading-[32px]">How the vault earns</h2>
-          <div className="mt-5 flex flex-col gap-5 text-sm leading-[22px] text-ink-2 md:text-base md:leading-[26px]">
-            <p>
-              When an event opens, the vault allocates USDC into it. Like any trader&apos;s dollar, each allocated dollar becomes one YES$ and one NO$, so the vault can take the other side of trades in both worlds with the same capital.
-            </p>
-            <p>
-              Every taker fee, odds-pool fee and landing fee is split three ways: 70% to the vault, 20% to the protocol and 10% to the event&apos;s creator. Fees are booked in the world where they were paid. When the event resolves, the winning world&apos;s fees become real and the vault reclaims its winning-world balance.
-            </p>
-            <p>
-              The odds pool is seeded from the vault too. As resolution nears the pool thins out on its own, and the released dollars flow back to the vault.
-            </p>
+          {tvl ? <AllocationBar free={v.freeUsdc} allocated={v.allocated} /> : null}
+          <div className="mt-10">
+            <Ledger
+              cols={4}
+              items={[
+                { label: <Term tip={TIP.vault}>{LABEL.vault}</Term>, value: proof ? usd(proof.fees.vault, 2) : "—", sub: "70%, odds-weighted" },
+                { label: <Term tip={TIPS.realised}>Fees realised</Term>, value: usd((v.feesEarnedYes + v.feesEarnedNo) * vaultPct, 2), sub: "70% of landed events" },
+                {
+                  label: <Term tip={TIPS.pnl}>Result of landed events</Term>,
+                  value: <span className={v.pnlRealized >= 0 ? "text-ink" : "text-down"}>{signedUsd(v.pnlRealized, 2)}</span>,
+                  sub: "Fees in, profits out",
+                },
+                { label: "Events landed", value: proof ? proof.landed : "—", sub: proof ? `${proof.open} open now` : undefined },
+              ]}
+            />
           </div>
-          {v && tvl ? <AllocationBar free={v.freeUsdc} allocated={v.allocated} /> : null}
-        </div>
-        <DepositPanel sharePrice={sharePrice} />
-      </div>
+          {feesY + feesN > 0 && (
+            <figure className="mt-8 max-w-[760px]" aria-label={`Realised vault fees: ${usd(feesY, 2)} from YES worlds, ${usd(feesN, 2)} from NO worlds`}>
+              <figcaption className="num mb-3 flex flex-col gap-1.5 text-sm sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                <WorldName w={0}>
+                  From YES worlds <span className="text-ink">{usd(feesY, 2)}</span>
+                </WorldName>
+                <span className="text-xs text-ink-3 max-sm:hidden">Fees realised, by the world that happened</span>
+                <WorldName w={1}>
+                  From NO worlds <span className="text-ink">{usd(feesN, 2)}</span>
+                </WorldName>
+              </figcaption>
+              <SplitBar yes={feesY} no={feesN} height={6} />
+            </figure>
+          )}
+        </>
+      )}
+      <PreviewNote />
+      {v && v.pnlRealized < 0 && (
+        <p className="mt-6 max-w-[860px] text-sm leading-[22px] text-ink-2">
+          <span className="text-ink">Reading this figure.</span> The vault takes the other side of every trade and seeds every odds pool. On landed events, traders&apos; winning positions and traders who moved the odds
+          toward the outcome took out {usd(Math.abs(v.pnlRealized), 2)} more than the fees paid in. That is the price of always quoting; fees on open events and in Reality are not in this figure yet.
+        </p>
+      )}
+      <p className="mt-3 text-xs text-ink-3">{HOUSE_MM}</p>
 
-      <Section
-        id="allocations"
-        title="Allocations by event"
-        lede="The vault's balance in each world of each event, and what that stake is worth at today's odds."
-      >
-        <div className="overflow-hidden rounded-[14px] border border-line bg-surface">
-          <div className="hidden grid-cols-[minmax(0,1fr)_120px_120px_90px_130px] gap-6 border-b border-line px-6 py-3 text-xs text-ink-2 md:grid">
+      <section aria-labelledby="earn-h" className="mt-20 grid gap-12 md:mt-28 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16">
+        <div>
+          <h2 id="earn-h" className="display text-[25px] text-ink md:text-[31px]">
+            How the vault earns
+          </h2>
+          <ol className="mt-8 border-t border-line">
+            {[
+              [
+                "Allocate",
+                "When an event opens, the vault allocates USDC into it. Like any trader's dollar, each allocated dollar becomes one YES$ and one NO$, so the vault can take the other side of trades in both worlds with the same capital.",
+              ],
+              [
+                "Earn in both worlds",
+                "Every taker fee, odds-pool fee and landing fee is split three ways: 70% to the vault, 20% to the protocol and 10% to the event's creator. Fees are booked in the world where they were paid. When the event resolves, the winning world's fees become real and the vault reclaims its winning-world balance.",
+              ],
+              ["Seed the odds", "The odds pool is seeded from the vault too. As resolution nears the pool thins out on its own, and the released dollars flow back to the vault."],
+            ].map(([t, b], i) => (
+              <li key={t} className="grid grid-cols-[36px_minmax(0,1fr)] gap-4 border-b border-line py-6">
+                <span className="num flex h-7 w-7 items-center justify-center rounded-full border border-line-2 text-xs font-medium text-ink-2">{i + 1}</span>
+                <div>
+                  <h3 className="text-base font-semibold text-ink">{t}</h3>
+                  <p className="mt-2 max-w-[62ch] text-sm leading-[22px] text-ink-2 md:text-[15px] md:leading-[24px]">{b}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <WorldsDiagram />
+        </div>
+        <div className="lg:sticky lg:top-24 lg:self-start">
+          <DepositPanel sharePrice={sharePrice} />
+        </div>
+      </section>
+
+      <Sect id="allocations" title="Allocations by event" lede="The vault's balance in each world of each event, and what that stake is worth at today's odds.">
+        <Surface>
+          <div className="hidden grid-cols-[minmax(0,1fr)_260px_90px_120px] gap-8 border-b border-line px-6 py-3 text-xs text-ink-2 md:grid">
             <span>Event</span>
-            <span className="text-right">
-              <Term tip={TIPS.vbal}>In YES world</Term>
+            <span>
+              <Term tip={TIPS.vbal}>In each world</Term>
             </span>
-            <span className="text-right">In NO world</span>
             <span className="text-right">Odds of YES</span>
             <span className="text-right">
               <Term tip={TIPS.value}>Value today</Term>
@@ -138,53 +172,97 @@ export function VaultPage() {
             <EmptyState title="No allocations yet" body="The vault allocates to each event when it is listed." />
           ) : (
             <ul>
-              {rows.map((r) => (
-                <li key={r.x.event.id} className="border-b border-line last:border-b-0">
-                  <Link
-                    href={`/trade/${r.x.event.id}`}
-                    className="grid gap-3 px-5 py-4 transition-colors hover:bg-raised/60 md:grid-cols-[minmax(0,1fr)_120px_120px_90px_130px] md:items-center md:gap-6 md:px-6"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-sm text-ink md:truncate">{r.reality ? "Reality perps" : r.x.event.question}</div>
-                      <div className="mt-0.5 text-xs text-ink-3">
-                        {r.reality ? "Counterparty to plain perps" : r.open ? "Open" : r.x.event.outcome === 0 ? "Resolved YES, reclaiming" : "Resolved NO, reclaiming"}
+              {rows.map((r) => {
+                const voidY = !r.reality && !r.open && r.x.event.outcome !== 0;
+                const voidN = !r.open && r.x.event.outcome !== 1;
+                return (
+                  <li key={r.x.event.id} className="border-b border-line last:border-b-0">
+                    <Link
+                      href={`/trade/${r.x.event.id}`}
+                      className="grid gap-4 px-5 py-4 transition-colors hover:bg-[color:color-mix(in_srgb,var(--raised)_60%,transparent)] md:grid-cols-[minmax(0,1fr)_260px_90px_120px] md:items-center md:gap-8 md:px-6"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm text-ink md:truncate">{r.reality ? "Reality perps" : r.x.event.question}</div>
+                        <div className="mt-0.5 text-xs text-ink-3">
+                          {r.reality ? "Counterparty to plain perps" : r.open ? "Open" : r.x.event.outcome === 0 ? "Resolved YES, reclaiming" : "Resolved NO, reclaiming"}
+                        </div>
                       </div>
-                    </div>
-                    <div className="num grid grid-cols-4 gap-3 text-sm md:contents">
-                      <Cell label="YES world" v={usd(r.y, 0)} dim={!r.reality && !r.open && r.x.event.outcome !== 0} />
-                      <Cell label="NO world" v={r.reality ? "—" : usd(r.n, 0)} dim={!r.open && r.x.event.outcome !== 1} />
-                      <Cell label="Odds" v={r.reality ? "—" : r.open ? odds(r.p) : r.p === 1 ? "YES" : "NO"} />
-                      <Cell label="Value" v={usd(r.value, 0)} strong />
-                    </div>
-                  </Link>
-                </li>
-              ))}
+                      <div className="num min-w-0">
+                        {r.reality ? (
+                          <div className="text-sm text-ink">{usd(r.y, 0)}</div>
+                        ) : (
+                          <>
+                            <div className="mb-2 flex justify-between gap-3 text-xs">
+                              <span className={voidY ? "text-ink-3 line-through decoration-[color:var(--line-2)]" : "text-yes-ink"}>
+                                <span className="md:hidden">YES </span>
+                                {usd(r.y, 0)}
+                              </span>
+                              <span className={voidN ? "text-ink-3 line-through decoration-[color:var(--line-2)]" : "text-no-ink"}>
+                                <span className="md:hidden">NO </span>
+                                {usd(r.n, 0)}
+                              </span>
+                            </div>
+                            <SplitBar yes={r.y} no={r.n} height={4} dimYes={voidY} dimNo={voidN} label={`YES world ${usd(r.y, 0)}, NO world ${usd(r.n, 0)}`} />
+                          </>
+                        )}
+                      </div>
+                      <div className="num grid grid-cols-2 gap-3 text-sm md:contents">
+                        <Cell label="Odds of YES" v={r.reality ? "—" : r.open ? odds(r.p) : r.p === 1 ? "YES" : "NO"} />
+                        <Cell label="Value today" v={usd(r.value, 0)} strong />
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           )}
-        </div>
-      </Section>
+        </Surface>
+      </Sect>
 
       <LandedBreakdown />
 
-      <Section id="risks" title="Risks and limits" lede="What a vault deposit is exposed to, in plain words.">
-        <dl className="grid gap-px overflow-hidden rounded-[14px] border border-line bg-line md:grid-cols-2">
-          {[
+      <Sect id="risks" title="Risks and limits" lede="What a vault deposit is exposed to, in plain words.">
+        <TermRows
+          items={[
             ["Traders can win", "The vault is the counterparty to every position. When traders profit in the world that happens, the vault pays them from its balance in that world."],
             ["Allocations are locked per event", "Dollars allocated to an event return to the free balance when the event lands. From resolution until then, the event's expected result is already counted in the share price."],
             ["Withdrawals use free USDC", "You can withdraw shares against the free part of the vault. If most of the vault is allocated, a withdrawal can wait for the next events to land."],
             ["The odds pools cost something", "The vault seeds every odds pool. Traders who move the odds toward the real outcome are paid from those reserves, the usual cost of always quoting. Fees are meant to cover it over many events."],
             ["Who holds the keys", VAULT_KEYS_TEXT],
             ["Guards on every trade", "Each world caps how far its price can move from spot (15%), and trades that would leave the vault short of what it owes in a world are refused."],
-          ].map(([t, b]) => (
-            <div key={t} className="bg-surface p-6">
-              <dt className="text-base font-semibold text-ink">{t}</dt>
-              <dd className="mt-2 text-sm leading-[22px] text-ink-2">{b}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="mt-4 text-xs text-ink-3">If Only runs on Solana devnet with practice USDC. Nothing here has cash value.</p>
-      </Section>
-    </PageShell>
+          ]}
+        />
+        <p className="mt-5 text-xs text-ink-3">If Only runs on Solana devnet with practice USDC. Nothing here has cash value.</p>
+      </Sect>
+    </Shell>
+  );
+}
+
+/** One allocated dollar, drawn: it splits into a YES$ and a NO$, and the vault quotes in both worlds with it. */
+function WorldsDiagram() {
+  return (
+    <figure className="mt-8 overflow-hidden rounded-[12px] border border-line">
+      <div className="grid grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)]">
+        <div className="relative px-5 py-5">
+          <span aria-hidden="true" className="absolute inset-0" style={{ background: "radial-gradient(120% 140% at 0% 50%, var(--yes-glow), transparent 70%)" }} />
+          <div className="relative">
+            <WorldName w={0} />
+            <p className="display-num mt-3 text-[25px] text-ink">1 YES$</p>
+            <p className="mt-1 text-xs text-ink-2">Margin for the vault&apos;s side of YES-world trades</p>
+          </div>
+        </div>
+        <span aria-hidden="true" className="bg-ink/70 shadow-[0_0_12px_color-mix(in_srgb,var(--ink)_40%,transparent)]" />
+        <div className="relative px-5 py-5 text-right">
+          <span aria-hidden="true" className="absolute inset-0" style={{ background: "radial-gradient(120% 140% at 100% 50%, var(--no-glow), transparent 70%)" }} />
+          <div className="relative flex flex-col items-end">
+            <WorldName w={1} />
+            <p className="display-num mt-3 text-[25px] text-ink">1 NO$</p>
+            <p className="mt-1 text-xs text-ink-2">Margin for the vault&apos;s side of NO-world trades</p>
+          </div>
+        </div>
+      </div>
+      <figcaption className="border-t border-line px-5 py-3 text-xs text-ink-3">One allocated dollar backs both worlds. Only the world that happens settles.</figcaption>
+    </figure>
   );
 }
 
@@ -192,7 +270,7 @@ function Cell({ label, v, strong, dim }: { label: string; v: string; strong?: bo
   return (
     <div className="min-w-0 md:text-right">
       <div className="text-xs text-ink-3 md:hidden">{label}</div>
-      <div className={`truncate ${strong ? "font-semibold text-ink" : dim ? "text-ink-3" : "text-ink"}`}>{v}</div>
+      <div className={`truncate ${strong ? "font-semibold text-ink" : dim ? "text-ink-3" : v === "YES" ? "font-medium text-yes-ink" : v === "NO" ? "font-medium text-no-ink" : "text-ink"}`}>{v}</div>
     </div>
   );
 }
@@ -201,10 +279,10 @@ function AllocationBar({ free, allocated }: { free: number; allocated: number })
   const total = free + allocated;
   const a = total > 0 ? allocated / total : 0;
   return (
-    <figure className="mt-8" aria-label={`Allocated ${pct(a, 0)}, free ${pct(1 - a, 0)}`}>
-      <div className="flex h-2 w-full gap-[2px] overflow-hidden rounded-full">
-        <span className="h-full rounded-full bg-ink" style={{ width: `${a * 100}%` }} />
-        <span className="h-full flex-1 rounded-full bg-line-2" />
+    <figure className="mt-6" aria-label={`Allocated ${pct(a, 0)}, free ${pct(1 - a, 0)}`}>
+      <div className="flex h-1 w-full items-center gap-[3px]">
+        <span className="h-full rounded-l-full bg-ink/80" style={{ width: `${a * 100}%` }} />
+        <span className="h-full flex-1 rounded-r-full bg-line-2" />
       </div>
       <figcaption className="num mt-3 flex justify-between text-xs text-ink-2">
         <span className="flex items-center gap-2">
@@ -294,7 +372,9 @@ function DepositPanel({ sharePrice }: { sharePrice: number | null }) {
   };
 
   return (
-    <form onSubmit={submit} className="self-start rounded-[14px] border border-line bg-surface p-5 md:p-6" aria-label="Deposit or withdraw">
+    <form onSubmit={submit} className="relative overflow-hidden rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_80%,transparent)] p-5 backdrop-blur-sm md:p-6" aria-label="Deposit or withdraw">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-px" style={{ background: "linear-gradient(90deg, var(--yes), transparent 40%, transparent 60%, var(--no))" }} />
+      <h2 className="mb-4 text-base font-semibold text-ink">Provide liquidity</h2>
       <Segmented
         label="Deposit or withdraw"
         value={side}
@@ -327,10 +407,10 @@ function DepositPanel({ sharePrice }: { sharePrice: number | null }) {
         onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))}
         placeholder="0.00"
         aria-invalid={!!err}
-        className="num mt-2 h-12 w-full rounded-[10px] border border-line bg-raised px-3 text-lg text-ink outline-none placeholder:text-ink-3 focus-visible:border-line-2"
+        className="display-num mt-2 h-14 w-full rounded-[8px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_70%,transparent)] px-4 text-[25px] text-ink outline-none placeholder:text-ink-3 focus-visible:border-line-2"
       />
       {err && <p className="mt-1.5 text-xs text-down">{err}</p>}
-      <dl className="num mt-5 flex flex-col gap-2.5 text-sm">
+      <dl className="num mt-5 flex flex-col gap-2.5 border-t border-line pt-4 text-sm">
         <div className="flex justify-between">
           <dt className="text-ink-2">{side === "deposit" ? "You receive" : "You receive about"}</dt>
           <dd className="text-ink">{side === "deposit" ? `${shares.toLocaleString("en-US", { maximumFractionDigits: 2 })} shares` : usd(sharePrice ? n * sharePrice : 0, 2)}</dd>

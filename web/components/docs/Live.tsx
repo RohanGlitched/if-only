@@ -16,7 +16,7 @@ export function OriginCode({ code, lang, title }: { code: string; lang?: React.C
 }
 
 export function Origin() {
-  return <code className="rounded-[8px] bg-raised px-1.5 py-0.5 font-mono text-[0.9em] text-ink">{useOrigin()}</code>;
+  return <code className="rounded-[6px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_70%,transparent)] px-1.5 py-[1px] font-mono text-[0.84em] text-ink">{useOrigin()}</code>;
 }
 
 /** "120 seconds for trades that add risk and 600 seconds for closing and liquidations", from the Config account. */
@@ -71,11 +71,11 @@ export function SolanaFigures() {
     ["Trader account rent, refundable", f?.world_account ? `${(f.world_account.rent_lamports / 1e9).toFixed(4)} SOL` : "—"],
   ];
   return (
-    <div className="my-6 grid overflow-hidden rounded-[10px] border border-line bg-surface sm:grid-cols-2 lg:grid-cols-4">
+    <div className="my-7 grid border-y border-line sm:grid-cols-2 lg:grid-cols-4">
       {rows.map(([k, v]) => (
-        <div key={k} className="border-b border-line px-4 py-3 last:border-b-0 sm:border-r sm:border-b-0 sm:last:border-r-0">
-          <div className="text-xs text-ink-2">{k}</div>
-          <div className="num mt-1 text-sm font-medium text-ink">{f ? v : <span className="skeleton block h-4 w-16" />}</div>
+        <div key={k} className="border-b border-line py-4 last:border-b-0 sm:odd:pr-4 sm:even:border-l sm:even:pl-4 sm:[&:nth-child(n+3)]:border-b-0 lg:border-b-0 lg:border-l lg:px-4 lg:first:border-l-0 lg:first:pl-0">
+          <div className="text-xs leading-[18px] text-ink-2">{k}</div>
+          <div className="display-num mt-2 text-[20px] text-ink">{f ? v : <span className="skeleton block h-4 w-16" />}</div>
         </div>
       ))}
     </div>

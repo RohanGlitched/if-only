@@ -21,9 +21,13 @@ export const LiveFork = forwardRef<
     myPosition?: ForkChartProps["myPosition"];
     worldLabels?: ForkChartProps["worldLabels"];
     impactCaption?: string;
+    variant?: ForkChartProps["variant"];
+    world?: 0 | 1;
+    lens?: boolean;
+    onLensSwitch?: (w: 0 | 1) => void;
   }
 >(function LiveFork(
-  { view, marketIdx = 0, windowSec = 6 * 3600, compact, quiet, className, myPosition, worldLabels, impactCaption },
+  { view, marketIdx = 0, windowSec = 6 * 3600, compact, quiet, className, myPosition, worldLabels, impactCaption, variant, world, lens, onLensSwitch },
   ref,
 ) {
   const ev = view.event;
@@ -67,6 +71,10 @@ export const LiveFork = forwardRef<
       myPosition={myPosition}
       worldLabels={worldLabels}
       impactCaption={impactCaption}
+      variant={variant}
+      world={world}
+      lens={lens}
+      onLensSwitch={onLensSwitch}
       ariaLabel={label}
     />
   );

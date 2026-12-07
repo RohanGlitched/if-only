@@ -9,7 +9,7 @@ function Seeds({ seeds }: { seeds: string }) {
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-2">
       <span>PDA seeds</span>
-      <code className="rounded-[8px] border border-line bg-raised px-2 py-0.5 font-mono text-xs text-ink">{seeds}</code>
+      <code className="rounded-[6px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_70%,transparent)] px-2 py-0.5 font-mono text-xs text-ink">{seeds}</code>
     </div>
   );
 }
@@ -173,10 +173,10 @@ const PYTH = [
 export function OracleSection() {
   return (
     <DocSection id="oracle" title="Oracle" lede="Prices come from Pyth's sponsored price accounts on Solana devnet. No API key is involved.">
-      <div className="my-5 overflow-hidden rounded-[10px] border border-line bg-surface">
+      <div className="my-6 border-y border-line">
         {PYTH.map((p) => (
-          <div key={p.sym} className="grid gap-1.5 border-b border-line px-4 py-3.5 last:border-b-0 md:grid-cols-[64px_1fr] md:gap-4">
-            <div className="text-sm font-medium text-ink">{p.sym}/USD</div>
+          <div key={p.sym} className="grid gap-1.5 border-b border-line py-4 last:border-b-0 md:grid-cols-[72px_1fr] md:gap-5">
+            <div className="text-sm font-semibold text-ink">{p.sym}/USD</div>
             <div className="min-w-0">
               <a href={explorer(p.account)} target="_blank" rel="noreferrer" className="link font-mono text-xs break-all">
                 {p.account}

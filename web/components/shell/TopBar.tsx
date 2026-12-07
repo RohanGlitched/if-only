@@ -44,7 +44,7 @@ export function TopBar() {
   useEffect(() => setMenu(false), [path]);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-bg">
+    <header className="sticky top-0 z-40 border-b border-line bg-[var(--glass)] backdrop-blur-xl backdrop-saturate-150">
       <div className="mx-auto flex h-14 max-w-[1520px] items-center gap-3 px-4 md:px-6">
         <Link href="/" className="-ml-1 flex items-center rounded-[8px] px-1 py-1" aria-label="If Only home">
           <Wordmark />
@@ -57,7 +57,7 @@ export function TopBar() {
                 key={n.label}
                 href={hrefOf(n)}
                 aria-current={on ? "page" : undefined}
-                className={`rounded-[8px] px-3 py-1.5 text-sm transition-colors ${on ? "bg-raised text-ink" : "text-ink-2 hover:text-ink"}`}
+                className={`relative rounded-full px-3 py-1.5 text-sm transition-colors ${on ? "text-ink after:absolute after:inset-x-3 after:-bottom-[13px] after:h-px after:bg-ink" : "text-ink-2 hover:text-ink"}`}
               >
                 {n.label}
               </Link>
@@ -68,7 +68,7 @@ export function TopBar() {
           <button
             type="button"
             onClick={() => window.dispatchEvent(new Event("ifonly:palette"))}
-            className="hidden h-9 items-center gap-2 rounded-[10px] border border-line bg-surface pr-1.5 pl-3 text-sm text-ink-3 hover:border-line-2 hover:text-ink-2 md:flex"
+            className="hidden h-9 items-center gap-2 rounded-full border border-line bg-[color:color-mix(in_srgb,var(--surface)_70%,transparent)] pr-1.5 pl-3 text-sm text-ink-3 hover:border-line-2 hover:text-ink-2 md:flex"
             aria-label="Search events, markets and actions"
           >
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">

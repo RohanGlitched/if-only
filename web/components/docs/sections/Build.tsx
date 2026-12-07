@@ -8,8 +8,8 @@ import { RELAYER_PAYS_RENT } from "@/lib/data/rent";
 
 function Endpoint({ path, children }: { path: string; children?: React.ReactNode }) {
   return (
-    <div className="mt-8 mb-3 flex flex-wrap items-center gap-2.5">
-      <span className="rounded-[8px] bg-up/15 px-2 py-0.5 text-xs font-semibold text-up">GET</span>
+    <div className="mt-10 mb-3 flex flex-wrap items-center gap-3 border-t border-line pt-6">
+      <span className="rounded-full border border-[color:color-mix(in_srgb,var(--up)_40%,transparent)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-up">GET</span>
       <code className="font-mono text-[14px] break-all text-ink">{path}</code>
       {children}
     </div>
@@ -371,16 +371,16 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
 export function FaqSection() {
   return (
     <DocSection id="faq" title="FAQ">
-      <div className="max-w-[760px] overflow-hidden rounded-[10px] border border-line bg-surface">
+      <div className="max-w-[760px] border-y border-line">
         {FAQ.map((f) => (
           <details key={f.q} className="group border-b border-line last:border-b-0">
-            <summary className="flex min-h-[52px] cursor-pointer items-center justify-between gap-4 px-4 py-3 text-sm font-medium text-ink hover:bg-raised focus-visible:bg-raised">
+            <summary className="flex min-h-[56px] cursor-pointer items-center justify-between gap-4 py-3.5 text-[15px] font-medium text-ink transition-colors hover:text-ink-2">
               {f.q}
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" className="shrink-0 text-ink-3 transition-transform group-open:rotate-45">
                 <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
               </svg>
             </summary>
-            <div className="max-w-[68ch] px-4 pb-4 text-sm leading-[1.6] text-ink/85">{f.a}</div>
+            <div className="max-w-[68ch] pr-8 pb-5 text-[15px] leading-[1.7] text-ink-2">{f.a}</div>
           </details>
         ))}
       </div>

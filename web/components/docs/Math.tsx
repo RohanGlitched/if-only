@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 /** A math variable: italic, ink. Optional world colour. */
 export function V({ children, tone }: { children: ReactNode; tone?: "yes" | "no" }) {
-  return <i className={`italic ${tone === "yes" ? "text-yes" : tone === "no" ? "text-no" : "text-ink"}`}>{children}</i>;
+  return <i className={`italic ${tone === "yes" ? "text-yes-ink" : tone === "no" ? "text-no-ink" : "text-ink"}`}>{children}</i>;
 }
 
 /** Subscript, set small and low. */
@@ -46,15 +46,15 @@ export function Op({ children }: { children: ReactNode }) {
 /** A display formula: its own quiet panel, scrolls inside itself on small screens. */
 export function Formula({ children, caption, label }: { children: ReactNode; caption?: ReactNode; label?: string }) {
   return (
-    <figure className="my-5 min-w-0">
+    <figure className="my-6 min-w-0">
       <div
         role="math"
         aria-label={label}
-        className="scroll-quiet overflow-x-auto rounded-[10px] border border-line bg-raised px-4 py-4 text-sm leading-[1.9] sm:px-5 sm:text-base whitespace-nowrap text-ink"
+        className="scroll-quiet overflow-x-auto rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_45%,transparent)] px-5 py-5 text-sm leading-[1.9] whitespace-nowrap text-ink sm:px-6 sm:text-[17px]"
       >
         {children}
       </div>
-      {caption && <figcaption className="mt-2 text-sm text-ink-2">{caption}</figcaption>}
+      {caption && <figcaption className="mt-2.5 max-w-[68ch] text-sm leading-[1.6] text-ink-2">{caption}</figcaption>}
     </figure>
   );
 }

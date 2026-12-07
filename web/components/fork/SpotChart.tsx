@@ -78,9 +78,18 @@ export function SpotChart({ history, mark, symbol, className = "" }: { history: 
       ctx.fill();
       ctx.beginPath();
       hist.forEach((p, i) => (i ? ctx.lineTo(X(p.t), Y(p.p)) : ctx.moveTo(X(p.t), Y(p.p))));
+      ctx.lineJoin = "round";
+      // Reality's line glows softly: wide faint strokes under a crisp core
+      if (document.documentElement.getAttribute("data-theme") !== "light") {
+        ctx.strokeStyle = rgba(v("--ink"), 0.06);
+        ctx.lineWidth = 9;
+        ctx.stroke();
+        ctx.strokeStyle = rgba(v("--ink"), 0.12);
+        ctx.lineWidth = 4;
+        ctx.stroke();
+      }
       ctx.strokeStyle = v("--ink");
       ctx.lineWidth = 1.75;
-      ctx.lineJoin = "round";
       ctx.stroke();
       const last = hist[hist.length - 1];
       const ly = Y(mk ?? last.p);

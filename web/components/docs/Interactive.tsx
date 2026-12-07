@@ -57,7 +57,7 @@ function Out({ label, value, sub }: { label: string; value: string; sub?: string
   return (
     <div className="min-w-0 border-t border-line pt-3">
       <div className="text-xs text-ink-2">{label}</div>
-      <div className="num mt-1 text-lg font-semibold text-ink">{value}</div>
+      <div className="display-num mt-1.5 text-[20px] text-ink">{value}</div>
       {sub && <div className="num mt-0.5 text-xs text-ink-3">{sub}</div>}
     </div>
   );
@@ -78,19 +78,20 @@ export function EfficiencyCalculator() {
   }, [p, deposit]);
 
   return (
-    <div className="my-6 min-w-0 overflow-hidden rounded-[14px] border border-line bg-surface">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-5 py-3.5">
+    <div className="relative my-8 min-w-0 overflow-hidden rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_55%,transparent)]">
+      <span aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: `radial-gradient(60% 80% at 0% 0%, var(--yes-glow), transparent 70%)`, opacity: 0.4 + 0.6 * p }} />
+      <div className="relative flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-5 py-3.5">
         <div className="text-sm font-medium text-ink">Interactive example</div>
         <div className="text-xs text-ink-2">Inputs only, not live data. Example pool depth L = {EXAMPLE_L.toLocaleString("en-US")}.</div>
       </div>
-      <div className="grid gap-8 p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] md:p-6">
+      <div className="relative grid gap-8 p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] md:p-6">
         <div className="flex flex-col gap-5">
           <Slider label="Probability of YES (p)" value={p} min={0.05} max={0.95} step={0.01} onChange={setP} format={(v) => pct(v, 0)} accent="var(--yes)" />
           <div>
             <label htmlFor={depId} className="text-sm text-ink-2">
               Deposit
             </label>
-            <div className="mt-1.5 flex h-10 items-center rounded-[10px] border border-line bg-raised px-3 focus-within:border-line-2">
+            <div className="mt-1.5 flex h-10 items-center rounded-[8px] border border-line bg-[color:color-mix(in_srgb,var(--bg)_60%,transparent)] px-3 focus-within:border-line-2">
               <span className="text-ink-3">$</span>
               <input
                 id={depId}
@@ -130,20 +131,20 @@ export function LiveExample() {
     .filter((v) => v.event.status === "open" && v.event.id !== 0 && v.tradable)
     .sort((a, b) => b.volume - a.volume)[0];
   return (
-    <figure className="my-6 min-w-0">
-      <div className="overflow-hidden rounded-[14px] border border-line bg-surface">
-        <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-4">
+    <figure className="my-8 min-w-0">
+      <div className="overflow-hidden rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_45%,transparent)]">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-3.5">
           {flag ? <div className="min-w-0 text-sm text-ink">{flag.event.question}</div> : <span className="skeleton h-5 w-2/3" />}
           {flag && (
             <div className="num flex shrink-0 gap-3 text-sm">
-              <span className="text-yes">YES {odds(flag.pAmm)}</span>
-              <span className="text-no">NO {odds(flag.pAmm != null ? 1 - flag.pAmm : null)}</span>
+              <span className="font-semibold text-yes-ink">YES {odds(flag.pAmm)}</span>
+              <span className="font-semibold text-no-ink">NO {odds(flag.pAmm != null ? 1 - flag.pAmm : null)}</span>
             </div>
           )}
         </div>
-        <div className="aspect-[16/11] w-full px-1 pb-2 sm:aspect-[16/9]">{flag ? <LiveFork view={flag} /> : <div className="skeleton m-4 h-[calc(100%-2rem)]" />}</div>
+        <div className="aspect-[16/11] w-full px-1 pt-2 pb-2 sm:aspect-[16/9]">{flag ? <LiveFork view={flag} variant="card" /> : <div className="skeleton m-4 h-[calc(100%-2rem)]" />}</div>
       </div>
-      <figcaption className="mt-2 max-w-[68ch] text-sm text-ink-2">
+      <figcaption className="mt-3 max-w-[68ch] text-sm leading-[1.6] text-ink-2">
         {mode === "mock" ? "Preview data from the built-in simulator." : "Live from the devnet program."} The line arrives from the left, forks at now, and each branch ends at that world&apos;s price. Hover for readouts.
         {flag?.m0 && (
           <>
@@ -184,7 +185,7 @@ export function TryRequest({ path }: { path: string }) {
           type="button"
           onClick={run}
           disabled={busy}
-          className="inline-flex h-8 items-center gap-2 rounded-[10px] border border-line bg-raised px-3 text-sm text-ink transition-colors hover:border-line-2 disabled:opacity-50"
+          className="inline-flex h-8 items-center gap-2 rounded-full bg-ink px-3.5 text-[13px] font-semibold text-bg transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           {busy ? "Requesting…" : "Send this request"}
         </button>

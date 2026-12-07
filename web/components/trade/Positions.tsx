@@ -155,8 +155,15 @@ export function Positions({ view }: { view: EventView }) {
   const rowEvent = tab === "landed" ? 0 : ev.id;
 
   return (
-    <section aria-label="Your positions" className="rounded-[14px] border border-line bg-surface">
-      <div role="tablist" aria-label="Positions" className="scroll-quiet flex gap-1 overflow-x-auto border-b border-line px-3 pt-2">
+    <section
+      aria-label="Your positions"
+      data-world={tab === "yes" ? 0 : tab === "no" ? 1 : undefined}
+      className="relative overflow-hidden rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_55%,transparent)] backdrop-blur-sm"
+    >
+      {(tab === "yes" || tab === "no") && (
+        <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-24" style={{ background: `radial-gradient(60% 100% at ${tab === "yes" ? "0%" : "100%"} 0%, var(--world-glow), transparent 70%)` }} />
+      )}
+      <div role="tablist" aria-label="Positions" className="scroll-quiet relative flex gap-1 overflow-x-auto border-b border-line px-3 pt-2">
         {tabs.map((t) => {
           const on = tab === t.id;
           const col = t.id === "yes" ? "bg-yes" : t.id === "no" ? "bg-no" : "bg-ink";

@@ -93,7 +93,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={t.id}
             role={t.tone === "error" ? "alert" : "status"}
             data-tone={t.tone ?? "info"}
-            className={`sheet-enter pointer-events-auto w-full rounded-[10px] border border-line bg-surface p-3.5 shadow-[var(--popover-shadow)] max-lg:p-3 ${i < items.length - 2 ? "max-lg:hidden" : ""}`}
+            className={`sheet-enter pointer-events-auto w-full rounded-[12px] border border-line-2 bg-[color:color-mix(in_srgb,var(--surface)_92%,transparent)] p-3.5 shadow-[var(--popover-shadow)] backdrop-blur-md max-lg:p-3 ${i < items.length - 2 ? "max-lg:hidden" : ""}`}
           >
             <div className="flex items-start gap-3">
               <ToneIcon tone={t.tone ?? "info"} />

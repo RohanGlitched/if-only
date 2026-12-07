@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { useData } from "@/components/data/DataProvider";
-import { Num, OddsBar } from "@/components/ui/primitives";
+import { Num } from "@/components/ui/primitives";
+import { SplitBar } from "@/components/ui/SplitBar";
 import { odds, shortCountdown, usd } from "@/lib/format";
 import { marketsLabel } from "@/lib/eventText";
 import { localTime, questionText, utcTimeFull } from "./common";
@@ -86,12 +87,15 @@ export function EventRail({ activeId, activeMarket }: { activeId: number; active
               >
                 <span className={`line-clamp-2 text-sm leading-5 ${on ? "text-ink" : "text-ink-2"}`}>{questionText(v.event.question, v.event.resolveTs)}</span>
                 <span className="mt-1 block text-xs text-ink-3">{marketsLabel(v)}</span>
-                <OddsBar p={v.pAmm} thin className="mt-2.5" />
-                <span className="num mt-1.5 flex items-center justify-between text-xs">
-                  <span className="flex gap-2.5">
-                    <span className="text-yes">YES {odds(v.pAmm)}</span>
-                    <span className="text-no-ink">NO {odds(v.pAmm != null ? 1 - v.pAmm : null)}</span>
-                  </span>
+                <SplitBar
+                  p={v.pAmm}
+                  height={22}
+                  className="mt-2.5"
+                  label={`YES ${odds(v.pAmm)}, NO ${odds(v.pAmm != null ? 1 - v.pAmm : null)}`}
+                  yes={<span className="num text-[11px] font-semibold text-yes-ink">{odds(v.pAmm)}</span>}
+                  no={<span className="num ml-auto text-[11px] font-semibold text-no-ink">{odds(v.pAmm != null ? 1 - v.pAmm : null)}</span>}
+                />
+                <span className="num mt-1.5 flex items-center justify-end text-xs">
                   <span className="text-ink-3">{now >= v.event.closeTs ? "Closed" : shortCountdown(v.event.resolveTs - now)}</span>
                 </span>
               </Link>

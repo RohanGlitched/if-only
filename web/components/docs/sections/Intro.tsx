@@ -7,14 +7,16 @@ import { C } from "../Code";
 import { RESOLUTION_RULE, ADMIN_FALLBACK, LANDING_RULE } from "@/lib/copy";
 
 function Steps({ items }: { items: { title: string; body: React.ReactNode }[] }) {
+  // a true sequence: a numbered timeline on one hairline, the last step lit as Reality
   return (
-    <ol className="my-6 grid max-w-[760px] gap-px overflow-hidden rounded-[10px] border border-line bg-line sm:grid-cols-2">
+    <ol className="relative my-8 max-w-[68ch]">
+      <span aria-hidden="true" className="absolute top-3 bottom-3 left-[11px] w-px bg-line" />
       {items.map((s, i) => (
-        <li key={s.title} className="flex gap-3 bg-surface p-4">
-          <span className="num mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line-2 text-xs text-ink-2">{i + 1}</span>
-          <div className="min-w-0">
-            <div className="text-sm font-medium text-ink">{s.title}</div>
-            <div className="mt-1 text-sm leading-[1.55] text-ink-2">{s.body}</div>
+        <li key={s.title} className="relative flex gap-4 pb-6 last:pb-0">
+          <span className="num relative z-[1] flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line-2 bg-bg text-xs font-semibold text-ink">{i + 1}</span>
+          <div className="min-w-0 pt-0.5">
+            <div className="text-[15px] font-semibold text-ink">{s.title}</div>
+            <div className="mt-1 text-[15px] leading-[1.65] text-ink-2">{s.body}</div>
           </div>
         </li>
       ))}

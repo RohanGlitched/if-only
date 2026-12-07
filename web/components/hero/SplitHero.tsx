@@ -1,0 +1,344 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, ViewTransition } from "react";
+import Link from "next/link";
+import { useData } from "@/components/data/DataProvider";
+import { deriveEvent } from "@/lib/data/derive";
+import type { Snapshot } from "@/lib/data/source";
+import { odds, signedPct, usd } from "@/lib/format";
+import type { SpotPoint } from "@/components/fork/types";
+import { Meniscus } from "./Meniscus";
+import { slowmo } from "./slowmo";
+import { useWorldSignals } from "./useWorldSignals";
+import { heroCandidates, heroWorlds, seamOf, tabLabel, type HeroWorlds } from "./heroData";
+import { HeroChart } from "./HeroChart";
+import { useModel } from "@/components/trade/common";
+import { asModel, conditionExpectations } from "@/lib/modelView";
+
+export interface HeroInitial {
+  snapshot: Snapshot | null;
+  history: SpotPoint[];
+  pickId: number | null;
+}
+
+const MQ_DESK = "(min-width: 768px)";
+const MQ_RM = "(prefers-reduced-motion: reduce)";
+function useMedia(q: string, server: boolean): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      const m = window.matchMedia(q);
+      m.addEventListener("change", cb);
+      return () => m.removeEventListener("change", cb);
+    },
+    () => window.matchMedia(q).matches,
+    () => server,
+  );
+}
+
+/** Counts from `from` to `to` once per key, during the entrance (0.78 to 1.22 s after navigation start). */
+function useCountUp(to: number, from: number, key: string): number {
+  const [v, setV] = useState<number | null>(null);
+  useEffect(() => {
+    const reduced = window.matchMedia(MQ_RM).matches;
+    if (reduced || !(Math.abs(to - from) > 0)) return;
+    const t = performance.now();
+    // first view: in step with the entrance; a later event switch counts for 450 ms from now
+    const sm = slowmo();
+    const first = t < 1500 * sm;
+    const start = first ? 780 * sm : t;
+    const dur = first ? 440 * sm : 450;
+    let raf = 0;
+    const tick = (now: number) => {
+      const k = Math.max(0, Math.min(1, (now - start) / dur));
+      const e = 1 - Math.pow(1 - k, 3);
+      setV(k >= 1 ? null : from + (to - from) * e);
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      setV(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return v ?? to;
+}
+
+export function SplitHero({ initial }: { initial: HeroInitial }) {
+  const { views: liveViews, snapshot: liveSnap, now: liveNow } = useData();
+  const initialViews = useMemo(
+    () => (initial.snapshot ? initial.snapshot.events.map((e) => deriveEvent(e, initial.snapshot!.oracles, initial.snapshot!.now)) : []),
+    [initial.snapshot],
+  );
+  const views = liveViews.length ? liveViews : initialViews;
+  const now = liveSnap ? liveNow : (initial.snapshot?.now ?? 0);
+  const flagship = (liveSnap ?? initial.snapshot)?.flagship ?? [];
+
+  // candidates are picked once per page view, so the tabs never reorder under the pointer
+  const candIds = useRef<number[] | null>(null);
+  if (!candIds.current && views.length) {
+    const c = heroCandidates(views, now, flagship).slice(0, 4).map((v) => v.event.id);
+    if (initial.pickId != null && !c.includes(initial.pickId)) c.unshift(initial.pickId);
+    candIds.current = c.slice(0, 4);
+  }
+  const cands = (candIds.current ?? []).map((id) => views.find((v) => v.event.id === id)).filter((v): v is NonNullable<typeof v> => !!v && v.event.status === "open");
+  const [selected, setSelected] = useState<number | null>(initial.pickId ?? candIds.current?.[0] ?? null);
+  const view = cands.find((v) => v.event.id === selected) ?? cands[0] ?? null;
+  const worlds = view ? heroWorlds(view, now) : null;
+
+  const desktop = useMedia(MQ_DESK, true);
+  const [hover, setHover] = useState<-1 | 0 | 1>(0);
+  const [fallback, setFallback] = useState(false);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const signals = useWorldSignals(view?.event.id ?? null);
+  const model = useModel(view?.event.id ?? null);
+  const expect = conditionExpectations(asModel(model));
+
+  const p = worlds?.p ?? 0.5;
+  const rest = seamOf(p);
+  const seamTarget = hover === -1 ? Math.max(rest, 0.62) : hover === 1 ? Math.min(rest, 0.38) : rest;
+
+  // CSS fallback: the same spring is not available, so the seam glides with a CSS transition instead
+  useEffect(() => {
+    if (fallback && hostRef.current) hostRef.current.style.setProperty("--seam", seamTarget.toFixed(4));
+  }, [fallback, seamTarget]);
+
+  if (!worlds) return <HeroEmpty />;
+  const href = (w: 0 | 1) => `/trade/${worlds.eventId}?w=${w}${worlds.marketIdx ? `&m=${worlds.marketIdx}` : ""}`;
+
+  return (
+    <section aria-labelledby="hero-title" className="relative isolate">
+      <div
+        ref={hostRef}
+        data-fallback={fallback ? "1" : undefined}
+        style={{ ["--seam" as string]: rest.toFixed(4), ["--p" as string]: p.toFixed(4) }}
+        className="hero-host relative flex flex-col overflow-hidden md:h-[clamp(660px,calc(100svh-56px),940px)]"
+      >
+        {/* Desktop: the light field covers the whole hero; mobile: only the stacked worlds */}
+        <div className="absolute inset-0 max-md:hidden">
+          <FallbackLight vertical />
+          {desktop && !fallback && (
+            <Meniscus
+              p={p}
+              seam={seamTarget}
+              hover={hover}
+              vertical
+              drift={signals.drift}
+              vol={signals.vol}
+              impacts={signals.impacts}
+              hostRef={hostRef}
+              onFallback={() => setFallback(true)}
+              rim={[0.2, 0.7]}
+            />
+          )}
+        </div>
+
+        {/* Reality: the one line above both worlds */}
+        <header className="relative z-10 px-5 pt-8 text-center md:px-10 md:pt-10">
+          <h1 id="hero-title" className="hx-fade display mx-auto text-[31px] text-ink md:text-[39px]" style={{ ["--d" as string]: "60ms" }}>
+            Trade the world you believe in.
+          </h1>
+          <p className="hx-fade mx-auto mt-2 max-w-[44ch] text-base text-ink-2 md:text-lg" style={{ ["--d" as string]: "140ms" }}>
+            Perps that only exist if it happens.{" "}
+            <a href="#how" className="whitespace-nowrap text-ink underline decoration-[color:var(--line-2)] underline-offset-4 transition-colors hover:decoration-[color:var(--ink-2)]">
+              How it works
+            </a>
+          </p>
+          {cands.length > 1 && (
+            <div role="tablist" aria-label="Featured event" className="hx-fade mt-5 flex justify-center gap-1 overflow-x-auto [scrollbar-width:none] max-md:-mx-5 max-md:justify-start max-md:px-5" style={{ ["--d" as string]: "220ms" }}>
+              {cands.map((v) => {
+                const on = v.event.id === worlds.eventId;
+                return (
+                  <button
+                    key={v.event.id}
+                    role="tab"
+                    type="button"
+                    aria-selected={on}
+                    onClick={() => setSelected(v.event.id)}
+                    className={`num h-8 shrink-0 rounded-full px-3.5 text-[13px] whitespace-nowrap transition-colors ${on ? "bg-[color:color-mix(in_srgb,var(--ink)_10%,transparent)] text-ink shadow-[inset_0_0_0_1px_var(--line-2)]" : "text-ink-2 hover:text-ink"}`}
+                  >
+                    {tabLabel(v)}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </header>
+
+        {/* The two worlds */}
+        <div className="relative max-md:mt-5 max-md:h-[min(76svh,660px)] md:absolute md:inset-0" onPointerLeave={() => setHover(0)}>
+          <div className="absolute inset-0 md:hidden [mask-image:linear-gradient(transparent,black_5%,black_95%,transparent)]">
+            <FallbackLight vertical={false} />
+            {!desktop && !fallback && (
+              <Meniscus
+                p={p}
+                seam={seamTarget}
+                hover={hover}
+                vertical={false}
+                drift={signals.drift}
+                vol={signals.vol}
+                impacts={signals.impacts}
+                hostRef={hostRef}
+                onFallback={() => setFallback(true)}
+              />
+            )}
+          </div>
+          <World side={0} w={worlds} hover={hover} setHover={setHover} href={href(0)} spot={worlds.m.spot} expect={expect} />
+          <World side={1} w={worlds} hover={hover} setHover={setHover} href={href(1)} spot={worlds.m.spot} expect={expect} />
+        </div>
+
+        {/* The fork: Reality's history, splitting at now into the two worlds */}
+        <div className="pointer-events-none relative z-10 mt-auto md:absolute md:inset-x-0 md:bottom-0 md:h-[28%]">
+          <p className="hx-fade absolute inset-x-0 -top-9 px-5 text-center text-[13px] text-ink-2 max-md:static max-md:mb-2 max-md:pt-5" style={{ ["--d" as string]: "1100ms" }}>
+            One dollar backs both worlds. If your world doesn&apos;t happen, your dollar comes back.
+          </p>
+<div className="h-[170px] md:h-full">
+                      <HeroChart key={`${worlds.eventId}:${worlds.marketIdx}`} worlds={worlds} initialHistory={worlds.eventId === initial.pickId ? initial.history : []} />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function World({
+  side,
+  w,
+  hover,
+  setHover,
+  href,
+  spot,
+  expect,
+}: {
+  expect: ReturnType<typeof conditionExpectations>;
+  side: 0 | 1;
+  w: HeroWorlds;
+  hover: -1 | 0 | 1;
+  setHover: (h: -1 | 0 | 1) => void;
+  href: string;
+  spot: number;
+}) {
+  const yes = side === 0;
+  const prob = yes ? w.p : 1 - w.p;
+  const price = yes ? w.m.cYes : w.m.cNo;
+  const shown = useCountUp(price, spot, `${w.eventId}:${w.marketIdx}:${side}`);
+  const me = yes ? -1 : 1;
+  const active = hover === me;
+  const dimmed = hover !== 0 && !active;
+  const vsSpot = spot > 0 ? price / spot - 1 : 0;
+  const other = w.other;
+  const otherPrice = other ? (yes ? other.cYes : other.cNo) : null;
+  const wdth = Math.round(75 + 50 * prob);
+  const name = yes ? "YES" : "NO";
+
+  return (
+    <div
+      onPointerEnter={(e) => e.pointerType === "mouse" && setHover(me)}
+      onClick={(e) => {
+        // a tap on touch first opens the world; the CTA inside it navigates
+        if ((e.target as HTMLElement).closest("a")) return;
+        setHover(active ? 0 : me);
+      }}
+      className={`absolute z-10 flex flex-col [container-type:inline-size] max-md:inset-x-0 ${
+        yes
+          ? "max-md:top-0 max-md:h-[calc(var(--seam)*100%)] md:inset-y-0 md:left-0 md:w-[calc(var(--seam)*100%)] md:items-start md:pr-8 md:pl-[max(40px,4vw)]"
+          : "max-md:bottom-0 max-md:h-[calc((1-var(--seam))*100%)] md:inset-y-0 md:right-0 md:w-[calc((1-var(--seam))*100%)] md:items-end md:pr-[max(40px,4vw)] md:pl-8 md:text-right"
+      } justify-center px-5 md:justify-start md:pt-[clamp(190px,25%,250px)] md:pb-[29%] [.hero-host[data-fallback]_&]:transition-[width,height] [.hero-host[data-fallback]_&]:duration-500`}
+    >
+      <div className={`flex min-w-0 flex-col transition-opacity duration-300 ${yes ? "md:items-start" : "md:items-end"} ${dimmed ? "opacity-55" : "opacity-100"}`}>
+        <div className={`hx-fade flex items-baseline gap-3 ${yes ? "" : "md:flex-row-reverse"}`} style={{ ["--d" as string]: "700ms" }}>
+          <span
+            className={`inline-block text-[15px] font-semibold transition-[font-variation-settings] duration-500 ease-out md:text-base ${yes ? "text-yes-ink" : "text-no-ink"}`}
+            style={{ fontVariationSettings: `"wdth" ${wdth}` }}
+          >
+            {name} world
+          </span>
+          <span className="num text-[15px] text-ink md:text-base">{odds(prob)} chance</span>
+        </div>
+        <p className="hx-fade mt-1.5 max-w-[34ch] text-sm text-pretty text-ink-2 md:text-[15px]" style={{ ["--d" as string]: "760ms" }}>
+          {yes ? w.yesLine : w.noLine}
+        </p>
+        <ViewTransition name={`world-price-${side}`} share="morph" default="none">
+          <div className="hx-fade mt-2 md:mt-6" style={{ ["--d" as string]: "640ms" }}>
+            <div className="text-[13px] text-ink-2 md:text-sm">{w.m.symbol} in this world</div>
+            <div
+              className="display-num mt-1 text-ink text-[clamp(40px,12vw,60px)] md:text-[clamp(52px,16.5cqw,120px)]"
+              aria-label={`${w.m.symbol} ${usd(price)} if ${name}`}
+            >
+              {usd(shown, price >= 10_000 ? 0 : 2)}
+            </div>
+          </div>
+        </ViewTransition>
+        <div className={`hx-fade num mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[13px] text-ink-2 md:mt-3 md:text-sm ${yes ? "" : "md:justify-end"}`} style={{ ["--d" as string]: "900ms" }}>
+          <span>
+            <span className="text-ink">{signedPct(vsSpot, 1)}</span> vs {usd(spot)} today
+          </span>
+          {expect && expect.asset !== w.m.symbol ? (
+            <span className="max-sm:hidden">
+              {expect.asset} averages about <span className="text-ink">{usd(yes ? expect.yes : expect.no, (yes ? expect.yes : expect.no) >= 10_000 ? 0 : 2)}</span> here
+            </span>
+          ) : other && otherPrice != null ? (
+            <span className="max-sm:hidden">
+              {other.symbol} <span className="text-ink">{usd(otherPrice, otherPrice >= 10_000 ? 0 : 2)}</span> here
+            </span>
+          ) : null}
+        </div>
+        <div className={`hx-fade mt-3 h-11 md:mt-6 ${yes ? "" : "md:self-end"}`} style={{ ["--d" as string]: "980ms" }}>
+          <Link
+            href={href}
+            onFocus={() => setHover(me)}
+            onBlur={() => setHover(0)}
+            tabIndex={0}
+            data-world={side}
+            className={`inline-flex h-11 items-center rounded-full px-5 text-sm font-semibold transition-[background-color,color,box-shadow,transform] duration-300 ease-[var(--ease-spring)] ${
+              active
+                ? "scale-[1.03] bg-world text-[color:var(--on-world)] shadow-[0_8px_30px_-8px_var(--world)]"
+                : "bg-[color:color-mix(in_srgb,var(--bg)_40%,transparent)] text-world-ink shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--world)_55%,transparent)] backdrop-blur-sm hover:shadow-[inset_0_0_0_1px_var(--world)]"
+            }`}
+          >
+            Trade the {name} world
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The CSS light: two radial lights from each world's edge plus a 2 px seam. Under the canvas, and the no-WebGL fallback. */
+function FallbackLight({ vertical }: { vertical: boolean }) {
+  return (
+    <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
+      <div
+        className="hx-light absolute inset-0"
+        style={{
+          background: vertical
+            ? `radial-gradient(calc((0.25 + 0.75 * var(--p)) * 70%) 60% at 0% 42%, var(--yes-glow), transparent 75%), radial-gradient(calc((1 - 0.75 * var(--p)) * 70%) 60% at 100% 42%, var(--no-glow), transparent 75%)`
+            : `radial-gradient(90% calc((0.25 + 0.75 * var(--p)) * 80%) at 50% 0%, var(--yes-glow), transparent 75%), radial-gradient(90% calc((1 - 0.75 * var(--p)) * 80%) at 50% 100%, var(--no-glow), transparent 75%)`,
+        }}
+      />
+      {vertical ? (
+        <span
+          className="hx-seam absolute top-[20%] bottom-[30%] w-[2px] -translate-x-1/2 bg-[color:color-mix(in_srgb,var(--ink)_70%,transparent)] shadow-[0_0_18px_2px_color-mix(in_srgb,var(--ink)_30%,transparent)] transition-[left] duration-500"
+          style={{ left: "calc(var(--seam) * 100%)" }}
+        />
+      ) : (
+        <span
+          className="hx-seam-h absolute inset-x-0 h-[2px] -translate-y-1/2 bg-[color:color-mix(in_srgb,var(--ink)_70%,transparent)] shadow-[0_0_18px_2px_color-mix(in_srgb,var(--ink)_30%,transparent)] transition-[top] duration-500"
+          style={{ top: "calc(var(--seam) * 100%)" }}
+        />
+      )}
+    </div>
+  );
+}
+
+function HeroEmpty() {
+  return (
+    <section className="relative flex min-h-[60svh] flex-col items-center justify-center px-5 text-center">
+      <h1 className="display text-[31px] text-ink md:text-[39px]">Trade the world you believe in.</h1>
+      <p className="mt-2 text-lg text-ink-2">Perps that only exist if it happens.</p>
+      <Link href="/events" className="mt-8 inline-flex h-11 items-center rounded-full bg-ink px-5 text-sm font-semibold text-bg">
+        See the open events
+      </Link>
+    </section>
+  );
+}

@@ -7,7 +7,7 @@ import { DataBadge } from "./TopBar";
 import { ThemeToggle } from "./ThemeToggle";
 import { useData } from "@/components/data/DataProvider";
 import { explorerAddr } from "@/components/ui/Toast";
-import { shortAddr } from "@/lib/format";
+import { shortAddr, usd } from "@/lib/format";
 import { ANDROID_PAGE, REPO_URL } from "@/lib/site";
 
 const COLS: { title: string; links: { href: string; label: string }[] }[] = [
@@ -63,8 +63,11 @@ export function Footer() {
   const repo = REPO_URL;
   const flagship = snapshot?.flagship?.[0];
   return (
-    <footer className="mt-auto border-t border-line bg-bg">
-      <div className="mx-auto max-w-[1280px] px-4 pt-14 pb-10 md:px-6">
+    <footer className="relative mt-auto overflow-hidden border-t border-line bg-bg">
+      {/* Reality's line, where both worlds meet */}
+      <span aria-hidden="true" className="absolute inset-x-0 -top-px h-px bg-[linear-gradient(90deg,transparent,var(--yes)_18%,var(--ink)_50%,var(--no)_82%,transparent)] opacity-80" />
+      <span aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(40%_120%_at_0%_0%,var(--yes-tint),transparent_70%),radial-gradient(40%_120%_at_100%_0%,var(--no-tint),transparent_70%)]" />
+      <div className="relative mx-auto max-w-[1280px] px-4 pt-14 pb-10 md:px-6">
         <div className="grid grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-[1.3fr_repeat(4,1fr)]">
           <div className="col-span-2 max-w-[320px] md:col-span-1">
             <Wordmark />
@@ -74,6 +77,7 @@ export function Footer() {
             <div className="mt-5">
               <DataBadge />
             </div>
+            <RealityTicker />
           </div>
           {COLS.map((c) => (
             <nav key={c.title} aria-label={c.title}>
@@ -124,5 +128,21 @@ export function Footer() {
         </div>
       </div>
     </footer>
+  );
+}
+
+/** Reality's three prices, live from the program's Pyth oracles. */
+function RealityTicker() {
+  const { snapshot } = useData();
+  if (!snapshot?.oracles.length) return null;
+  return (
+    <dl className="num mt-5 flex flex-wrap gap-x-5 gap-y-1 text-xs">
+      {snapshot.oracles.map((o) => (
+        <div key={o.assetId} className="flex gap-1.5">
+          <dt className="text-ink-3">{o.symbol}</dt>
+          <dd className="text-ink">{usd(o.price)}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
