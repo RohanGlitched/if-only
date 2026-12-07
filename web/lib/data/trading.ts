@@ -96,7 +96,9 @@ export function oddsReading(view: EventView, model: ModelDoc | null, now: number
   const cutoff = swapCutoff(ev, minLead);
   const frozen = ev.kind !== "reality" && ev.status === "open" && now >= cutoff;
   const m = model && ev.status === "open" ? model.outputs.pFair : null;
-  const useModel = frozen && m !== null;
+  // past the resolution time the live model only tracks the price that decides it: show where the pool closed instead
+  const pastDeadline = ev.kind !== "reality" && now >= ev.resolveTs;
+  const useModel = frozen && m !== null && !pastDeadline;
   return { pool: view.pAmm, model: m, frozen, cutoff, lead: useModel ? m : view.pAmm, leadSource: useModel ? "model" : "pool" };
 }
 
