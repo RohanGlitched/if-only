@@ -30,7 +30,7 @@ The Fed decision (event 8) resolves and lands on Dec 9 at 19:00 UTC (Dec 10, 00:
 | Split | `split` takes USDC into the event's escrow and credits one YES$ and one NO$ per dollar. Merge reverses it. |
 | Trade inside a world | `trade` opens a branch perp on SOL, BTC or ETH inside one world, margined only by that world's dollars. Price = Pyth spot × (1 + skew / skew scale), with a 15% premium cap. |
 | Buy odds | `swap` trades YES$ against NO$ in a dynamic pm-AMM (Paradigm's construction). Its price is the probability of YES. On price events, swaps stop in the last quarter of the pool's life, at least 5 minutes and at most 2 hours before resolution. |
-| Resolve | Price events resolve from Pyth. Anyone can submit the canonical update, the one Pyth print with `prev_publish_time < resolve_ts ≤ publish_time`. If none is submitted, from `resolve_ts + 300 s` the program uses the earliest stored sample at or after `resolve_ts`. If nobody has resolved an hour after `resolve_ts`, the admin may resolve it by hand. On devnet today the keeper resolves every price event from the stored sample, about 5 minutes after `resolve_ts` (`resolution.path: "sample"` in `/api/v1/events`); program v4 is set to resolve at the deadline itself. The Fed and CPI events resolve from their public source by an allowlisted resolver key (see Keys and trust). |
+| Resolve | Price events resolve from Pyth's canonical update, the one print with `prev_publish_time < resolve_ts ≤ publish_time`. Program v4 resolves at once when that update is stored as a sample (samples now record `prev_publish_time`) or passed in. Otherwise, from `resolve_ts + 300 s`, the program uses the earliest stored sample at or after `resolve_ts`. Devnet's sponsored Pyth feeds are pushed every 10–20 s, so the canonical update is often not in the feed and the fallback decides; each event's path is in `/api/v1/events` (`resolution.path`). If nobody has resolved an hour after `resolve_ts`, the admin may resolve it by hand. The Fed and CPI events resolve from their public source by an allowlisted resolver key (see Keys and trust). |
 | Land | `land` moves each winning-world account into Reality at entry prices (2 bps). The losing world is void. For the first 10 minutes after resolution only the account's owner can land it; after that anyone can, and the keeper lands every account. |
 
 The **World Vault** is the counterparty to every branch trade in both worlds and seeds every odds pool. Fees are 6 bps per branch trade, 30 bps per odds swap when its pool opens (rising linearly to 90 bps at resolution, `swap_fee_ramp_pct 200`, `swap_fee_max_bps 90`) and 2 bps per landing, split by the program 70% to the vault, 20% to the protocol and 10% to the event creator. The team creates every listed event today, so during the curated beta both the protocol's 20% and the creator's 10% go to the team. A fee is booked in the world where it is paid, so revenue is counted odds-weighted: `p · fees_yes + (1 − p) · fees_no`.
@@ -77,7 +77,7 @@ Everything else is in `deployments/devnet.json`.
 ```bash
 # Program tests (anchor-bankrun against the compiled program; run in WSL)
 bash scripts/wsl-build.sh        # builds target/deploy/if_only.so
-npm test                         # 68 program tests in tests/*.ts: perp 10, pm-AMM 8, lifecycle 17, security 22, program v3 10, conservation fuzz 1
+npm test                         # 87 program tests in tests/*.ts: perp 10, pm-AMM 8, lifecycle 17, security 22, program v3 10, program v4 19, conservation fuzz 1
 
 # Web app
 cd web && npm ci && npm run dev  # http://localhost:3000, reads live devnet by default
@@ -89,6 +89,13 @@ curl -s https://ifonlymarkets.xyz/api/v1/impact | jq '.impact[0]'
 The keeper and bots need their own keys and a Google Cloud project for the indexer; see `keeper/VERCEL-ENV.md` and `keeper/deploy/`.
 
 ## Security notes
+
+Program v4 (live on devnet; `tests/v4.ts`, notes in `programs/if_only/DESIGN-NOTES.md`):
+
+- **Vault-owned re-pricing.** `reprice_pool` lets the keeper re-centre a vault-funded odds pool at fair odds, moving the difference to or from the vault's own ledger, so the gap an arbitrageur would have taken stays with LPs. `vault_donate` adds USDC with no shares issued (`Vault.donated`); the keeper returns the house market makers' profit with it.
+- **Liquidation on a time-weighted price.** The trigger values equity on the curve at a 10-minute EMA of each world's premium, the fill is the worse of the live and EMA curve exits, and the size moves into an implicit vault backstop without moving the skew. No liquidation can follow a skew move in the same slot.
+- **Resolution at once** from a stored sample that straddles `resolve_ts`, with the 300 s fallback only when none exists.
+- **Rent back to the relayer.** `sweep_rent` closes empty accounts whose rent the relayer paid and returns it; `land` can pay a winning balance with no positions straight to the owner's USDC account.
 
 Program v2 is a hardening pass, with a regression test for each item in `tests/security.ts`:
 

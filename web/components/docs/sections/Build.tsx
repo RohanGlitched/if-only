@@ -181,27 +181,36 @@ const sol = await client.oracle(0); // asset 0 = SOL, prices in 6 decimals
 const impact = eventImpact(event, 0, BigInt(sol.price.toString()));
 // impact.usd = C_yes - C_no (6 decimals), impact.pct = (C_yes - C_no) / S`;
 
-const SDK_QUOTE = `import { quoteSwap, accountPda, eventPda } from "./sdk/src";
+const SDK_QUOTE = `import { quoteSwap, swapFeeAt, accountPda, eventPda } from "./sdk/src";
 
 // Exactly what the program's swap computes at this second.
 // dir 0 pays NO$ and receives YES$ (a bet on YES); amounts in 6 decimals.
 const now = Math.floor(Date.now() / 1000);
-const q = quoteSwap(event, 0, 100_000_000n, 30, now);
+const fee = swapFeeAt(await client.config(), event, now); // 30 bps at pool open, rising to 90 at resolution
+const q = quoteSwap(event, 0, 100_000_000n, fee, now);
 // q.amountOut, q.fee, q.pYesBefore, q.pYesAfter, q.avgPrice
 
 // PDAs, if you build instructions yourself
 const eventAddress = eventPda(8);
 const worldAccount = accountPda(8, owner);`;
 
-const SDK_TRADE = `// A venue adds a conditional world to its existing SOL perp.
+const SDK_TRADE = `// A venue adds a conditional world to its existing SOL perp (program v3+: trade_v2 with a worst price).
+import { quoteFill, worstPrice } from "./sdk/src";
+
+const event = await client.event(eventId);
+const cfg = await client.config();
+const sol = await client.oracle(0);
+const size = 4_000_000n; // long 4 SOL, signed, 6 decimals
+const q = quoteFill(event, 0, 0, size, BigInt(sol.price.toString()), cfg); // YES world, market 0 (SOL)
+
 const ixs = [
-  await client.openAccountIx(owner, eventId),
+  await client.openAccountV2Ix(owner, relayer, eventId), // the relayer pays the rent and gets it back later
   await client.splitIx(owner, eventId, 250_000_000), // $250 into both worlds
-  await client.tradeIx(owner, eventId, {
+  await client.tradeV2Ix(owner, eventId, {
     world: 0, // YES world
     marketIdx: 0, // SOL
-    sizeDelta: 4_000_000, // long 4 SOL, signed, 6 decimals
-    maxSlippageBps: 50,
+    sizeDelta: size,
+    worstPrice: worstPrice(q.fill, size, 50), // refuse a fill more than 50 bps worse than quoted
   }),
 ];
 // Send with your wallet, or through the If Only fee relayer.`;
@@ -242,7 +251,7 @@ export function SdkSection() {
         nameLabel="Export"
         typeLabel="Kind"
         fields={[
-          { name: "IfOnlyClient.connect", type: "class", desc: "Typed reads (event, oracle, vault, worldAccount, allEvents) and instruction builders (splitIx, mergeIx, swapIx, tradeIx, liquidateIx, landIx, createEventIx)." },
+          { name: "IfOnlyClient.connect", type: "class", desc: "Typed reads (event, oracle, vault, worldAccount, allEvents) and instruction builders (openAccountV2Ix, splitIx, mergeIx, swapIx, tradeV2Ix, liquidateIx, landIx, createEventIx)." },
           { name: "eventPda, accountPda, oraclePda, vaultPda, lpPda", type: "function", desc: "Program-derived addresses." },
           { name: "impliedOdds, impliedFromMarks", type: "function", desc: "p_amm, p_perp and the gap." },
           { name: "eventImpact", type: "function", desc: "C_yes − C_no in dollars and percent." },
@@ -268,7 +277,7 @@ export function PracticeWalletSection() {
       <P>The browser builds each transaction with the relayer as fee payer and signs it as the owner. Before co-signing, the relayer at <C>/api/relay</C>:</P>
       <UL>
         <LI>accepts only instructions for the If Only program, the SPL token programs, the associated token program and compute budget;</LI>
-        <LI>allows its own key only as the fee payer and as the rent payer for new accounts;</LI>
+        <LI>allows its own key only as the fee payer and as the rent payer for new accounts (since program v4 the keeper&apos;s <C>sweep_rent</C> closes empty, landed and never-funded accounts and returns that rent to the relayer);</LI>
         <LI>requires a valid owner signature, simulates the transaction, and refuses anything that would cost it more than a small fee;</LI>
         <LI>paces requests per network and per wallet, and pauses optional traffic if its balance runs low.</LI>
       </UL>
@@ -298,7 +307,7 @@ export function RisksSection() {
         typeLabel="Area"
         fields={[
           { name: "Devnet only", type: "Network", desc: "If Only runs on Solana devnet with practice USDC. Balances have no cash value, and devnet itself can be reset or slow at times." },
-          { name: "Leverage", type: "Trading", desc: "Positions can be liquidated per world when equity falls below 5% maintenance. Up to 10x before an event and 20x after landing." },
+          { name: "Leverage", type: "Trading", desc: "Positions can be liquidated per world when equity, valued on the curve at a 10-minute average of the world's premium, falls below 5% maintenance. Up to 10x before an event and 20x after landing." },
           { name: "Landing", type: "Trading", desc: "Landed positions are marked to spot at once. A winning-world position already under maintenance can be liquidated as it lands." },
           { name: "Losing world", type: "Trading", desc: "Balances and positions in the world that does not happen are void. The refund comes from the dollars you kept in the other world." },
           {

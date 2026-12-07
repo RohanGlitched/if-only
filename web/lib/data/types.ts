@@ -74,6 +74,8 @@ export interface Vault {
   feesEarnedYes: number;
   feesEarnedNo: number;
   pnlRealized: number;
+  /** v4: USDC added with vault_donate, no shares minted (house profit returned to every LP's share price) */
+  donated?: number;
 }
 
 export interface MarketWorld {

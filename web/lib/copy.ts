@@ -169,17 +169,17 @@ export function heroWorldsLine(
 
 /** Price-event resolution, exactly as resolve_oracle does it (v3: sample fallback opens 300 s after resolve_ts). */
 export const RESOLUTION_RULE =
-  "A price event resolves from the canonical Pyth update: the one whose previous publish time is before the resolve time and whose publish time is at or after it. If nobody submits that update, then from 5 minutes after the resolve time the earliest price sample the program stored at or after the resolve time is used.";
+  "A price event resolves from the canonical Pyth update: the one whose previous publish time is before the resolve time and whose publish time is at or after it. Since program v4 it resolves at once when the program has stored that update as a sample, or when anyone passes it in. Otherwise, from 5 minutes after the resolve time, the earliest price sample the program stored at or after the resolve time is used.";
 
 /**
  * What actually happens on devnet today (every price event so far has path "sample" in /api/v1/events). Shown next to
  * the rule until program v4 resolves at the deadline itself.
  */
 export const RESOLUTION_PATH_NOTE =
-  "On devnet today the keeper resolves price events from the program's stored Pyth samples, about 5 minutes after the resolve time, using the first sample at or after it. Program v4 is set to resolve at the deadline itself.";
+  "Program v4 resolves a price event at once when the program has stored Pyth's canonical update for the resolve time as a sample. Devnet's sponsored Pyth feeds are pushed every 10 to 20 seconds, so that update is often not in the feed; then, from 5 minutes after the resolve time, the earliest stored sample at or after it decides.";
 
 /** The same, short, for a card that already states the rule. */
-export const RESOLUTION_PATH_SHORT = "On devnet today it resolves from the program's stored Pyth samples, about 5 minutes after that time.";
+export const RESOLUTION_PATH_SHORT = "It resolves at once when the program has stored Pyth's update for that second; otherwise from the earliest stored sample, 5 minutes after.";
 
 /** One resolved event's path, from /api/v1/events resolution fields: "Resolved from the stored sample at 11:15:04 UTC, $62.05". */
 export function resolutionPathLine(r: { path?: string | null; publish_time?: number | null; resolved_price?: number | null } | null | undefined): string | null {
@@ -187,6 +187,7 @@ export function resolutionPathLine(r: { path?: string | null; publish_time?: num
   const at = r.publish_time ? ` at ${new Date(r.publish_time * 1000).toISOString().slice(11, 19)} UTC` : "";
   const px = typeof r.resolved_price === "number" ? `, ${money(r.resolved_price)}` : "";
   if (r.path === "sample") return `Resolved from the program's stored Pyth sample${at}${px}.`;
+  if (r.path === "stored_update" || r.path === "canonical_sample") return `Resolved at once from the stored canonical Pyth update${at}${px}.`;
   if (r.path === "pyth_update") return `Resolved from the canonical Pyth update${at}${px}.`;
   return `Resolved by the admin from the Pyth record${at}${px}.`;
 }

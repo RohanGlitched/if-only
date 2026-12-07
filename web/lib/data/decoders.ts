@@ -180,6 +180,7 @@ export function decodeVault(v: Raw): Vault {
     feesEarnedYes: usd(g(v, "feesEarnedYes")) || usd(g(v, "feesEarned")?.[0]),
     feesEarnedNo: usd(g(v, "feesEarnedNo")) || usd(g(v, "feesEarned")?.[1]),
     pnlRealized: usd(g(v, "pnlRealized")),
+    ...(g(v, "donated") !== undefined && g(v, "donated") !== null ? { donated: usd(g(v, "donated")) } : {}),
   };
 }
 

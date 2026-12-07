@@ -1,7 +1,7 @@
 /** Copy for the vault and resolution facts, shared by the pages and the redesign. Plain, neutral words. */
 /** How a price event resolves, with the admin fallback, in one paragraph (matches the program and README). */
 export const PRICE_EVENT_RESOLUTION =
-  "Price events resolve from Pyth. Anyone can submit the canonical update, the one Pyth print whose previous publish time is before the resolve time and whose publish time is at or after it. If none is submitted, from 5 minutes after the resolve time the program uses the earliest stored sample at or after it. If nobody has resolved an hour after the resolve time, the admin may resolve it by hand.";
+  "Price events resolve from Pyth's canonical update for the resolve time, the one print whose previous publish time is before it and whose publish time is at or after it. Program v4 resolves at once when the program has stored that update as a sample, or when anyone passes it in. Otherwise, from 5 minutes after the resolve time, the earliest stored sample at or after it decides. If nobody has resolved an hour after the resolve time, the admin may resolve it by hand.";
 
 /** The keys row on the vault page: who can do what on devnet. */
 export const VAULT_KEYS_TEXT =
@@ -15,7 +15,7 @@ export const VAULT_FLASH_COST = {
   fixes: [
     "Shipped: flash events sized to their demand ($750 of vault allocation each), so a pool loses less when the odds settle.",
     "Shipped in program v3: a swap fee that rises from 30 bps at pool open to 90 bps at resolution, and swaps that stop at least 5 minutes before the end, so late, near-certain trades pay for the move they take from the pool.",
-    "Coming in program v4: the vault re-prices its own pools (reprice_pool), and the house market makers' profit comes back through vault_donate, which adds USDC without issuing shares, so that value stays with LPs.",
+    "Shipped in program v4: the vault re-prices its own odds pools (reprice_pool), so the gap an arbitrageur would have taken stays with LPs, and the house market makers' profit comes back through vault_donate, which adds USDC without issuing shares.",
   ],
 } as const;
 
@@ -31,9 +31,9 @@ export function vaultReading(t: { vaultResult: number; vaultFees: number; branch
   ];
   if (t.houseBotsResult !== null && t.houseNet !== null) {
     parts.push(
-      `On devnet our own house market makers do most of that arbitrage and made ${fmt(t.houseBotsResult)}, so the house net, bots plus vault, is ${fmt(t.houseNet)}. Today the keeper sweeps that profit back with an ordinary deposit, which issues new shares to the bots, so the share price does not show it yet.`,
+      `On devnet our own house market makers did most of that arbitrage and made ${fmt(t.houseBotsResult)}, so the house net, bots plus vault, is ${fmt(t.houseNet)}. Before program v4 the keeper swept that profit back with an ordinary deposit, which issued shares to the bots, so the share price did not show it.`,
     );
   }
-  parts.push("Program v4 moves the repricing inside the vault (reprice_pool) and returns house profit with vault_donate, which issues no shares, so it lifts the share price for every LP.");
+  parts.push("Program v4 is live: the vault re-prices its own pools with reprice_pool, so that arbitrage value stays with LPs, and house profit comes back through vault_donate, which issues no shares and lifts the share price for every LP.");
   return parts.join(" ");
 }

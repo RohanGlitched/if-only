@@ -98,6 +98,15 @@ export function VaultPage() {
                 value: compactUsd(tvl),
                 sub: `${v.totalShares.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 })} shares outstanding`,
               },
+              ...(v.donated !== undefined
+                ? [
+                    {
+                      label: <Term tip="USDC added to the vault with vault_donate (program v4), with no shares issued: house market makers' profit returned to every LP's share price.">Returned to LPs</Term>,
+                      value: compactUsd(v.donated),
+                      sub: "House profit added with no new shares",
+                    },
+                  ]
+                : []),
               { label: <Term tip={TIPS.free}>Free USDC</Term>, value: compactUsd(v.freeUsdc), sub: tvl ? `${pct(v.freeUsdc / tvl, 1)} of total, withdrawable now` : undefined },
               ...(houseNet === null ? [{ label: <Term tip={TIPS.allocated}>Allocated to events</Term>, value: compactUsd(v.allocated), sub: tvl ? `${pct(v.allocated / tvl, 0)} of total` : undefined }] : []),
             ]}

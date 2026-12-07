@@ -68,8 +68,9 @@ export function MathSection() {
         <Op>·</Op>0.10
       </Formula>
       <P>
-        Any action that adds risk must leave <C>E_w ≥ IM_w</C> in every world it touches. When <C>E_w</C> falls below maintenance, anyone can liquidate that world: positions close at fill prices, a 1% penalty goes to the vault, and a fifth
-        of the penalty goes to the caller. For a single position of size <V>s</V> at entry <V>e</V>, with maintenance rate <V>mm</V>, the liquidation price is:
+        Any action that adds risk must leave <C>E_w ≥ IM_w</C> in every world it touches. Since program v4 the liquidation test values <C>E_w</C> on the skew curve at a 10-minute EMA of the world&apos;s premium, not the live premium, so a
+        brief push cannot trigger it. When that equity falls below maintenance, anyone can liquidate that world: each position closes at the worse of the live and EMA curve exits, the size moves into a vault
+        backstop with the skew unchanged, a 1% penalty goes to the vault, and a fifth of the penalty goes to the caller. For a single position of size <V>s</V> at entry <V>e</V>, with maintenance rate <V>mm</V>, the liquidation price is:
       </P>
       <Formula label="liquidation prices" caption="Long on the left, short on the right.">
         <V>P</V>
