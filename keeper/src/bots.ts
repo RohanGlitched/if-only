@@ -14,7 +14,8 @@
 //
 // Env: BOTS_DIR (keys/bots), KEEPER_KEYPAIR (pays for top-ups), FAUCET_KEYPAIR (test-USDC mint authority),
 //      BOT_MIN_S (20), BOT_MAX_S (60), BOT_FLASH_N (2), BOT_HOURLY_N (2), BOT_DAILY_N (4), BOT_OTHER_N (3),
-//      BOT_FAIR_BAND (0.006), BOT_MODEL_WRITE_S (60), BOT_MODEL_DRY=1 (no Firestore writes).
+//      BOT_FAIR_BAND (0.006), BOT_FAIR_URGENT (0.04), BOT_FAIR_MAX_USD (60000), BOT_MODEL_WRITE_S (60),
+//      BOT_MODEL_DRY=1 (no Firestore writes), BOT_MODEL_ONCE=1 (print the models and exit).
 import * as fs from "fs";
 import * as path from "path";
 import { Keypair, PublicKey, TransactionInstruction } from "@solana/web3.js";
@@ -44,6 +45,8 @@ const N_OTHER = Number(process.env.BOT_OTHER_N ?? 3);
 const FAIR_BAND = Number(process.env.BOT_FAIR_BAND ?? 0.006);
 /** Largest single fair-keeper swap, USD of the paid conditional dollar. */
 const FAIR_MAX_USD = Number(process.env.BOT_FAIR_MAX_USD ?? 60_000);
+/** Gap that takes every step until closed; smaller gaps get every other step (plus 40% of the rest), leaving room for quotes. */
+const FAIR_URGENT = Number(process.env.BOT_FAIR_URGENT ?? 0.04);
 const MODEL_WRITE_S = Number(process.env.BOT_MODEL_WRITE_S ?? 60);
 const MODEL_DRY = process.env.BOT_MODEL_DRY === "1";
 const MIN_SOL = 0.006 * 1e9;
@@ -249,11 +252,11 @@ function swapTo(e: EventAccount, target: number, t: number): { dir: 0 | 1; amoun
 }
 
 /** The fair keeper: one exact swap to p_fair on the pool that needs it most, by a participating bot. */
-async function fairKeeperAct(live: Ev[]): Promise<{ b: Bot; act: Act } | null> {
+async function fairKeeperAct(live: Ev[]): Promise<{ b: Bot; act: Act; e: Ev } | null> {
   const t = nowS();
   const cands: { e: Ev; gap: number; score: number }[] = [];
   for (const e of live) {
-    if (e.id === REALITY_ID || e.a.status !== STATUS.OPEN || t >= swapStop(e.a) - 15) continue;
+    if (e.id === REALITY_ID || e.a.status !== STATUS.OPEN || t >= swapStop(e.a) - 15 || isStale(e)) continue;
     const md = models.get(Number(e.id));
     if (!md) continue;
     const gap = md.target.pPool - poolPrice(e.a as any);
@@ -294,6 +297,7 @@ async function fairKeeperAct(live: Ev[]): Promise<{ b: Bot; act: Act } | null> {
       ixs.push(await sdk.swapIx(b.kp.publicKey, e.id, plan.dir, amountIn, minOut, e.a));
       return {
         b,
+        e,
         act: {
           ixs,
           cu: 500_000,
@@ -430,13 +434,19 @@ async function mergeAct(b: Bot, e: Ev, a: WorldAccount): Promise<Act | null> {
 
 // ------------------------------------------------------------------ scheduler
 
-async function run(b: Bot, act: Act) {
+/** Events whose oracle was stale on the last try (devnet Pyth feeds lag by minutes at times): skipped for 60 s. */
+const staleUntil = new Map<string, number>();
+const isStale = (e: Ev) => (staleUntil.get(String(e.id)) ?? 0) > nowS();
+
+async function run(b: Bot, act: Act, e?: Ev) {
   try {
     const ixs = act.cu ? [computeBudgetIx(act.cu), ...act.ixs] : act.ixs;
     const sig = await send(ixs, [b.kp]);
     log(`${b.p.name}: ${act.what}`, sig.slice(0, 10));
   } catch (err) {
-    log(`${b.p.name}: ${act.what} failed`, errMsg(err));
+    const m = errMsg(err);
+    if (e && /StalePrice/.test(m)) staleUntil.set(String(e.id), nowS() + 60);
+    log(`${b.p.name}: ${act.what} failed`, m);
   }
 }
 
@@ -451,13 +461,13 @@ async function step() {
   {
     const urgent = live.some((e) => {
       const md = models.get(Number(e.id));
-      return md && Math.abs(md.target.pPool - poolPrice(e.a as any)) > 3 * FAIR_BAND;
+      return md && Math.abs(md.target.pPool - poolPrice(e.a as any)) > FAIR_URGENT;
     });
     if (urgent || !lastWasFair || Math.random() < 0.4) {
       const fk = await fairKeeperAct(live);
       if (fk) {
         lastWasFair = true;
-        return run(fk.b, fk.act);
+        return run(fk.b, fk.act, fk.e);
       }
     }
     lastWasFair = false;
@@ -467,6 +477,7 @@ async function step() {
   const cands: { b: Bot; e: Ev; w: number }[] = [];
   for (const e of live) {
     if (e.id !== REALITY_ID && !models.has(Number(e.id))) continue; // no model, no quotes
+    if (isStale(e)) continue;
     const span = Number(big(e.a.resolveTs)) - t;
     const w = e.id === REALITY_ID ? 0.5 : span < 1800 ? 3 : span < 4 * 3600 ? 2 : 1.6;
     for (const b of participants(e)) {
@@ -507,7 +518,7 @@ async function step() {
       }
     }
     if (!act) continue;
-    return run(b, act);
+    return run(b, act, e);
   }
 }
 
