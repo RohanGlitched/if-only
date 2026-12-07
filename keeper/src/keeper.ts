@@ -303,6 +303,15 @@ async function recordResolution(e: Ev, sig: string) {
 /** Only the owner may land during the first 10 minutes after resolution (program LAND_OWNER_WINDOW). */
 const LAND_OWNER_WINDOW = 600;
 
+/**
+ * v4: an account with no positions in the winning world is landed in cash to the owner's USDC account (no
+ * Reality account, so the keeper pays no rent for it); otherwise its positions move into Reality.
+ */
+async function landFor(e: Ev, owner: PublicKey, reality?: EventAccount) {
+  const cashTo = typeof (sdk as any).cashLandTarget === "function" ? await (sdk as any).cashLandTarget(e.id, owner, e.a).catch(() => undefined) : undefined;
+  return cashTo ? (sdk as any).landIx(keeper.publicKey, e.id, owner, reality, e.a, { cashTo }) : sdk.landIx(keeper.publicKey, e.id, owner, reality);
+}
+
 async function landResolved(evs: Ev[]) {
   const reality = evs.find((x) => x.id === REALITY_ID)?.a;
   for (const e of evs) {
@@ -316,14 +325,14 @@ async function landResolved(evs: Ev[]) {
     for (let i = 0; i < open.length; i += 2) {
       const batch = open.slice(i, i + 2);
       try {
-        const ixs = await Promise.all(batch.map((x) => sdk.landIx(keeper.publicKey, e.id, x.account.owner, reality)));
+        const ixs = await Promise.all(batch.map((x) => landFor(e, x.account.owner, reality)));
         await send(ixs, [keeper], { cu: 400_000 });
         landed += batch.length;
       } catch (err) {
         // fall back to one at a time
         for (const x of batch) {
           try {
-            await send([await sdk.landIx(keeper.publicKey, e.id, x.account.owner, reality)], [keeper], { cu: 300_000 });
+            await send([await landFor(e, x.account.owner, reality)], [keeper], { cu: 300_000 });
             landed++;
           } catch (err2) {
             log(`land ${e.id}/${x.account.owner.toBase58().slice(0, 6)} failed`, errMsg(err2));

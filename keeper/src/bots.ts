@@ -83,7 +83,12 @@ const WORST_BPS = Number(process.env.BOT_WORST_BPS ?? 20);
 /** Program v4 is live (reprice_pool, vault_donate, prev_publish_time samples). */
 const V4 = process.env.IFONLY_V4 === "1" && typeof (sdk as any).repricePoolIx === "function";
 /** |p_pool − p_fair| above which the keeper re-centres a pool with reprice_pool (v4; no fee, so tighter than FAIR_BAND). */
-const REPRICE_BAND = Number(process.env.BOT_REPRICE_BAND ?? 0.002);
+const REPRICE_BAND = Number(process.env.BOT_REPRICE_BAND ?? 0.003);
+/** Flash pools move with every tick of spot: a wider band and a per-event pause keep the keeper's fees small. */
+const REPRICE_BAND_FLASH = Number(process.env.BOT_REPRICE_BAND_FLASH ?? 0.008);
+const REPRICE_MIN_S = Number(process.env.BOT_REPRICE_MIN_S ?? 60);
+const REPRICE_MIN_S_FLASH = Number(process.env.BOT_REPRICE_MIN_S_FLASH ?? 20);
+const lastReprice = new Map<string, number>();
 const MIN_SOL = 0.006 * 1e9;
 const USDC_FLOOR = 3_000n * USD;
 const USDC_TOPUP = 25_000n * USD;
@@ -410,7 +415,11 @@ async function repriceOnce(live: Ev[], max = 3): Promise<number> {
     const md = models.get(Number(e.id));
     if (!md) continue;
     const gap = md.target.pPool - poolPrice(e.a as any);
-    if (Math.abs(gap) < REPRICE_BAND) continue;
+    const flash = isFlash(e);
+    // a gap past 4 points is fixed at once; smaller ones wait out the per-event pause
+    const since = t - (lastReprice.get(String(e.id)) ?? 0);
+    if (Math.abs(gap) < (flash ? REPRICE_BAND_FLASH : REPRICE_BAND)) continue;
+    if (Math.abs(gap) < 0.04 && since < (flash ? REPRICE_MIN_S_FLASH : REPRICE_MIN_S)) continue;
     cands.push({ e, target: md.target.pPool, gap });
   }
   cands.sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
@@ -420,6 +429,7 @@ async function repriceOnce(live: Ev[], max = 3): Promise<number> {
     try {
       const sig = await send([await (sdk as any).repricePoolIx(keeper.publicKey, c.e.id, bps)], [keeper], { cu: 300_000 });
       n++;
+      lastReprice.set(String(c.e.id), nowS());
       log(`reprice #${c.e.id} ${poolPrice(c.e.a as any).toFixed(4)} → ${(bps / 1e4).toFixed(4)} (p_fair ${c.target.toFixed(4)})`, sig.slice(0, 10));
     } catch (err) {
       const m = errMsg(err);
