@@ -21,8 +21,8 @@ const QA: { q: string; a: React.ReactNode }[] = [
     q: "Who resolves events?",
     a: (
       <>
-        Price events resolve themselves: after the resolve time anyone can call resolution, and the program reads the Pyth price sample in the five minutes after it. Events such as the Fed decision are resolved by the If Only team&apos;s admin key,
-        which also holds the program&apos;s upgrade authority on devnet. The{" "}
+        Price events resolve themselves: after the resolve time anyone can call resolution, and the program uses the first Pyth update at or after that time (or the earliest stored sample within five minutes). Events such as the Fed decision are resolved by an allowlisted resolver, the If Only admin or keeper key;
+        the admin key also holds the program&apos;s upgrade authority on devnet, with no timelock yet. The{" "}
         <Link href="/docs#risks" className="link">
           risks page
         </Link>{" "}

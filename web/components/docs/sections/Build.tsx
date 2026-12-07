@@ -289,17 +289,17 @@ export function RisksSection() {
             type: "Prices",
             desc: (
               <>
-                Prices come from Pyth. The program rejects prices older than <Staleness />. If no fresh price is available, the action waits for one instead of using an old price.
+                Prices come from Pyth. The program rejects prices older than <Staleness />, and actions that add risk also need a confidence interval within 2% of the price. While the devnet ETH feed runs stale, ETH branch markets are reduce-only.
               </>
             ),
           },
-          { name: "Price events", type: "Events", desc: "Resolve from Pyth with no resolver: after the resolve time anyone can call resolution, and the program reads the price at that time." },
+          { name: "Price events", type: "Events", desc: "Resolve from Pyth with no resolver: after the resolve time anyone can call resolution, and the program uses the first Pyth update at or after the resolve time when one is posted, otherwise the earliest stored sample within 300 seconds of it." },
           {
             name: "Macro events",
             type: "Events",
             desc: (
               <>
-                The Fed and CPI events are resolved from their public source by the If Only admin key <AdminKey />. Listings are curated during the beta, and public creators fund their own pools with a slashable bond.
+                Manual events, such as the Fed and CPI decisions, can only be resolved by an allowlisted resolver: the admin <AdminKey /> or the keeper. If the resolver has not acted 24 hours after the resolve time, the admin may. Listings are curated during the beta.
               </>
             ),
           },
@@ -308,8 +308,8 @@ export function RisksSection() {
             type: "Trust",
             desc: (
               <>
-                On devnet the admin key <AdminKey /> sets parameters, resolves macro events, can allow manual price posts and can move vault allocations. The program&apos;s upgrade authority is <UpgradeAuthority />. For mainnet: a
-                multisig with a timelock, and an external audit.
+                On devnet the admin key <AdminKey /> sets parameters and oracles, resolves macro events, can slash a creator&apos;s bond and can move vault allocations. These powers have no timelock today. The program&apos;s upgrade
+                authority is <UpgradeAuthority />. For mainnet: a multisig with a timelock, and an external audit.
               </>
             ),
           },

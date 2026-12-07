@@ -381,9 +381,9 @@ export function CreateEvent() {
         <div className="rounded-[14px] border border-line p-5">
           <div className="text-sm font-medium text-ink">Why listings are curated, and the bond</div>
           <p className="mt-2 text-sm leading-[22px] text-ink-2">
-            A public event needs money in its pool and an honest resolution. On chain, a public creator funds their own pool rather than the World Vault, and posts a bond of{" "}
-            <span className="num text-ink">{bond != null ? usd(bond, 0) : "—"}</span> (read from the Config account) that can be slashed if the event is resolved against its source. While that path is reviewed, this site lists events
-            by curation.
+            A public event needs money in its pool and an honest resolution. In the program, a public creator funds the pool and allocation from their own USDC (the World Vault puts in nothing), a manual event must name an
+            allowlisted resolver, and the creator posts a bond of <span className="num text-ink">{bond != null ? usd(bond, 0) : "—"}</span> (read from the Config account) that the admin can slash while the event is open and for 24 hours
+            after it resolves. Public creation is switched off on devnet for now, so this site lists events by curation and reviews proposals.
           </p>
           <div className="mt-5 text-sm font-medium text-ink">What a creator earns</div>
           <p className="mt-2 text-sm leading-[22px] text-ink-2">

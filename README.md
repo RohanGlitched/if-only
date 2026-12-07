@@ -84,13 +84,13 @@ The keeper and bots need their own keys and a Google Cloud project for the index
 Judges' first round found real problems, and the program was changed for them (v2, regression tests in `tests/security.ts`):
 
 - **Integer casts.** A swap with an amount of 2^63 or more could mint balance. Every u64 is now converted with checks, and each handler asserts that ledgers and escrow still balance. Swaps are capped at 4x the pool's reserves.
-- **Public events.** Anyone could create a vault-funded event at any odds and resolve it themselves. Public creators now fund their own pool, post a slashable bond, cannot pick extreme odds or themselves as resolver, and `max_alloc_public` is 0 on devnet. This site lists events by curation; the events page takes proposals.
+- **Public events.** Anyone could create a vault-funded event at any odds and resolve it themselves. Public creators now fund their pool and allocation from their own USDC, manual events need an allowlisted resolver, and the admin can slash the creator's bond until 24 hours after resolution. Public creation is off on devnet (`max_alloc_public = 0`); this site lists events by curation and the events page takes proposals.
 - **Margin and liquidation.** Equity is valued at the price a position can close at, liquidation uses the oracle price within the premium cap, and a second account can no longer trade a victim into liquidation.
-- **Oracle.** Prices older than 120 seconds, or with a wide confidence interval, block anything that adds risk (600 seconds for closing). Price events resolve from a canonical Pyth update.
-- **Landing and the vault.** Debt is carried into Reality instead of forgiven, idle accounts cannot block `land_vault`, LP shares lock for an hour after a deposit, and oracle-event swaps stop in the last quarter of a pool's life. An oracle event cannot list its own condition asset as a market.
+- **Oracle.** Prices older than 120 seconds, or with a confidence interval wider than 2%, block anything that adds risk; 600 seconds applies to risk-reducing actions and liquidations. While the devnet ETH feed runs stale, ETH branch markets are reduce-only. Price events resolve from the first Pyth update at or after the resolve time when one is posted, otherwise from the earliest stored sample within 300 seconds.
+- **Landing and the vault.** Debt is carried into Reality instead of forgiven, idle accounts cannot block `land_vault`, a resolved event's expected result joins the vault's book value until it lands, LP shares lock for an hour after a deposit, and oracle-event swaps stop in the last quarter of a pool's life. An oracle event cannot list its own condition asset as a market.
 - **Relayer and faucet.** The relayer co-signs only an allowlist of user instructions, with capped compute, and both are rate limited in Firestore.
 
-**Keys and trust (devnet).** One admin key sets parameters, resolves the Fed and CPI events, receives protocol fees and holds the program's upgrade authority. The plan for mainnet is a multisig with a timelock and an external audit. Nothing here is audited, and nothing has cash value.
+**Keys and trust (devnet).** One admin key sets parameters and oracles, resolves the Fed and CPI events (with the keeper, the only allowlisted resolvers), can slash bonds, receives protocol fees and holds the program's upgrade authority. Admin powers have no timelock today. The plan for mainnet is a multisig with a timelock and an external audit. Nothing here is audited, and nothing has cash value.
 
 ## House market makers
 

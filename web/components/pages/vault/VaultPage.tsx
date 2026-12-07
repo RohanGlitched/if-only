@@ -166,7 +166,7 @@ export function VaultPage() {
         <dl className="grid gap-px overflow-hidden rounded-[14px] border border-line bg-line md:grid-cols-2">
           {[
             ["Traders can win", "The vault is the counterparty to every position. When traders profit in the world that happens, the vault pays them from its balance in that world."],
-            ["Allocations are locked per event", "Dollars allocated to an event return to the free balance only after the event resolves and every position has landed."],
+            ["Allocations are locked per event", "Dollars allocated to an event return to the free balance when the event lands. From resolution until then, the event's expected result is already counted in the share price."],
             ["Withdrawals use free USDC", "You can withdraw shares against the free part of the vault. If most of the vault is allocated, a withdrawal can wait for the next events to land."],
             ["The odds pools cost something", "The vault seeds every odds pool. Traders who move the odds toward the real outcome are paid from those reserves, the usual cost of always quoting. Fees are meant to cover it over many events."],
             ["Who holds the keys", "On devnet one admin key resolves the Fed and CPI events, sets parameters and holds the program's upgrade authority. Price events resolve from Pyth with no resolver. The mainnet plan is a multisig with a timelock."],
@@ -350,7 +350,7 @@ function DepositPanel({ sharePrice }: { sharePrice: number | null }) {
         {!acct.address ? "Connect to deposit" : side === "deposit" ? (n > 0 ? `Deposit ${usd(n, 2)}` : "Enter an amount") : n > 0 ? "Withdraw shares" : "Enter shares"}
       </Button>
       <p className="mt-3 text-xs leading-[18px] text-ink-3">
-        Practice USDC on devnet; the relayer pays the network fee. Shares track the vault&apos;s book value.
+        Practice USDC on devnet; the relayer pays the network fee. Shares track the vault&apos;s book value and lock for one hour after each deposit.
         {side === "withdraw" && lockLeft > 0 ? ` A new deposit can be withdrawn after an hour; about ${Math.ceil(lockLeft / 60)} minutes to go.` : ""}
       </p>
     </form>

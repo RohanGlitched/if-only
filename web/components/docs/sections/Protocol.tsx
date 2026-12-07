@@ -142,7 +142,7 @@ export function InstructionsSection() {
             ),
           },
           { name: "liquidate", type: "Anyone", desc: "Closes a world's positions when its equity is below maintenance. Pays the penalty to the vault and a fifth of it to the caller." },
-          { name: "resolve_oracle", type: "Anyone", desc: "After resolve_ts: reads the first history sample in [resolve_ts, resolve_ts + 300] and compares it to the threshold." },
+          { name: "resolve_oracle", type: "Anyone", desc: "After resolve_ts: compares the threshold with the first Pyth update at or after resolve_ts when one is posted, otherwise with the earliest stored sample in [resolve_ts, resolve_ts + 300]." },
           { name: "resolve_manual", type: "Resolver", desc: "After resolve_ts, by the resolver named at creation." },
           { name: "land", type: "Anyone", desc: "Moves an owner's winning-world balance (minus 2 bps) and positions into their Reality account at entry prices." },
           { name: "land_vault", type: "Anyone", desc: "Once every account has landed: moves the vault, protocol and creator balances and the escrow remainder to Reality." },
@@ -192,14 +192,14 @@ export function OracleSection() {
           decimals using the exponent.
         </LI>
         <LI>
-          A price older than the configured limit is rejected: <Staleness />.
+          A price older than the configured limit is rejected: <Staleness />. Actions that add risk also need a confidence interval within 2% of the price. On devnet the sponsored ETH feed often runs 120 to 170 seconds old, so while it does, ETH branch markets are reduce-only.
         </LI>
         <LI>
           Each oracle keeps a ring buffer of the last 128 samples. A new sample is added when the publish time is more than 5 seconds after the last one, during any instruction that reads the price and through the permissionless{" "}
           <C>sample</C> crank.
         </LI>
         <LI>
-          Oracle events resolve from that history: the first sample with a timestamp from <C>resolve_ts</C> to <C>resolve_ts + 300</C> decides the outcome. If the keeper is briefly away, anyone can call <C>sample</C> to fill the window.
+          Oracle events resolve from the first Pyth update at or after <C>resolve_ts</C> when one is posted with the call. Otherwise the earliest stored sample from <C>resolve_ts</C> to <C>resolve_ts + 300</C> decides the outcome; if the keeper is briefly away, anyone can call <C>sample</C> to fill the window.
         </LI>
       </UL>
     </DocSection>
