@@ -113,3 +113,45 @@ export function rentUsd(lamports: number | null | undefined, solUsd: number | nu
   const sol = lamports / LAMPORTS;
   return { sol, usd: solUsd ? sol * solUsd : null };
 }
+
+/**
+ * The take that actually settles. A fee is booked inside a world and only the world that happens pays out, so the
+ * fees a business keeps are the odds-weighted ones. Effective bps = odds-weighted fees ÷ reported volume; the team's
+ * part is the protocol share plus the creator share it keeps while it lists every event.
+ */
+export interface EffectiveTake {
+  /** odds-weighted fees per dollar of reported volume, in bps */
+  bps: number;
+  /** the team's part of that, in bps */
+  teamBps: number;
+  /** the share of each fee the team keeps (protocol + creator kept) */
+  teamShare: number;
+}
+
+export function effectiveTake(weightedFees: number, volume: number, p: FeeParams, creatorToTeam = 1): EffectiveTake | null {
+  if (!(volume > 0) || !(weightedFees >= 0)) return null;
+  const bps = (weightedFees / volume) * 10_000;
+  const teamShare = p.split.protocol + p.split.creator * Math.max(0, Math.min(1, creatorToTeam));
+  return { bps, teamBps: bps * teamShare, teamShare };
+}
+
+/**
+ * Daily volume at which the team's effective take covers a monthly cost plus the network fee of each relayed trade.
+ * Null when each traded dollar loses money after network cost.
+ */
+export function breakEvenAtTake(teamBps: number, monthlyCost: number, avgTrade: number, relayLamports: number, solUsd: number): number | null {
+  const netPerDollar = avgTrade > 0 ? ((relayLamports / LAMPORTS) * solUsd) / avgTrade : 0;
+  const perDollar = teamBps / 10_000 - netPerDollar;
+  return perDollar > 0 ? monthlyCost / 30 / perDollar : null;
+}
+
+/** The ramped swap fee: base at pool open, rising to the cap at resolution (v3 Config). Flat when no ramp is set. */
+export function swapFeeRange(c: Pick<Config, "swapFeeBps" | "swapFeeRampPct" | "swapFeeMaxBps"> | null | undefined): { open: number; max: number } {
+  const open = c?.swapFeeBps ?? 30;
+  // v3 is live with a 200% ramp to 90 bps; an older decoder that leaves the fields undefined still reads v3
+  const ramp = c?.swapFeeRampPct ?? 200;
+  const cap = c?.swapFeeMaxBps ?? 90;
+  if (!ramp && !cap) return { open, max: open };
+  const ramped = open * (1 + ramp / 100);
+  return { open, max: Math.max(open, cap > 0 ? Math.min(cap, ramped) : ramped) };
+}

@@ -1,14 +1,15 @@
 "use client";
 
-import { useState } from "react";
-import { LandingSection } from "./Section";
+import { useEffect, useState } from "react";
 import { useData } from "@/components/data/DataProvider";
 import { ButtonLink, Segmented, Skeleton, Term } from "@/components/ui/primitives";
-import { usd } from "@/lib/format";
+import { compactUsd, usd } from "@/lib/format";
 import { LABEL, TIP, useProof } from "@/lib/proof";
 import { useFacts } from "./WhySolana";
 import { TEAM_CUT, PHOENIX_PLANNED, rentLine } from "@/lib/copy";
-import { rentUsd } from "@/lib/economics";
+import { breakEvenAtTake, effectiveTake, feeParams, rentUsd, swapFeeRange } from "@/lib/economics";
+import { asModel, referenceDemand, type VenueDemand } from "@/lib/modelView";
+import { useStatsSummary } from "@/lib/statsSummary";
 import { RELAYER_PAYS_RENT } from "@/lib/data/rent";
 import { WhyNowDemand } from "./WhyNowDemand";
 import { HouseShareLine } from "@/components/pages/stats/StatsPage";
@@ -35,7 +36,7 @@ const PLAN = [
   },
   {
     title: "Moat",
-    body: "Code can be copied. What compounds: the only history of conditional prices (SOL if the Fed hikes) that grows with every event; vault and catalogue liquidity that deepen together; and the SDK inside other venues, which routes their flow here.",
+    body: "Code can be copied. What compounds: a growing history of conditional prices (SOL if the Fed hikes) that gets deeper with every event; vault and catalogue liquidity that deepen together; and the SDK inside other venues, which routes their flow here.",
   },
   {
     title: "Go to market",
@@ -54,7 +55,7 @@ export function Business() {
   const cfg = snapshot?.config;
   const split = cfg?.feeSplit ?? { vault: 70, protocol: 20, creator: 10 };
   const taker = cfg?.takerFeeBps ?? 6;
-  const swap = cfg?.swapFeeBps ?? 30;
+  const swapFee = swapFeeRange(cfg);
   const sol = snapshot?.oracles.find((o) => o.assetId === 0)?.price;
   const [size, setSize] = useState<(typeof SIZES)[number]>(1_000);
 
@@ -66,16 +67,17 @@ export function Business() {
   const protocol = (fee * split.protocol) / 100;
 
   return (
-    <LandingSection
-      id="business"
-      title="The business"
-      lede="Three fees, split by the program from the first trade: 70% to the World Vault, 20% to the protocol and 10% to the event's creator. No token and no emissions, and the protocol's share carries no market risk."
-      aside={
+    <section id="business" aria-labelledby="business-title" className="border-t border-line">
+      <BreakEvenBand />
+      <div className="mx-auto max-w-[1280px] px-4 pt-16 pb-20 md:px-6 md:pt-20 md:pb-28">
+      <div className="mb-12 flex flex-col gap-4 md:mb-14 md:flex-row md:items-baseline md:justify-between">
+        <p className="max-w-[64ch] text-base text-ink-2">
+          <span className="font-semibold text-ink">Three fees, split by the program from the first trade:</span> 70% to the World Vault, 20% to the protocol and 10% to the event&apos;s creator. No token and no emissions, and the protocol&apos;s share carries no market risk.
+        </p>
         <ButtonLink href="/stats" variant="secondary" size="sm">
           Open the stats
         </ButtonLink>
-      }
-    >
+      </div>
       <div className="grid gap-14 lg:grid-cols-[minmax(0,6fr)_minmax(0,6fr)] lg:gap-20">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -112,7 +114,8 @@ export function Business() {
             )}
           </dl>
           <p className="mt-4 text-xs leading-[18px] text-ink-3">
-            A {usd(size, 0)} odds swap pays {fmt((size * swap) / 10_000)} ({swap} bps), split the same way. A fee is booked in the world where it is paid and becomes USDC only if that world happens, which is why live revenue is
+            A {usd(size, 0)} odds swap pays {fmt((size * swapFee.open) / 10_000)} ({swapFee.open} bps) when its pool opens
+            {swapFee.max > swapFee.open ? `, rising steadily to ${fmt((size * swapFee.max) / 10_000)} (${Math.round(swapFee.max)} bps) at resolution` : ""}, split the same way. A fee is booked in the world where it is paid and becomes USDC only if that world happens, which is why live revenue is
             counted odds-weighted. {TEAM_CUT} {rentLine(rent?.sol ?? null, rent?.usd ?? null, RELAYER_PAYS_RENT)}
           </p>
         </div>
@@ -126,7 +129,7 @@ export function Business() {
             <div className="text-sm text-ink-2">
               <Term tip={TIP.feesWeighted}>{LABEL.feesWeighted}</Term>
             </div>
-            {proof ? <div className="num mt-1 text-3xl font-semibold text-ink">{usd(proof.fees.weighted, 2)}</div> : <Skeleton className="mt-2 h-10 w-48" />}
+            {proof ? <div className="display-num mt-1 text-[31px] text-ink">{usd(proof.fees.weighted, 2)}</div> : <Skeleton className="mt-2 h-10 w-48" />}
           </div>
           <div className="mt-6 flex h-2 w-full gap-[2px] overflow-hidden rounded-full" aria-hidden="true">
             <span className="h-full bg-ink" style={{ width: `${split.vault}%` }} />
@@ -164,6 +167,179 @@ export function Business() {
           </div>
         ))}
       </div>
-    </LandingSection>
+      </div>
+    </section>
+  );
+}
+
+const EXAMPLE_MONTHLY = 25_000;
+
+/** Kalshi and Polymarket volume for the open macro questions, from the published model's reference inputs. */
+function useVenueDemand(): { question: string; venues: VenueDemand[]; day: number }[] {
+  const { views } = useData();
+  const ids = views
+    .filter((v) => v.event.kind === "manual" && v.event.status === "open")
+    .map((v) => v.event.id)
+    .slice(0, 3)
+    .join(",");
+  const [rows, setRows] = useState<{ question: string; venues: VenueDemand[]; day: number }[]>([]);
+  useEffect(() => {
+    if (!ids) return;
+    let stop = false;
+    Promise.all(
+      ids.split(",").map((id) =>
+        fetch(`/api/indexer/model?event=${id}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((j) => {
+            const venues = referenceDemand(asModel(j)).filter((v) => v.volume24h !== null && v.volume24h > 0);
+            return { question: (j?.model?.question as string | undefined) ?? "", venues, day: venues.reduce((a, v) => a + (v.volume24h ?? 0), 0) };
+          })
+          .catch(() => ({ question: "", venues: [] as VenueDemand[], day: 0 })),
+      ),
+    ).then((r) => !stop && setRows(r.filter((x) => x.day > 0).sort((a, b) => b.day - a.day)));
+    return () => {
+      stop = true;
+    };
+  }, [ids]);
+  return rows;
+}
+
+const bpsText = (b: number) => `${b.toFixed(b < 10 ? 1 : 0)} bps`;
+
+/**
+ * The section's opener: break-even volume from the take that actually settles (odds-weighted fees over reported
+ * volume, live), against a monthly cost the visitor types, next to what the same macro questions trade elsewhere today.
+ */
+function BreakEvenBand() {
+  const { snapshot } = useData();
+  const proof = useProof();
+  const facts = useFacts();
+  const summary = useStatsSummary();
+  const demand = useVenueDemand();
+  const [cost, setCost] = useState(EXAMPLE_MONTHLY.toLocaleString("en-US"));
+  const monthly = Math.max(0, Number(cost.replace(/[^0-9.]/g, "")) || 0);
+  const p = feeParams(snapshot?.config);
+  const take = proof ? effectiveTake(proof.fees.weighted, proof.volume, p) : null;
+  const sol = snapshot?.oracles.find((o) => o.assetId === 0)?.price ?? 0;
+  const lamports = facts?.relayed_trade?.fee_lamports ?? facts?.fee_lamports_median ?? 0;
+  const avgTrade = summary?.lifetime && summary.lifetime.trades > 0 ? summary.lifetime.volume / summary.lifetime.trades : 1_000;
+  const be = take ? breakEvenAtTake(take.teamBps, monthly, avgTrade, lamports, sol) : null;
+  const top = demand[0] ?? null;
+  const ratio = be && top ? top.day / be : null;
+  const isExample = Math.abs(monthly - EXAMPLE_MONTHLY) < 1;
+
+  return (
+    <div className="relative overflow-hidden border-b border-line bg-[color:color-mix(in_srgb,var(--surface)_55%,transparent)]">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(40% 90% at 0% 0%, var(--yes-glow), transparent 70%), radial-gradient(40% 90% at 100% 100%, var(--no-glow), transparent 70%)", opacity: 0.6 }} />
+      <div className="relative mx-auto grid max-w-[1280px] gap-10 px-4 py-16 md:px-6 md:py-20 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-ink-2">The business</p>
+          <h2 id="business-title" className="display mt-3 text-[25px] text-balance text-ink md:text-[39px]">
+            {be ? (
+              <>
+                Breaks even at <span className="num">{compactUsd(be)}</span> of volume a day.
+              </>
+            ) : (
+              "Break-even, from the take that actually settles."
+            )}
+          </h2>
+          <p className="mt-5 max-w-[60ch] text-base text-ink-2">
+            A fee is booked inside a world, and only the world that happens pays out. So the take that counts is the odds-weighted one:{" "}
+            {take ? (
+              <>
+                <span className="num font-semibold text-ink">{bpsText(take.bps)}</span> of reported volume so far, of which the team keeps{" "}
+                <span className="num font-semibold text-ink">{bpsText(take.teamBps)}</span> (the protocol&apos;s {Math.round(p.split.protocol * 100)}% plus the creator&apos;s {Math.round(p.split.creator * 100)}%, while the team lists
+                every event).
+              </>
+            ) : (
+              <Skeleton className="inline-block h-5 w-40 align-middle" />
+            )}
+          </p>
+          {top && (
+            <div className="mt-8 max-w-[640px]">
+              <p className="text-sm text-ink-2">
+                <span className="text-ink">{top.question}</span> traded{" "}
+                {top.venues.map((v, i) => (
+                  <span key={v.venue}>
+                    {i > 0 && " and "}
+                    <a href={v.page} target="_blank" rel="noreferrer" className="link num text-ink">
+                      {compactUsd(v.volume24h)}
+                    </a>{" "}
+                    on {v.venue}
+                    {v.unit.startsWith("contracts") ? " ($1 contracts)" : ""}
+                  </span>
+                ))}{" "}
+                in the last 24 hours.
+                {ratio !== null && ratio >= 1 ? ` That one question is ${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}× the break-even volume.` : ""}
+              </p>
+              {be && (
+                <figure className="mt-4" aria-label={`Break-even ${compactUsd(be)} a day against ${compactUsd(top.day)} traded in 24 hours`}>
+                  <DemandBar label="Break-even a day" value={be} max={Math.max(be, top.day)} tone="ink" />
+                  <DemandBar label="This question, 24 h elsewhere" value={top.day} max={Math.max(be, top.day)} tone="world" />
+                </figure>
+              )}
+            </div>
+          )}
+        </div>
+
+        <form className="min-w-0 self-start rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--bg)_55%,transparent)] p-5 backdrop-blur-sm md:p-6" onSubmit={(e) => e.preventDefault()} aria-label="Break-even calculator">
+          <label htmlFor="be-cost" className="flex items-baseline justify-between gap-3 text-sm">
+            <span className="font-medium text-ink">Monthly costs</span>
+            <span className="text-xs text-ink-3">{isExample ? "Example figure. Type your own" : "Your figure"}</span>
+          </label>
+          <div className="mt-2 flex h-14 items-center rounded-[8px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_70%,transparent)] px-4 focus-within:border-line-2">
+            <span className="display-num text-[25px] text-ink-3">$</span>
+            <input
+              id="be-cost"
+              inputMode="decimal"
+              value={cost}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/[^0-9]/g, "").slice(0, 10);
+                setCost(digits ? Number(digits).toLocaleString("en-US") : "");
+              }}
+              className="display-num ml-1 h-full w-full bg-transparent text-[25px] text-ink outline-none"
+            />
+          </div>
+          <p className="mt-2 text-xs text-ink-3">People, infrastructure, oracle and RPC plans. An assumption, not a figure from our books.</p>
+          <dl className="num mt-5 border-t border-line text-sm">
+            <BeRow k="Team take per $1,000 traded" v={take ? `$${((take.teamBps / 10_000) * 1000).toFixed(3)}` : "…"} />
+            <BeRow k="Network fee per relayed trade" v={lamports && sol ? `$${((lamports / 1e9) * sol).toFixed(4)}` : "…"} sub={`Average trade ${compactUsd(avgTrade)}${summary?.lifetime ? ", lifetime" : ", assumed"}`} />
+            <BeRow k="Break-even volume a day" v={be ? compactUsd(be) : monthly === 0 ? "$0" : "…"} strong />
+            <BeRow k="Break-even volume a month" v={be ? compactUsd(be * 30) : monthly === 0 ? "$0" : "…"} />
+          </dl>
+          <p className="mt-4 text-xs leading-[18px] text-ink-3">
+            The take is measured, not assumed: odds-weighted fees over all volume traded on devnet, read live from the program. It lifts later with an event-day taker fee on macro events and an integrator fee once the SDK ships.
+          </p>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function BeRow({ k, v, sub, strong }: { k: string; v: string; sub?: string; strong?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 border-b border-line py-3">
+      <dt className="min-w-0 text-ink-2">
+        {k}
+        {sub && <span className="block text-xs text-ink-3">{sub}</span>}
+      </dt>
+      <dd className={`shrink-0 text-right ${strong ? "text-base font-semibold text-ink" : "text-ink"}`}>{v}</dd>
+    </div>
+  );
+}
+
+function DemandBar({ label, value, max, tone }: { label: string; value: number; max: number; tone: "ink" | "world" }) {
+  const w = max > 0 ? Math.max(1.5, (value / max) * 100) : 0;
+  return (
+    <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 text-xs">
+      <span className="text-ink-2">{label}</span>
+      <span className="num text-ink">{compactUsd(value)}</span>
+      <span className="col-span-2 block h-2 overflow-hidden rounded-full bg-line">
+        <span
+          className="block h-full rounded-full"
+          style={{ width: `${w}%`, background: tone === "ink" ? "var(--ink)" : "linear-gradient(90deg, var(--yes), var(--no))" }}
+        />
+      </span>
+    </div>
   );
 }
