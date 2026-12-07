@@ -80,8 +80,8 @@ function World({
   const yes = tone === "yes";
   return (
     <div
-      className={`relative flex min-w-0 flex-col justify-between overflow-hidden p-5 transition-[flex-grow] duration-500 ease-out motion-reduce:transition-none md:p-6 ${yes ? "bg-yes-tint" : "bg-no-tint"}`}
-      style={{ flexGrow: share, flexBasis: 0 }}
+      className={`relative flex min-w-0 flex-col justify-between overflow-hidden p-5 transition-[flex-grow] duration-500 ease-out motion-reduce:transition-none sm:[flex:var(--g)_1_0%] md:p-6 ${yes ? "bg-yes-tint" : "bg-no-tint"}`}
+      style={{ ["--g" as string]: share }}
     >
       <span aria-hidden="true" className={`absolute inset-x-0 top-0 h-[2px] ${yes ? "bg-yes" : "bg-no"}`} />
       <div className="min-w-0">
@@ -91,7 +91,7 @@ function World({
         </div>
         <div className="num mt-0.5 text-xs text-ink-3">{odds(share)} chance</div>
       </div>
-      <dl className="mt-8 flex flex-col gap-3">
+      <dl className="mt-6 flex flex-col gap-3 sm:mt-8">
         <div>
           <dt className="text-xs text-ink-2">Margin you hold</dt>
           <dd className="num text-base font-medium text-ink">

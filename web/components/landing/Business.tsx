@@ -115,18 +115,18 @@ export function Business() {
             <span className="h-full bg-ink-2" style={{ width: `${split.protocol}%` }} />
             <span className="h-full flex-1 bg-ink-3" />
           </div>
-          <dl className="mt-4 grid grid-cols-3 gap-4">
+          <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
             {[
               { k: LABEL.protocol, tip: TIP.protocol, v: proof?.fees.protocol, dot: "bg-ink-2" },
               { k: LABEL.vault, tip: TIP.vault, v: proof?.fees.vault, dot: "bg-ink" },
               { k: LABEL.creator, tip: TIP.creator, v: proof?.fees.creator, dot: "bg-ink-3" },
             ].map((r) => (
-              <div key={r.k} className="min-w-0">
+              <div key={r.k} className="flex min-w-0 items-baseline justify-between gap-3 sm:block">
                 <dt className="flex items-center gap-2 text-xs text-ink-2">
                   <span className={`h-2 w-2 shrink-0 rounded-full ${r.dot}`} aria-hidden="true" />
                   <Term tip={r.tip}>{r.k}</Term>
                 </dt>
-                <dd className="num mt-1 text-base font-medium text-ink">{r.v != null ? usd(r.v, 2) : <Skeleton className="h-6 w-16" />}</dd>
+                <dd className="num text-base font-medium text-ink sm:mt-1">{r.v != null ? usd(r.v, 2) : <Skeleton className="h-6 w-16" />}</dd>
               </div>
             ))}
           </dl>

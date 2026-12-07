@@ -8,6 +8,7 @@
 import { PublicKey } from "@solana/web3.js";
 import { connection, json, programId, clientIp } from "@/lib/server/env";
 import { allow } from "@/lib/server/rateLimit";
+import { firestoreIndexer, firestoreIndexerOn } from "@/lib/data/indexerFirestore";
 
 export const dynamic = "force-dynamic";
 
@@ -93,6 +94,20 @@ async function measure(): Promise<Facts> {
     out.fee_lamports_median = median(fees);
     out.cu_median = median(cus);
     for (const [k, v] of Object.entries(per)) out.by_kind[k] = { n: v.fees.length, fee_lamports: median(v.fees) ?? 0, cu: median(v.cus) ?? 0 };
+  }
+
+  // Landing runs in bursts every 20 minutes, so recent signatures may hold none: find land transactions in the indexer.
+  if (!out.by_kind.Land && firestoreIndexerOn()) {
+    try {
+      const act = (await firestoreIndexer("activity", new URLSearchParams({ limit: "200" }))) as { rows?: { kind: string; sig: string }[] };
+      const sigs2 = [...new Set((act.rows ?? []).filter((r) => r.kind === "land").map((r) => r.sig))].slice(0, 6);
+      if (sigs2.length) {
+        const got = await conn.getTransactions(sigs2, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
+        const fees = got.filter((t) => t?.meta).map((t) => t!.meta!.fee);
+        const cus = got.map((t) => t?.meta?.computeUnitsConsumed).filter((x): x is number => typeof x === "number");
+        if (fees.length) out.by_kind.Land = { n: fees.length, fee_lamports: median(fees) ?? 0, cu: median(cus) ?? 0 };
+      }
+    } catch {}
   }
 
   if (progInfo && progInfo.owner.equals(LOADER) && progInfo.data.length >= 36) {

@@ -65,8 +65,8 @@ export function Footer() {
   return (
     <footer className="mt-auto border-t border-line bg-bg">
       <div className="mx-auto max-w-[1280px] px-4 pt-14 pb-10 md:px-6">
-        <div className="grid gap-10 md:grid-cols-[1.3fr_repeat(4,1fr)]">
-          <div className="max-w-[320px]">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-[1.3fr_repeat(4,1fr)]">
+          <div className="col-span-2 max-w-[320px] md:col-span-1">
             <Wordmark />
             <p className="mt-4 text-sm text-ink-2">
               Perps that only exist if an event happens. One dollar backs a position in each possible world, and the world that happens lands in the real market.
