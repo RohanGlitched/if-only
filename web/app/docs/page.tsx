@@ -5,6 +5,7 @@ import { DocsToc, MobileToc, type TocItem } from "@/components/docs/DocsNav";
 import { OverviewSection, MechanismSection } from "@/components/docs/sections/Intro";
 import { MathSection } from "@/components/docs/sections/MathSection";
 import { FeesSection, AccountsSection, InstructionsSection, OracleSection } from "@/components/docs/sections/Protocol";
+import { SolanaSection } from "@/components/docs/sections/Solana";
 import { ImpactApiSection, ApiSection, SdkSection, PracticeWalletSection, RisksSection, FaqSection } from "@/components/docs/sections/Build";
 
 export const metadata: Metadata = {
@@ -20,6 +21,7 @@ const TOC: TocItem[] = [
   { id: "accounts", label: "Program accounts" },
   { id: "instructions", label: "Instructions" },
   { id: "oracle", label: "Oracle" },
+  { id: "why-solana", label: "Why Solana" },
   { id: "impact-api", label: "Event Impact API" },
   { id: "api", label: "API reference" },
   { id: "sdk", label: "Branch Engine SDK" },
@@ -67,6 +69,7 @@ export default function DocsPage() {
           <AccountsSection />
           <InstructionsSection />
           <OracleSection />
+          <SolanaSection />
           <ImpactApiSection />
           <ApiSection />
           <SdkSection />

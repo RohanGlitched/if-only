@@ -53,3 +53,26 @@ export function UpgradeAuthority() {
     </>
   );
 }
+
+/** Measured chain figures for the docs' Why Solana section. */
+export function SolanaFigures() {
+  const f = useFacts();
+  const { snapshot } = useData();
+  const sol = snapshot?.oracles.find((o) => o.assetId === 0)?.price;
+  const usd = (l: number | null | undefined) => (l != null && sol ? `$${((l / 1e9) * sol).toFixed(4)}` : "—");
+  const rows: [string, string][] = [
+    ["Slot time now", f?.slot_time_s ? `${f.slot_time_s.toFixed(2)} s` : "—"],
+    ["Median fee, our trades", usd(f?.by_kind.Trade?.fee_lamports ?? f?.fee_lamports_median)],
+    ["Median fee, one landing", usd(f?.by_kind.Land?.fee_lamports)],
+  ];
+  return (
+    <div className="my-6 grid overflow-hidden rounded-[10px] border border-line bg-surface sm:grid-cols-3">
+      {rows.map(([k, v]) => (
+        <div key={k} className="border-b border-line px-4 py-3 last:border-b-0 sm:border-r sm:border-b-0 sm:last:border-r-0">
+          <div className="text-xs text-ink-2">{k}</div>
+          <div className="num mt-1 text-sm font-medium text-ink">{f ? v : <span className="skeleton block h-4 w-16" />}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
