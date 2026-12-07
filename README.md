@@ -10,11 +10,11 @@ A pm-AMM between the two dollars prices the event itself, so one product is both
 
 **Live:** https://ifonlymarkets.xyz
 **Program (devnet):** `HnUBnTfGvLezvU7VgsZu9y6bb3yhzK8CaMWrCkwh8ngt`
-**Android:** https://ifonlymarkets.xyz/android ([APK, release v1.0.0](https://github.com/RohanGlitched/if-only/releases/download/v1.0.0/if-only.apk))
+**Android:** https://ifonlymarkets.xyz/android ([APK, version 1.0.1](https://github.com/RohanGlitched/if-only/releases/download/v1.0.0/if-only.apk))
 
 ## Try it in 60 seconds
 
-1. Open https://ifonlymarkets.xyz and press **Connect**, then **Start with a practice wallet**. A key is created in your browser and the faucet sends 1,000 practice USDC. No SOL is needed: on program v3 the relayer pays every network fee and the rent for your trader accounts (it gets the rent back when an account closes), within its hourly budgets.
+1. Open https://ifonlymarkets.xyz and press **Connect**, then **Start with a practice wallet**. A key is created in your browser and the faucet sends 1,000 practice USDC. No SOL is needed: on program v4 the relayer pays every network fee and the rent for your trader accounts (it gets the rent back when an account closes), within its hourly budgets.
 2. Open the week-long flagship event, https://ifonlymarkets.xyz/trade/17: *Will BTC be at or above $48,080 at 00:00 UTC on Monday Dec 14?* SOL and ETH trade in each of its two worlds. On the ticket, choose **Split $100**: you now hold 100 YES$ and 100 NO$.
 3. Pick the **YES world** and open a long or a short on SOL. The ticket shows what happens to the trade in each world before you send it.
 4. Optional: **Buy odds** swaps NO$ for YES$ in the event's pool; **Merge** turns pairs back into USDC.
@@ -28,12 +28,12 @@ The Fed decision (event 8) resolves and lands on Dec 9 at 19:00 UTC (Dec 10, 00:
 | Step | What happens on chain |
 |---|---|
 | Split | `split` takes USDC into the event's escrow and credits one YES$ and one NO$ per dollar. Merge reverses it. |
-| Trade inside a world | `trade` opens a branch perp on SOL, BTC or ETH inside one world, margined only by that world's dollars. Price = Pyth spot × (1 + skew / skew scale), with a 15% premium cap. |
+| Trade inside a world | `trade_v2` opens a branch perp on SOL, BTC or ETH inside one world, margined only by that world's dollars. Price = Pyth spot × (1 + skew / skew scale), with a 15% premium cap. |
 | Buy odds | `swap` trades YES$ against NO$ in a dynamic pm-AMM (Paradigm's construction). Its price is the probability of YES. On price events, swaps stop in the last quarter of the pool's life, at least 5 minutes and at most 2 hours before resolution. |
 | Resolve | Price events resolve from Pyth's canonical update, the one print with `prev_publish_time < resolve_ts ≤ publish_time`. Program v4 resolves at once when that update is stored as a sample (samples now record `prev_publish_time`) or passed in. Otherwise, from `resolve_ts + 300 s`, the program uses the earliest stored sample at or after `resolve_ts`. Devnet's sponsored Pyth feeds are pushed every 10–20 s, so the canonical update is often not in the feed and the fallback decides; each event's path is in `/api/v1/events` (`resolution.path`). If nobody has resolved an hour after `resolve_ts`, the admin may resolve it by hand. The Fed and CPI events resolve from their public source by an allowlisted resolver key (see Keys and trust). |
 | Land | `land` moves each winning-world account into Reality at entry prices (2 bps). The losing world is void. For the first 10 minutes after resolution only the account's owner can land it; after that anyone can, and the keeper lands every account. |
 
-The **World Vault** is the counterparty to every branch trade in both worlds and seeds every odds pool. Fees are 6 bps per branch trade, 30 bps per odds swap when its pool opens (rising linearly to 90 bps at resolution, `swap_fee_ramp_pct 200`, `swap_fee_max_bps 90`) and 2 bps per landing, split by the program 70% to the vault, 20% to the protocol and 10% to the event creator. The team creates every listed event today, so during the curated beta both the protocol's 20% and the creator's 10% go to the team. A fee is booked in the world where it is paid, so revenue is counted odds-weighted: `p · fees_yes + (1 − p) · fees_no`.
+The **World Vault** is the counterparty to every branch trade in both worlds and seeds every odds pool. Fees are 6 bps per branch trade, 30 bps per odds swap when its pool opens (rising linearly toward a 90 bps cap, `swap_fee_ramp_pct 200`, `swap_fee_max_bps 90`; price-event pools stop swaps a quarter of their life early, so they top out near 75 bps) and 2 bps per landing, split by the program 70% to the vault, 20% to the protocol and 10% to the event creator. The team creates every listed event today, so during the curated beta both the protocol's 20% and the creator's 10% go to the team. A fee is booked in the world where it is paid, so revenue is counted odds-weighted: `p · fees_yes + (1 − p) · fees_no`.
 
 ## Why Solana
 
@@ -56,7 +56,7 @@ The **World Vault** is the counterparty to every branch trade in both worlds and
 | SDK | `sdk/` | TypeScript: IDL, PDAs, decoders, instruction builders, and the pm-AMM and perp math matching the program. Import it from the repo (`./sdk/src`); it is not on npm. |
 | Web | `web/` | Next.js app: landing, terminal, events, portfolio, vault, stats, docs, the public Event Impact API (`/api/v1/*`), the practice-wallet faucet and the fee relayer. |
 | Keeper | `keeper/` | Services on a VM: oracle samples every 10 s, resolution, the landing crank, liquidations, rolling 20-minute events, the house market makers, and a Firestore indexer for history. |
-| Android | `android/` | Native Kotlin and Jetpack Compose app with Mobile Wallet Adapter and a Keystore-sealed practice wallet. Signed release v1.0.0: [if-only.apk](https://github.com/RohanGlitched/if-only/releases/download/v1.0.0/if-only.apk), SHA-256 `fe32d9b8adf2feb04c809e63ecac3cb29c630163e0a3fdbe75acbd186f4a73b1`; install steps and the signing certificate at https://ifonlymarkets.xyz/android. |
+| Android | `android/` | Native Kotlin and Jetpack Compose app with Mobile Wallet Adapter and a Keystore-sealed practice wallet. Signed release, version 1.0.1: [if-only.apk](https://github.com/RohanGlitched/if-only/releases/download/v1.0.0/if-only.apk), SHA-256 `fe32d9b8adf2feb04c809e63ecac3cb29c630163e0a3fdbe75acbd186f4a73b1`; install steps and the signing certificate at https://ifonlymarkets.xyz/android. |
 
 ## Addresses (devnet)
 

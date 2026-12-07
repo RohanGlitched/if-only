@@ -236,7 +236,7 @@ export function OneDollar() {
                 <p className="mt-2 text-xs text-ink-3">
                   {both
                     ? "One deposit backs both. One position lands; the other was never needed."
-                    : `Swap your NO$ for YES$ in the pool: about 1 / p = ${(1 / p).toFixed(2)}x at ${odds(p)}, before the swap fee (0.30% at open, rising to 0.90% at resolution) and ${(quote.impact * 100).toFixed(2)}% price impact.`}
+                    : `Swap your NO$ for YES$ in the pool: about 1 / p = ${(1 / p).toFixed(2)}x at ${odds(p)}, before the swap fee (0.30% at open, rising toward a 0.90% cap) and ${(quote.impact * 100).toFixed(2)}% price impact.`}
                 </p>
               </div>
             </div>

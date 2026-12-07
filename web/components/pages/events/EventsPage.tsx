@@ -18,6 +18,7 @@ import { impactText, PERP_ODDS_HIDDEN, RESOLUTION_PATH_NOTE, RESOLUTION_PATH_SHO
 import { asModel, macroVerdict, showPerpOdds } from "@/lib/modelView";
 import { swapCloseTs, closedOddsNote } from "@/lib/apiOdds";
 import { HOUSE_MM } from "@/lib/site";
+import { heroMarket, isPlausible } from "@/lib/hero";
 import { shortAddr } from "@/lib/format";
 import { ResolutionSteps } from "./ResolutionSteps";
 
@@ -45,17 +46,26 @@ export function weightedVolume(v: EventView): number {
 }
 
 /**
- * The featured event: a two-sided flagship (odds between 20% and 80%) with a believable world gap, most traded
- * first. Falls back to any two-sided open event, then to the most traded one.
+ * The featured event, by the hero's showcase rule (both worlds traded, a world gap under 8%, odds 10–90%): flagships
+ * first, then oracle events, most traded first. Falls back to any two-sided open event, then to the most traded one.
  */
-function pickFeatured(events: EventView[], flagship: number[]): EventView | null {
+function pickFeatured(events: EventView[], flagship: number[]): { v: EventView; mi: number | null } | null {
   const open = events.filter((v) => v.event.status === "open" && v.tradable);
-  const two = (v: EventView) => v.pAmm != null && v.pAmm >= 0.2 && v.pAmm <= 0.8;
   const byVol = (a: EventView, b: EventView) => b.volume - a.volume;
-  const flag = open.filter((v) => flagship.includes(v.event.id) && two(v)).sort(byVol);
-  if (flag[0]) return flag[0];
-  const any = open.filter(two).sort((a, b) => Number(b.event.kind === "oracle") - Number(a.event.kind === "oracle") || byVol(a, b));
-  return any[0] ?? open.sort(byVol)[0] ?? null;
+  const calm = open.filter(isPlausible).sort((a, b) => Number(flagship.includes(b.event.id)) - Number(flagship.includes(a.event.id)) || Number(b.event.kind === "oracle") - Number(a.event.kind === "oracle") || byVol(a, b));
+  if (calm[0]) return { v: calm[0], mi: heroMarket(calm[0]).idx };
+  const two = (v: EventView) => v.pAmm != null && v.pAmm >= 0.2 && v.pAmm <= 0.8;
+  const any = open.filter(two).sort((a, b) => Number(flagship.includes(b.event.id)) - Number(flagship.includes(a.event.id)) || Number(b.event.kind === "oracle") - Number(a.event.kind === "oracle") || byVol(a, b));
+  const v = any[0] ?? open.sort(byVol)[0] ?? null;
+  return v ? { v, mi: null } : null;
+}
+
+/** "Dec 14", or "Dec 8, 13:15 UTC" inside a day: the time the conditional prices are expected for. */
+function expectedAt(ts: number, now: number): string {
+  const d = new Date(ts * 1000);
+  const day = d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  if (ts - now > 86400) return day;
+  return `${day}, ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC`;
 }
 
 /** The Fed decision: it resolves and lands during judging, so it gets its own line under the featured event. */
@@ -112,8 +122,8 @@ export function EventsPage() {
 
       {/* Featured */}
       <div className="mt-10 md:mt-12">
-        {featured ? <Featured v={featured} now={now} /> : <div className="skeleton h-[340px] rounded-[12px]" />}
-        {fed && fed.event.id !== featured?.event.id && <FedLine v={fed} now={now} />}
+        {featured ? <Featured v={featured.v} mi={featured.mi} now={now} /> : <div className="skeleton h-[340px] rounded-[12px]" />}
+        {fed && fed.event.id !== featured?.v.event.id && <FedLine v={fed} now={now} />}
       </div>
 
       {/* Filters */}
@@ -239,9 +249,9 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
   );
 }
 
-function Featured({ v, now }: { v: EventView; now: number }) {
+function Featured({ v, mi: pickedMi, now }: { v: EventView; mi: number | null; now: number }) {
   const hm = headlineMarket(v);
-  const mi = hm ? Math.max(0, v.markets.indexOf(hm)) : bestMarketIdx(v);
+  const mi = pickedMi ?? (hm ? Math.max(0, v.markets.indexOf(hm)) : bestMarketIdx(v));
   const m = v.markets[mi] ?? v.m0;
   const cond = worldConditions(v.event);
   const resolver = v.event.kind === "manual" ? v.event.resolver : null;
@@ -280,6 +290,19 @@ function Featured({ v, now }: { v: EventView; now: number }) {
             ) : null}
           </p>
           <div className="mt-6">
+            {m && (
+              <p className="num mb-3 text-sm text-ink-2">
+                Expected {m.symbol} at {expectedAt(v.event.resolveTs, now)}:{" "}
+                <span className="whitespace-nowrap font-semibold text-ink">
+                  {usd(m.cYes)} <span className="text-yes-ink">if YES</span>
+                </span>{" "}
+                /{" "}
+                <span className="whitespace-nowrap font-semibold text-ink">
+                  {usd(m.cNo)} <span className="text-no-ink">if NO</span>
+                </span>{" "}
+                <span className="whitespace-nowrap text-ink-3">(today {usd(m.spot)})</span>
+              </p>
+            )}
             <div className="num mb-2 flex items-center justify-between text-sm">
               <span className="flex items-center gap-2 text-ink">
                 <span className="h-2 w-2 rounded-full bg-yes" aria-hidden="true" />
@@ -293,9 +316,9 @@ function Featured({ v, now }: { v: EventView; now: number }) {
             <SplitBar
               p={v.pAmm}
               height={52}
-              yes={(n) => <span className="num text-sm font-semibold text-ink">{n ? <span className="text-yes-ink">{odds(v.pAmm)}</span> : `${m?.symbol ?? ""} ${m ? usd(m.cYes) : "—"}`}</span>}
-              no={(n) => <span className="num ml-auto text-sm font-semibold text-ink">{n ? <span className="text-no-ink">{odds(v.pAmm != null ? 1 - v.pAmm : null)}</span> : `${m?.symbol ?? ""} ${m ? usd(m.cNo) : "—"}`}</span>}
-              label={`${m?.symbol} ${m ? usd(m.cYes) : ""} if YES, ${m ? usd(m.cNo) : ""} if NO`}
+              yes={(n) => <span className="num text-sm font-semibold text-ink">{n ? <span className="text-yes-ink">{odds(v.pAmm)}</span> : m ? `${usd(m.cYes)} if YES` : "—"}</span>}
+              no={(n) => <span className="num ml-auto text-sm font-semibold text-ink">{n ? <span className="text-no-ink">{odds(v.pAmm != null ? 1 - v.pAmm : null)}</span> : m ? `${usd(m.cNo)} if NO` : "—"}</span>}
+              label={`Expected ${m?.symbol} at ${expectedAt(v.event.resolveTs, now)}: ${m ? usd(m.cYes) : ""} if YES, ${m ? usd(m.cNo) : ""} if NO`}
             />
           </div>
         </div>
@@ -489,7 +512,8 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
   const p = open && !swapsOpen && pModel !== null ? pModel : v.pAmm;
   const verdict = open && e.kind === "manual" ? macroVerdict(doc, m?.symbol) : null;
   const imp = impactText(m);
-  const perpGap = m?.pPerp != null && v.pAmm != null ? m.pPerp - v.pAmm : null;
+  // the gap is measured against the odds this row headlines (the model's after the swap cut-off, the pool's before)
+  const perpGap = m?.pPerp != null && p != null ? m.pPerp - p : null;
   const outcome = open ? null : ((e.outcome ?? 0) as 0 | 1);
   const priced = !!imp;
   const px = (w: 0 | 1) => (m ? usd(w === 0 ? m.cYes : m.cNo) : "—");

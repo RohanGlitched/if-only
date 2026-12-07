@@ -114,7 +114,7 @@ export function EfficiencyCalculator() {
         <div className="grid grid-cols-2 content-start gap-x-6 gap-y-4">
           <Out label="YES$ you hold" value={r.yesHeld.toLocaleString("en-US", { maximumFractionDigits: 2 })} sub={`Ideal 1/p: ${r.ideal.toLocaleString("en-US", { maximumFractionDigits: 2 })}`} />
           <Out label="Margin efficiency" value={`${r.eff.toFixed(3)}x`} sub={`1/p = ${(1 / p).toFixed(3)}x`} />
-          <Out label="Swap: NO$ in, YES$ out" value={r.q.out.toLocaleString("en-US", { maximumFractionDigits: 2 })} sub={`Fee ${r.q.fee.toFixed(2)} NO$ (30 bps, the fee at pool open; it rises to 90 bps at resolution)`} />
+          <Out label="Swap: NO$ in, YES$ out" value={r.q.out.toLocaleString("en-US", { maximumFractionDigits: 2 })} sub={`Fee ${r.q.fee.toFixed(2)} NO$ (30 bps, the fee at pool open; it rises toward a 90 bps cap, and price events stop swaps before reaching it)`} />
           <Out label="Price impact" value={pct(Math.max(0, r.q.impact), 2)} sub={`Odds ${odds(r.q.pBefore)} to ${odds(r.q.pAfter)}`} />
           <Out label={`Exposure at ${lev}x, YES world`} value={usd(r.yesHeld * lev, 2)} sub="Only if YES happens" />
           <Out label="If NO happens" value="YES$ void" sub="Loss capped at the deposit" />

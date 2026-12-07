@@ -24,6 +24,8 @@ export interface HeroInitial {
 }
 
 const MQ_DESK = "(min-width: 768px)";
+/** Phones stack the worlds, so each needs room for its whole block: the split there stays within 44–56% (CSS matches). */
+const phoneSeam = (x: number) => Math.min(0.56, Math.max(0.44, x));
 const MQ_RM = "(prefers-reduced-motion: reduce)";
 function useMedia(q: string, server: boolean): boolean {
   return useSyncExternalStore(
@@ -37,22 +39,59 @@ function useMedia(q: string, server: boolean): boolean {
   );
 }
 
-/** Counts from `from` to `to` when the key changes after the first view (an event switch). */
-function useCountUp(to: number, from: number, key: string): number {
+/** The first view's entrance ends here (ms from navigation start): until then the hero shows the server's snapshot. */
+const SETTLE_MS = 2200;
+/** The price digits fade in from this point (globals.css .hx-num); a count-up only runs if it can start before. */
+const COUNT_BEFORE_MS = 420;
+
+/** False until the entrance is over, so live data never re-lays the hero out mid-entrance. */
+function useSettled(): boolean {
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const id = window.setTimeout(() => setSettled(true), Math.max(0, SETTLE_MS * slowmo() - performance.now()));
+    return () => window.clearTimeout(id);
+  }, []);
+  return settled;
+}
+
+/**
+ * The digits of one world's price. The server renders the final value, so a page that never hydrates (or hydrates
+ * late) shows it settled. If the page hydrates before the digits fade in, they count up once from spot. After that,
+ * a tab switch counts from spot again (450 ms) and a live price change tweens the digits from where they are (600 ms).
+ */
+function usePriceDigits(to: number, spot: number, key: string): number {
   const [v, setV] = useState<number | null>(null);
+  const shownRef = useRef(to);
+  const prev = useRef<{ key: string; to: number } | null>(null);
   useEffect(() => {
     const reduced = window.matchMedia(MQ_RM).matches;
-    if (reduced || !(Math.abs(to - from) > 0)) return;
-    const t = performance.now();
-    // the first view is server-rendered with the real price and never counts back from spot; an event switch counts for 450 ms
-    if (t < 1500 * slowmo()) return;
-    const start = t;
-    const dur = 450;
+    const last = prev.current;
+    prev.current = { key, to };
+    let from: number;
+    let dur: number;
+    if (!last) {
+      if (performance.now() > COUNT_BEFORE_MS * slowmo()) return;
+      from = spot;
+      dur = 760;
+    } else if (last.key !== key) {
+      from = spot;
+      dur = 450;
+    } else {
+      from = shownRef.current;
+      dur = 600;
+    }
+    if (reduced || !(Math.abs(to - from) > 0)) {
+      shownRef.current = to;
+      return;
+    }
+    const start = performance.now();
     let raf = 0;
     const tick = (now: number) => {
-      const k = Math.max(0, Math.min(1, (now - start) / dur));
+      const k = Math.max(0, Math.min(1, (now - start) / (dur * (last ? 1 : slowmo()))));
       const e = 1 - Math.pow(1 - k, 3);
-      setV(k >= 1 ? null : from + (to - from) * e);
+      const x = from + (to - from) * e;
+      shownRef.current = k >= 1 ? to : x;
+      setV(k >= 1 ? null : x);
       if (k < 1) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -61,7 +100,7 @@ function useCountUp(to: number, from: number, key: string): number {
       setV(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, to]);
   return v ?? to;
 }
 
@@ -71,9 +110,12 @@ export function SplitHero({ initial }: { initial: HeroInitial }) {
     () => (initial.snapshot ? initial.snapshot.events.map((e) => deriveEvent(e, initial.snapshot!.oracles, initial.snapshot!.now)) : []),
     [initial.snapshot],
   );
-  const views = liveViews.length ? liveViews : initialViews;
-  const now = liveSnap ? liveNow : (initial.snapshot?.now ?? 0);
-  const flagship = (liveSnap ?? initial.snapshot)?.flagship ?? [];
+  // the first view is the server's snapshot until the entrance is over; live data then only tweens the digits
+  const settled = useSettled();
+  const useLive = liveViews.length > 0 && (settled || !initialViews.length);
+  const views = useLive ? liveViews : initialViews;
+  const now = useLive && liveSnap ? liveNow : (initial.snapshot?.now ?? liveNow);
+  const flagship = (useLive ? liveSnap : initial.snapshot)?.flagship ?? [];
 
   // candidates are picked once per page view, so the tabs never reorder under the pointer
   const candIds = useRef<number[] | null>(null);
@@ -174,13 +216,13 @@ export function SplitHero({ initial }: { initial: HeroInitial }) {
         </header>
 
         {/* The two worlds */}
-        <div className="relative max-md:mt-4 max-md:h-[min(49svh,430px)] md:absolute md:inset-0" onPointerLeave={() => setHover(0)}>
+        <div className="relative max-md:mt-5 max-md:h-[min(54svh,470px)] md:absolute md:inset-0" onPointerLeave={() => setHover(0)}>
           <div className="absolute inset-0 md:hidden [mask-image:linear-gradient(transparent,black_5%,black_95%,transparent)]">
             <FallbackLight vertical={false} />
             {!desktop && !fallback && (
               <Meniscus
                 p={p}
-                seam={seamTarget}
+                seam={phoneSeam(seamTarget)}
                 hover={hover}
                 vertical={false}
                 drift={signals.drift}
@@ -226,7 +268,7 @@ function World({
   const yes = side === 0;
   const prob = yes ? w.p : 1 - w.p;
   const price = yes ? w.m.cYes : w.m.cNo;
-  const shown = useCountUp(price, spot, `${w.eventId}:${w.marketIdx}:${side}`);
+  const shown = usePriceDigits(price, spot, `${w.eventId}:${w.marketIdx}:${side}`);
   const me = yes ? -1 : 1;
   const active = hover === me;
   const dimmed = hover !== 0 && !active;
@@ -246,8 +288,8 @@ function World({
       }}
       className={`absolute z-10 flex flex-col [container-type:inline-size] max-md:inset-x-0 ${
         yes
-          ? "max-md:top-0 max-md:h-[calc(var(--seam)*100%)] md:inset-y-0 md:left-0 md:w-[calc(var(--seam)*100%)] md:items-start md:pr-8 md:pl-[max(40px,4vw)]"
-          : "max-md:bottom-0 max-md:h-[calc((1-var(--seam))*100%)] md:inset-y-0 md:right-0 md:w-[calc((1-var(--seam))*100%)] md:items-end md:pr-[max(40px,4vw)] md:pl-8 md:text-right"
+          ? "max-md:top-0 max-md:h-[calc(clamp(0.44,var(--seam),0.56)*100%)] md:inset-y-0 md:left-0 md:w-[calc(var(--seam)*100%)] md:items-start md:pr-8 md:pl-[max(40px,4vw)]"
+          : "max-md:bottom-0 max-md:h-[calc((1-clamp(0.44,var(--seam),0.56))*100%)] md:inset-y-0 md:right-0 md:w-[calc((1-var(--seam))*100%)] md:items-end md:pr-[max(40px,4vw)] md:pl-8 md:text-right"
       } justify-center px-5 md:justify-start md:pt-[clamp(218px,29%,262px)] md:pb-[27%] [.hero-host[data-fallback]_&]:transition-[width,height] [.hero-host[data-fallback]_&]:duration-500`}
     >
       <div className={`flex min-w-0 flex-col transition-opacity duration-300 ${yes ? "md:items-start" : "md:items-end"} ${dimmed ? "opacity-55" : "opacity-100"}`}>
@@ -267,7 +309,7 @@ function World({
           <div className="mt-2 md:mt-5">
             <div className="text-xs text-ink-2 md:text-sm">{w.m.symbol} in this world</div>
             <div
-              className="display-num mt-1 text-ink text-[clamp(34px,10vw,52px)] md:text-[clamp(52px,16.5cqw,120px)]"
+              className="hx-num display-num mt-1 text-ink text-[clamp(34px,10vw,52px)] md:text-[clamp(52px,16.5cqw,120px)]"
               aria-label={`${w.m.symbol} ${usd(price)} if ${name}`}
             >
               {usd(shown, price >= 10_000 ? 0 : 2)}
@@ -278,13 +320,15 @@ function World({
           <span>
             <span className="text-ink">{signedPct(vsSpot, 1)}</span> vs {usd(spot)} today
           </span>
-          {expect && expect.asset !== w.m.symbol ? (
-            <span className="max-sm:hidden">
-              {expect.asset} averages about <span className="text-ink">{usd(yes ? expect.yes : expect.no, (yes ? expect.yes : expect.no) >= 10_000 ? 0 : 2)}</span> here
-            </span>
-          ) : other && otherPrice != null ? (
+          {/* one secondary line per event, chosen from what the server already knows, so it never swaps after paint:
+              the event's other market when there is one, otherwise the condition asset's model average once it loads */}
+          {other && otherPrice != null ? (
             <span className="max-sm:hidden">
               {other.symbol} <span className="text-ink">{usd(otherPrice, otherPrice >= 10_000 ? 0 : 2)}</span> here
+            </span>
+          ) : expect && expect.asset !== w.m.symbol ? (
+            <span className="hx-late max-sm:hidden">
+              {expect.asset} averages about <span className="text-ink">{usd(yes ? expect.yes : expect.no, (yes ? expect.yes : expect.no) >= 10_000 ? 0 : 2)}</span> here
             </span>
           ) : null}
         </div>
@@ -316,9 +360,10 @@ function FallbackLight({ vertical }: { vertical: boolean }) {
       <div
         className="hx-light absolute inset-0"
         style={{
+          // close to the WebGL light at rest: a bright pool on each world's outer edge, sized by its odds, plus a soft wash
           background: vertical
-            ? `radial-gradient(calc((0.25 + 0.75 * var(--p)) * 70%) 60% at 0% 42%, var(--yes-glow), transparent 75%), radial-gradient(calc((1 - 0.75 * var(--p)) * 70%) 60% at 100% 42%, var(--no-glow), transparent 75%)`
-            : `radial-gradient(90% calc((0.25 + 0.75 * var(--p)) * 80%) at 50% 0%, var(--yes-glow), transparent 75%), radial-gradient(90% calc((1 - 0.75 * var(--p)) * 80%) at 50% 100%, var(--no-glow), transparent 75%)`,
+            ? `radial-gradient(calc((0.2 + 0.6 * var(--p)) * 100%) 85% at 0% 45%, color-mix(in srgb, var(--yes) var(--hx-g), transparent), transparent 70%), radial-gradient(calc((0.8 - 0.6 * var(--p)) * 100%) 85% at 100% 45%, color-mix(in srgb, var(--no) var(--hx-g), transparent), transparent 70%), radial-gradient(calc((0.25 + 0.75 * var(--p)) * 70%) 60% at 0% 42%, var(--yes-glow), transparent 75%), radial-gradient(calc((1 - 0.75 * var(--p)) * 70%) 60% at 100% 42%, var(--no-glow), transparent 75%)`
+            : `radial-gradient(110% calc((0.2 + 0.6 * var(--p)) * 110%) at 50% 0%, color-mix(in srgb, var(--yes) var(--hx-g), transparent), transparent 70%), radial-gradient(110% calc((0.8 - 0.6 * var(--p)) * 110%) at 50% 100%, color-mix(in srgb, var(--no) var(--hx-g), transparent), transparent 70%), radial-gradient(90% calc((0.25 + 0.75 * var(--p)) * 80%) at 50% 0%, var(--yes-glow), transparent 75%), radial-gradient(90% calc((1 - 0.75 * var(--p)) * 80%) at 50% 100%, var(--no-glow), transparent 75%)`,
         }}
       />
       {vertical ? (
@@ -329,7 +374,7 @@ function FallbackLight({ vertical }: { vertical: boolean }) {
       ) : (
         <span
           className="hx-seam-h absolute inset-x-0 h-[2px] -translate-y-1/2 bg-[color:color-mix(in_srgb,var(--ink)_70%,transparent)] shadow-[0_0_18px_2px_color-mix(in_srgb,var(--ink)_30%,transparent)] transition-[top] duration-500"
-          style={{ top: "calc(var(--seam) * 100%)" }}
+          style={{ top: "calc(clamp(0.44, var(--seam), 0.56) * 100%)" }}
         />
       )}
     </div>

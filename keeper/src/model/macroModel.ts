@@ -313,7 +313,7 @@ export function macroImpact(spec: MacroSpec, assets: number[], sides: Record<str
       n: fit.n,
       r2: fit.r2,
       sample: `CPI releases with a Kalshi consensus whose ladder covers the distribution (at most ${CONSENSUS_MAX_TAIL * 100}% of the odds lumped at its edges): ${k.xs.length} of ${cpiRows.length} rows, ${cpiRows.find((r) => cpiSurprise(r) !== null)?.release ?? "?"} onward`,
-      surprise: "first print minus the expected print from Kalshi's CPI 'Above X%' ladder (bid/ask mid of the last hourly bar before trading stopped, 5 minutes before the release)",
+      surprise: "first print minus the expected print from Kalshi's CPI 'Above X%' ladder (bid/ask mid of the last full hourly bar before trading stopped, about 30 minutes before the release)",
       source: "FRED DGS2 daily change on the release day regressed on the surprise, OLS with White robust se (this dataset)",
       reducedForm: reduced,
     };

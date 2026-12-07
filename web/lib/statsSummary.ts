@@ -40,7 +40,7 @@ const n = (v: unknown): number | null => {
 export function peopleFrom(x: unknown): PeopleSplit | null {
   if (!x || typeof x !== "object") return null;
   const o = x as Record<string, unknown>;
-  const outside = n(o.outside ?? o.outsideWallets ?? o.people ?? o.real ?? o.external);
+  const outside = n(o.outside ?? o.outsideWallets ?? o.wallets ?? o.people ?? o.real ?? o.external);
   if (outside === null) return null;
   return {
     outside,
@@ -48,6 +48,15 @@ export function peopleFrom(x: unknown): PeopleSplit | null {
     bots: n(o.bots ?? o.botWallets ?? o.house),
     outsideVolume: n(o.outsideVolume ?? o.outsideVolumeUsd ?? o.volumeUsd ?? o.volume),
   };
+}
+
+/**
+ * The keeper writes people as { wallets, volumeUsd, … } and the team count beside it (teamWallets). Every wallet that
+ * is not a bot is either a person or a team test wallet, so the team count follows from the totals when it is absent.
+ */
+function withTeam(p: PeopleSplit | null, teamWallets: number | null, nonBot: number, bots: number): PeopleSplit | null {
+  if (!p) return null;
+  return { ...p, team: p.team ?? teamWallets ?? Math.max(0, nonBot - p.outside), bots: p.bots ?? bots };
 }
 
 export function parseSummary(j: unknown): StatsSummary | null {
@@ -65,7 +74,7 @@ export function parseSummary(j: unknown): StatsSummary | null {
     uniqueOther: n(o.uniqueNonBot ?? o.uniquePeople) ?? Math.max(0, total - bots),
     activeOther24h: n(o.activeNonBot24h ?? o.activePeople24h),
     houseShare: houseShareFromSummary(o.houseShare),
-    people: peopleFrom(o.people),
+    people: withTeam(peopleFrom(o.people), n(o.teamWallets), n(o.uniqueNonBot ?? o.uniquePeople) ?? Math.max(0, total - bots), bots),
     lifetime: trades > 0 ? { volume, trades } : null,
   };
 }

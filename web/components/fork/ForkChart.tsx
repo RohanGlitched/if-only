@@ -617,7 +617,15 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(
             ctx.font = font(12, 600);
             ctx.textAlign = "right";
             ctx.textBaseline = "middle";
-            const ly = Math.max(y0 + 6, Math.min(y1 - 6, e.y + (e.y < yNow ? -14 : 14)));
+            // the tag sits on the outer side of its own line (above the upper world, below the lower one), and flips
+            // to the inner side when the plot edge has no room, so the line never strikes through it
+            const lineY = e.w === 0 ? g.yesCurve[3][1] : g.noCurve[3][1];
+            const otherY = e.w === 0 ? g.noCurve[3][1] : g.yesCurve[3][1];
+            const upper = lineY < otherY || (lineY === otherY && e.w === 0);
+            const off = 13;
+            let ly = upper ? lineY - off : lineY + off;
+            if (ly < y0 + 6 || ly > y1 - 6) ly = upper ? lineY + off : lineY - off;
+            ly = Math.max(y0 + 6, Math.min(y1 - 6, ly));
             ctx.fillStyle = e.w === 0 ? c.yesInk : c.noInk;
             ctx.fillText(`If ${name.replace(/^If /, "")}  ${txt}`, x1 - 4, ly);
             continue;

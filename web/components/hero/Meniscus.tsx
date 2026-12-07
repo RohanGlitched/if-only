@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { FRAG, VERT } from "./meniscusShader";
 import { slowmo } from "./slowmo";
+import { cssVarRgb } from "./cssColor";
 
 export interface Impact {
   /** stable key (the fill's signature) */
@@ -42,14 +43,13 @@ export interface MeniscusProps {
 }
 
 const COLLAPSE_MS = 1100;
-const INTRO = { hold: 380, glide: 420, light: 520 };
+/** The entrance, in step with the CSS entrance of the first paint (globals.css: .hx-seam 620 ms, .hx-light 250 + 900 ms). */
+const INTRO = { draw: 620, lightDelay: 250, light: 900 };
 
 function cssRgb(name: string, fallback: [number, number, number]): [number, number, number] {
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  const m = v.match(/^#([0-9a-f]{6})$/i);
-  if (!m) return fallback;
-  const n = parseInt(m[1], 16);
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  const fb: [number, number, number] = [fallback[0] * 255, fallback[1] * 255, fallback[2] * 255];
+  const c = cssVarRgb(name, fb);
+  return [c[0] / 255, c[1] / 255, c[2] / 255];
 }
 
 /** A critically damped-ish spring: stiffness k, damping c, mass 1. */
@@ -161,11 +161,12 @@ export function Meniscus(props: MeniscusProps) {
     });
     io.observe(canvas);
 
-    // the entrance is timed from navigation start, so it stays in step with the CSS entrance of the first paint
-    const mountAt = performance.now();
+    // the entrance is timed from navigation start, so it stays in step with the CSS entrance of the first paint; a late
+    // mount (a slow device) finds it already over and simply fades in over the CSS light, never replaying it
     const sm = slowmo();
-    const t0 = mountAt < 2500 * sm ? 0 : mountAt;
-    const seam: Spring = { x: 0.5, v: 0 };
+    const t0 = 0;
+    // the seam starts where the server-rendered worlds already put it: no glide from the middle, no size flip
+    const seam: Spring = { x: live.current.seam, v: 0 };
     const hov: Spring = { x: 0, v: 0 };
     const impacts = new Float32Array(32);
     const seen = new Set<string>();
@@ -201,15 +202,15 @@ export function Meniscus(props: MeniscusProps) {
       const el = (now - t0) / sm;
       const time = el / 1000;
 
-      // entrance: a white hairline at 50%, then it glides to p, then the worlds fill with light
+      // entrance: the hairline draws down at its resting place while the worlds fill with light
       let draw = 1;
       let light = 1;
-      let target = P.seam;
+      const target = P.seam;
       if (!reduced) {
-        draw = Math.min(1, el / INTRO.hold);
-        if (el < INTRO.hold) target = 0.5;
-        light = Math.max(0, Math.min(1, (el - INTRO.hold - INTRO.glide * 0.4) / INTRO.light));
-        light = light * light * (3 - 2 * light);
+        const d = Math.min(1, el / INTRO.draw);
+        draw = d * d * (3 - 2 * d);
+        const l = Math.max(0, Math.min(1, (el - INTRO.lightDelay) / INTRO.light));
+        light = 1 - Math.pow(1 - l, 4);
       }
       const hovering = P.hover !== 0;
       if (reduced) {

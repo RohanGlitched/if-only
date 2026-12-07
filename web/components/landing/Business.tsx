@@ -115,7 +115,7 @@ export function Business() {
           </dl>
           <p className="mt-4 text-xs leading-[18px] text-ink-3">
             A {usd(size, 0)} odds swap pays {fmt((size * swapFee.open) / 10_000)} ({swapFee.open} bps) when its pool opens
-            {swapFee.max > swapFee.open ? `, rising steadily to ${fmt((size * swapFee.max) / 10_000)} (${Math.round(swapFee.max)} bps) at resolution` : ""}, split the same way. A fee is booked in the world where it is paid and becomes USDC only if that world happens, which is why live revenue is
+            {swapFee.max > swapFee.open ? `, rising toward ${fmt((size * swapFee.max) / 10_000)} (a ${Math.round(swapFee.max)} bps cap) on macro events; price events stop swaps earlier, at about ${fmt((size * (swapFee.open + (swapFee.max - swapFee.open) * 0.75)) / 10_000)} (${Math.round(swapFee.open + (swapFee.max - swapFee.open) * 0.75)} bps)` : ""}, split the same way. A fee is booked in the world where it is paid and becomes USDC only if that world happens, which is why live revenue is
             counted odds-weighted. {TEAM_CUT} {rentLine(rent?.sol ?? null, rent?.usd ?? null, RELAYER_PAYS_RENT)}
           </p>
         </div>

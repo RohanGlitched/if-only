@@ -41,15 +41,31 @@ function CopyProgram({ id }: { id: string }) {
   );
 }
 
-/** "4 outside traders, 12 team tests, 8 house bots" once the keeper labels team wallets; else the bot count. Same source as /stats. */
-function walletSub(w: NonNullable<NonNullable<ReturnType<typeof useProof>>["wallets"]>): string {
+type Wallets = NonNullable<NonNullable<ReturnType<typeof useProof>>["wallets"]>;
+
+/** Beside the people figure: the house bots and the team's own test wallets, counted apart. Same source as /stats. */
+function walletSub(w: Wallets): string {
   const s = w.split;
   if (!s) return `${w.bots} are house market makers`;
-  const parts = [`${s.outside.toLocaleString("en-US")} outside`];
-  if (s.team !== null) parts.push(`${s.team.toLocaleString("en-US")} team tests`);
-  parts.push(`${(s.bots ?? w.bots).toLocaleString("en-US")} house bots`);
-  return parts.join(", ");
+  const parts = [`${(s.bots ?? w.bots).toLocaleString("en-US")} bots`];
+  if (s.team !== null) parts.push(`${s.team.toLocaleString("en-US")} team test wallets`);
+  return `Beside them: ${parts.join(", ")}`;
 }
+
+/** "17 · $14.8K volume" once the keeper separates people; else every wallet. */
+function walletValue(w: Wallets): ReactNode {
+  const s = w.split;
+  if (!s) return w.total.toLocaleString("en-US");
+  return (
+    <>
+      {s.outside.toLocaleString("en-US")}
+      {s.outsideVolume !== null && <span className="text-sm font-normal text-ink-2"> · {compactUsd(s.outsideVolume)} volume</span>}
+    </>
+  );
+}
+
+const PEOPLE_TIP =
+  "Distinct wallets that traded at least once and are neither one of our labelled market-making bots nor one of the team's own test wallets, with their lifetime volume. Bots and team wallets are counted apart.";
 
 /** Live figures right under the hero: volume, unique wallets, events landed, tests, program. */
 export function ProofStrip() {
@@ -62,8 +78,8 @@ export function ProofStrip() {
       <dl className="mx-auto grid max-w-[1280px] grid-cols-2 divide-line px-0 md:grid-cols-5 md:divide-x md:px-2 [&>div]:border-line max-md:[&>div:nth-child(odd)]:border-r max-md:[&>div:nth-child(-n+4)]:border-b">
         <Cell label={<Term tip={TIP.volume}>{LABEL.volume}</Term>} value={proof ? compactUsd(proof.volume) : sk} sub="Practice USDC on devnet" />
         <Cell
-          label={<Term tip={TIP.wallets}>{LABEL.wallets}</Term>}
-          value={proof?.wallets ? proof.wallets.total.toLocaleString("en-US") : sk}
+          label={proof?.wallets?.split ? <Term tip={PEOPLE_TIP}>People who traded</Term> : <Term tip={TIP.wallets}>{LABEL.wallets}</Term>}
+          value={proof?.wallets ? walletValue(proof.wallets) : sk}
           sub={proof?.wallets ? walletSub(proof.wallets) : "From the indexer"}
         />
         <Cell label={<Term tip={TIP.landed}>{LABEL.landed}</Term>} value={proof ? proof.landed.toLocaleString("en-US") : sk} sub={proof ? `${proof.open} open now` : undefined} />

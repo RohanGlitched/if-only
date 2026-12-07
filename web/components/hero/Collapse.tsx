@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { cssVarRgb } from "./cssColor";
 
 /**
  * The resolution collapse, drawn in 2D: two worlds of light split at p. When it plays, the losing world loses bit depth
@@ -40,12 +41,7 @@ export function Collapse({
     if (!cv) return;
     const ctx = cv.getContext("2d", { willReadFrequently: false });
     if (!ctx) return;
-    const css = getComputedStyle(document.documentElement);
-    const rgb = (n: string) => {
-      const v = css.getPropertyValue(n).trim();
-      const x = parseInt(v.slice(1), 16);
-      return [(x >> 16) & 255, (x >> 8) & 255, x & 255];
-    };
+    const rgb = (n: string) => cssVarRgb(n);
     const light = document.documentElement.getAttribute("data-theme") === "light";
     const bg = rgb("--surface");
     const yes = rgb("--yes");

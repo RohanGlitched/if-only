@@ -477,11 +477,43 @@
     from { opacity: 0; transform: translateY(8px); }
   }
   .hx-light {
+    --hx-g: 34%;
     animation: hxLight calc(0.9s * var(--slowmo, 1)) var(--ease-out-quart) both;
     animation-delay: calc(0.25s * var(--slowmo, 1));
   }
   @keyframes hxLight {
     from { opacity: 0; }
+  }
+  [data-theme="light"] .hx-light {
+    --hx-g: 16%;
+  }
+  /* the world prices: server-rendered final, fading in once the seam is half drawn (a fast hydration counts them up from spot meanwhile) */
+  .hx-num {
+    animation: hxNum calc(0.6s * var(--slowmo, 1)) var(--ease-out-quart) both;
+    animation-delay: calc(0.3s * var(--slowmo, 1));
+  }
+  @keyframes hxNum {
+    from { opacity: 0; }
+  }
+  /* a figure that only exists after data loads arrives quietly instead of popping in */
+  .hx-late {
+    animation: hxNum 0.4s var(--ease-out-quart) both;
+  }
+  /* the static fork (server-rendered, for devices that hydrate late): hidden unless the page is still static after 0.9 s */
+  .hx-fork {
+    opacity: 0;
+    animation: hxForkIn calc(0.35s * var(--slowmo, 1)) var(--ease-out-quart) calc(0.9s * var(--slowmo, 1)) forwards;
+  }
+  .hx-fork path[data-draw] {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: hxForkDraw calc(0.9s * var(--slowmo, 1)) cubic-bezier(0.65, 0, 0.35, 1) calc(0.9s * var(--slowmo, 1)) forwards;
+  }
+  @keyframes hxForkIn {
+    to { opacity: 1; }
+  }
+  @keyframes hxForkDraw {
+    to { stroke-dashoffset: 0; }
   }
 
   /* Collapse: the losing world folds into the seam (used by ribbons and the world strip) */

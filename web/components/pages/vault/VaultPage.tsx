@@ -81,23 +81,21 @@ export function VaultPage() {
         <div className="skeleton mt-14 h-[220px] rounded-[12px]" />
       ) : (
         <>
+          {/* Lead with what an LP owns (the share price), then the house's combined result; the landed-event P&L of
+              the vault alone is a secondary line, explained, because the house bots took the other side of it */}
           <HeroFigures
-            lead={
-              houseNet !== null && bt
-                ? {
-                    label: <Term tip={TIPS.houseNet}>House net, landed events</Term>,
-                    value: <span className={houseNet >= 0 ? "text-ink" : "text-down"}>{signedUsd(houseNet, 0)}</span>,
-                    sub: bt.allocated > 0 ? `${signedPctSmall(houseNet / bt.allocated)} of ${compactUsd(bt.allocated)} allocated over ${bt.events} events, house bots plus vault` : "House bots plus vault",
-                  }
-                : { label: <Term tip={TIPS.share}>Share price</Term>, value: sharePrice != null ? `$${sharePrice.toFixed(4)}` : "—", sub: "Book value per share" }
-            }
+            lead={{ label: <Term tip={TIPS.share}>LP share price</Term>, value: sharePrice != null ? `$${sharePrice.toFixed(4)}` : "—", sub: `Book value per share, ${v.totalShares.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 })} shares outstanding` }}
             rest={[
-              ...(houseNet !== null ? [{ label: <Term tip={TIPS.share}>Share price</Term>, value: sharePrice != null ? `$${sharePrice.toFixed(4)}` : "—", sub: "Book value per share" }] : []),
-              {
-                label: <Term tip={TIPS.tvl}>Total value</Term>,
-                value: compactUsd(tvl),
-                sub: `${v.totalShares.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 })} shares outstanding`,
-              },
+              ...(houseNet !== null && bt
+                ? [
+                    {
+                      label: <Term tip={TIPS.houseNet}>House net</Term>,
+                      value: signedUsd(houseNet, 0),
+                      sub: `Bots plus vault, ${bt.events} landed events${bt.allocated > 0 ? ` (${signedPctSmall(houseNet / bt.allocated)} of ${compactUsd(bt.allocated)} allocated)` : ""}`,
+                    },
+                  ]
+                : []),
+              { label: <Term tip={TIPS.tvl}>Total value</Term>, value: compactUsd(tvl), sub: tvl ? `${compactUsd(v.freeUsdc)} free, withdrawable now` : undefined },
               ...(v.donated !== undefined
                 ? [
                     {
@@ -107,10 +105,20 @@ export function VaultPage() {
                     },
                   ]
                 : []),
-              { label: <Term tip={TIPS.free}>Free USDC</Term>, value: compactUsd(v.freeUsdc), sub: tvl ? `${pct(v.freeUsdc / tvl, 1)} of total, withdrawable now` : undefined },
-              ...(houseNet === null ? [{ label: <Term tip={TIPS.allocated}>Allocated to events</Term>, value: compactUsd(v.allocated), sub: tvl ? `${pct(v.allocated / tvl, 0)} of total` : undefined }] : []),
-            ]}
+              // three cells fill the row; a fourth would sit alone under the first
+              ...(houseNet === null || v.donated === undefined ? [{ label: <Term tip={TIPS.free}>Free USDC</Term>, value: compactUsd(v.freeUsdc), sub: tvl ? `${pct(v.freeUsdc / tvl, 1)} of total, withdrawable now` : undefined }] : []),
+            ].slice(0, 3)}
           />
+          {bt && (
+            <p className="num mt-4 max-w-[860px] text-sm leading-[22px] text-ink-2">
+              <span className="text-ink">Landed events.</span> The vault alone {signedUsd(bt.vaultResult, 0)}, mostly odds-pool repricing near each event&apos;s end
+              {bt.houseBotsResult !== null ? <>, which the house market makers took the other side of for {signedUsd(bt.houseBotsResult, 0)}. Together that is the house net above</> : null}
+              .{" "}
+              <a href="#landed" className="link text-ink">
+                See each event
+              </a>
+            </p>
+          )}
           {tvl ? <AllocationBar free={v.freeUsdc} allocated={v.allocated} /> : null}
           <div className="mt-10">
             <Ledger

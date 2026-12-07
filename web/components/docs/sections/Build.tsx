@@ -16,63 +16,113 @@ function Endpoint({ path, children }: { path: string; children?: React.ReactNode
   );
 }
 
+/** A real response, captured from the live site (trimmed to the first of its 20 rows). */
 const IMPACT_EXAMPLE = `{
   "data": "live",
-  "generated_at": 1765102800,
-  "slot": 401234567,
-  "count": 1,
+  "generated_at": 1796652987,
+  "slot": 530489267,
+  "count": 20,
   "impact": [
     {
-      "event_id": 8,
-      "question": "Will the Fed raise rates at its December 8–9 meeting?",
+      "event_id": 17,
+      "question": "Will BTC be at or above $48,080 at 00:00 UTC on Monday Dec 14?",
       "status": "open",
-      "resolve_ts": 1765996200,
+      "resolve_ts": 1797206400,
       "symbol": "SOL",
-      "spot": 182.41,
-      "c_yes": 187.12,
-      "c_no": 175.72,
-      "impact_usd": 11.4,
-      "impact_pct": 6.249657,
-      "p_amm": 0.62,
-      "p_perp": 0.586842,
-      "gap": -0.033158,
-      "summary": "In the YES world SOL is priced 11.40 USD higher than in the NO world.",
+      "spot": 61.082308,
+      "c_yes": 67.934273,
+      "c_no": 56.876041,
+      "impact_usd": 11.058232,
+      "impact_pct": 18.103821,
+      "source": "traded",
+      "model_impact_usd": 11.074864,
+      "model_impact_pct": 18.1475,
+      "branch_oi_usd": 38739.272509,
+      "trades_24h": 69,
+      "trades_24h_at_least": true,
+      "p_amm": 0.3783,
+      "p_model": 0.376988,
+      "swaps_open": true,
+      "swap_close_ts": 1797199200,
+      "odds_note": null,
+      "p_perp": 0.380374,
+      "gap": 0.002074,
+      "summary": "In the YES world SOL is priced 11.06 USD higher than in the NO world.",
       "liquidity": "house market makers"
     }
   ]
 }`;
 
+/** A real response, captured from the live site. */
 const EVENT_EXAMPLE = `{
-  "generated_at": 1765102800,
-  "slot": 401234567,
+  "generated_at": 1796652986,
+  "slot": 530489151,
   "event": {
-    "id": 8,
-    "question": "Will the Fed raise rates at its December 8–9 meeting?",
-    "kind": "manual",
+    "id": 17,
+    "question": "Will BTC be at or above $48,080 at 00:00 UTC on Monday Dec 14?",
+    "kind": "oracle",
     "status": "open",
     "outcome": null,
-    "close_ts": 1765995300,
-    "resolve_ts": 1765996200,
-    "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
-    "condition": null,
-    "odds": { "p_amm": 0.62, "p_perp": 0.586842, "gap": -0.033158 },
+    "close_ts": 1797205800,
+    "resolve_ts": 1797206400,
+    "source_url": "https://pyth.network/price-feeds/crypto-btc-usd",
+    "condition": {
+      "asset": "BTC",
+      "cmp": "gte",
+      "threshold": 48080
+    },
+    "odds": {
+      "p_amm": 0.3783,
+      "p_perp": 0.380374,
+      "gap": 0.002074,
+      "p_model": 0.376988,
+      "swaps_open": true,
+      "swap_close_ts": 1797199200,
+      "odds_note": null
+    },
+    "resolution": null,
     "markets": [
       {
         "symbol": "SOL",
-        "spot": 182.41,
-        "c_yes": 187.12,
-        "c_no": 175.72,
-        "impact_usd": 11.4,
-        "impact_pct": 6.249657,
-        "p_perp": 0.586842
+        "spot": 61.014297,
+        "c_yes": 67.858633,
+        "c_no": 56.812713,
+        "impact_usd": 11.045919,
+        "impact_pct": 18.103821,
+        "p_perp": 0.380374,
+        "source": "traded",
+        "model_impact_usd": 11.074864,
+        "model_impact_pct": 18.1475,
+        "branch_oi_usd": 38696.138961,
+        "trades_24h": 69
+      },
+      {
+        "symbol": "ETH",
+        "spot": 1457.260631,
+        "c_yes": 1622.375864,
+        "c_no": 1357.704597,
+        "impact_usd": 264.671267,
+        "impact_pct": 18.162246,
+        "p_perp": 0.37615,
+        "source": "traded",
+        "model_impact_usd": 265.22242,
+        "model_impact_pct": 18.2068,
+        "branch_oi_usd": 34808.165901,
+        "trades_24h": 77
       }
     ],
-    "volume_usd": 1250000,
-    "open_interest_usd": 310000,
-    "fees": { "yes_world": 820.5, "no_world": 512.25, "expected": 703.365 },
+    "liquidity": "house market makers quote from a published model (see /api/indexer/model?event=ID)",
+    "volume_usd": 184268.714115,
+    "open_interest_usd": 73504.304862,
+    "fees": {
+      "yes_world": 84.655117,
+      "no_world": 45.204802,
+      "expected": 60.128856
+    },
     "data": "live"
   }
 }`;
+const CAPTURED_AT = "Dec 7 2026, 14:16 UTC";
 
 export function ImpactApiSection() {
   return (
@@ -113,7 +163,7 @@ export function ImpactApiSection() {
       <Endpoint path="/api/v1/impact" />
       <P className="mt-0">One row per open event and market. Pass <C>?event=8</C> to get every market of one event, including resolved ones. Markets whose worlds are priced the same return no impact.</P>
       <TryRequest path="/api/v1/impact" />
-      <CodeBlock code={IMPACT_EXAMPLE} lang="json" title="Example response (values are illustrative)" />
+      <CodeBlock code={IMPACT_EXAMPLE} lang="json" title={`Real response from /api/v1/impact, captured ${CAPTURED_AT}, first of ${20} rows`} />
     </DocSection>
   );
 }
@@ -138,8 +188,8 @@ export function ApiSection() {
 
       <Endpoint path="/api/v1/events/{id}" />
       <P className="mt-0">One event.</P>
-      <TryRequest path="/api/v1/events/8" />
-      <CodeBlock code={EVENT_EXAMPLE} lang="json" title="Example response (values are illustrative)" />
+      <TryRequest path="/api/v1/events/17" />
+      <CodeBlock code={EVENT_EXAMPLE} lang="json" title={`Real response from /api/v1/events/17, captured ${CAPTURED_AT}`} />
       <FieldTable
         caption="Event fields"
         fields={[
@@ -186,7 +236,7 @@ const SDK_QUOTE = `import { quoteSwap, swapFeeAt, accountPda, eventPda } from ".
 // Exactly what the program's swap computes at this second.
 // dir 0 pays NO$ and receives YES$ (a bet on YES); amounts in 6 decimals.
 const now = Math.floor(Date.now() / 1000);
-const fee = swapFeeAt(await client.config(), event, now); // 30 bps at pool open, rising to 90 at resolution
+const fee = swapFeeAt(await client.config(), event, now); // 30 bps at pool open, rising toward the 90 bps cap
 const q = quoteSwap(event, 0, 100_000_000n, fee, now);
 // q.amountOut, q.fee, q.pYesBefore, q.pYesAfter, q.avgPrice
 

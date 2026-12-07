@@ -204,7 +204,7 @@ export function swapFeeAt(
   return Math.min(f, Math.max(max, base));
 }
 
-/** The fee a pool charges at its last swap moment (its cut-off), for "rises to 0.90%" copy. */
+/** The fee a pool charges at its last swap moment (its cut-off), for the swap-fee ceiling copy (about 0.75% on price events). */
 export function swapFeeMaxFor(cfg: { swapFeeBps: number; swapFeeRampPct?: number; swapFeeMaxBps?: number } | null | undefined, t0: number, resolveTs: number, cutoff: number): number {
   return swapFeeAt(cfg, t0, resolveTs, cutoff);
 }

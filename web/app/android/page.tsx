@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ButtonLink } from "@/components/ui/primitives";
 import { CopyField } from "@/components/pages/android/CopyField";
 import { qrPath } from "@/lib/qr";
-import { APK_URL, APK_SHA256, APK_CERT_SHA256, APK_VERSION, REPO_URL } from "@/lib/site";
+import { APK_URL, APK_SHA256, APK_CERT_SHA256, APK_VERSION, APK_RELEASE_URL, REPO_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Android app",
@@ -169,16 +169,18 @@ export default function AndroidPage() {
 
           {/* the app between the two worlds' light, with the download code beside it */}
           <div className="relative mx-auto flex w-full max-w-[560px] items-end justify-center gap-6 sm:justify-start lg:justify-end">
-            <Phone dark="devnet-03-event" light="devnet-04-event-light" alt="If Only Android: an event's fork chart and its two worlds" priority className="w-[62%] max-w-[280px] shrink-0 sm:w-[260px] xl:w-[280px]" />
+            <Phone dark="devnet-01-events" light="devnet-02-events-light" alt="If Only Android: open events with their odds from the pool and from the perps" priority className="w-[62%] max-w-[280px] shrink-0 sm:w-[260px] xl:w-[280px]" />
             <div className="hidden w-[200px] shrink-0 rounded-[16px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_88%,transparent)] p-5 backdrop-blur sm:block">
               <div className="text-sm font-semibold text-ink">Scan to download</div>
               <div className="mt-0.5 text-xs leading-[18px] text-ink-2">Point your phone&apos;s camera at the code</div>
               <div className="mt-4 overflow-hidden rounded-[10px] bg-white p-2.5">
                 <Qr value={APK_URL} />
               </div>
-              <p className="mt-4 text-[11px] leading-[16px] break-all text-ink-3">
-                <span className="text-ink-2">GitHub release {APK_VERSION}: </span>
-                {APK_URL.replace("https://", "")}
+              <p className="mt-4 text-xs leading-[18px] text-ink-3">
+                <a href={APK_RELEASE_URL} target="_blank" rel="noreferrer" className="link text-ink-2">
+                  GitHub release, version {APK_VERSION}
+                </a>
+                <span className="mt-1 block font-mono text-[11px] [overflow-wrap:anywhere]">{APK_URL.replace("https://", "")}</span>
               </p>
             </div>
           </div>
@@ -189,9 +191,11 @@ export default function AndroidPage() {
             <div className="mt-4 overflow-hidden rounded-[10px] bg-white p-3">
               <Qr value={APK_URL} />
             </div>
-            <p className="mt-4 text-xs leading-[18px] break-all text-ink-3">
-              <span className="text-ink-2">GitHub release {APK_VERSION}: </span>
-              {APK_URL.replace("https://", "")}
+            <p className="mt-4 text-xs leading-[18px] text-ink-3">
+              <a href={APK_RELEASE_URL} target="_blank" rel="noreferrer" className="link text-ink-2">
+                GitHub release, version {APK_VERSION}
+              </a>
+              <span className="mt-1 block font-mono text-[11px] [overflow-wrap:anywhere]">{APK_URL.replace("https://", "")}</span>
             </p>
           </div>
         </div>

@@ -14,7 +14,7 @@ export const VAULT_FLASH_COST = {
     "The vault seeds each odds pool. Near the end of a short price event, once the price is clearly past the threshold, traders buy the likely side until the pool reads about 99%. The pool sold that side at the older, lower odds, so the vault pays the difference. This is loss-versus-rebalancing, the standard cost of an automated market maker quoting a price that is about to be settled.",
   fixes: [
     "Shipped: flash events sized to their demand ($750 of vault allocation each), so a pool loses less when the odds settle.",
-    "Shipped in program v3: a swap fee that rises from 30 bps at pool open to 90 bps at resolution, and swaps that stop at least 5 minutes before the end, so late, near-certain trades pay for the move they take from the pool.",
+    "Shipped in program v3: a swap fee that rises from 30 bps at pool open toward a 90 bps cap, and swaps that stop at least 5 minutes before the end, so late, near-certain trades pay for the move they take from the pool.",
     "Shipped in program v4: the vault re-prices its own odds pools (reprice_pool), so the gap an arbitrageur would have taken stays with LPs, and the house market makers' profit comes back through vault_donate, which adds USDC without issuing shares.",
   ],
 } as const;

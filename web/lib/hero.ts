@@ -37,6 +37,17 @@ export function heroMarket(v: EventView): { idx: number; impact: number } {
 }
 
 /**
+ * The showcase rule, shared by the hero and the /events featured card: both worlds of the headline market traded, a
+ * visible world gap under about 8% of spot, and two-sided odds (10–90%).
+ */
+export function isPlausible(v: EventView): boolean {
+  if (v.pAmm == null || v.pAmm < 0.1 || v.pAmm > 0.9) return false;
+  const { idx, impact } = heroMarket(v);
+  const m = v.markets[idx];
+  return !!m && worldsTraded(m) && impact >= VISIBLE_MIN && impact <= PLAUSIBLE_MAX;
+}
+
+/**
  * Open events the hero can feature, best first. A believable world gap (visible, under about 8% of spot) comes
  * first, largest first: with six hours to run, then with an hour. After those, every other event with six hours
  * to run, largest gap first; if none is left, the rest of the open events.
@@ -46,7 +57,7 @@ export function rankHero(views: EventView[], now: number, flagship: number[] = [
   const open = views.filter((v) => v.event.id !== 0 && v.event.status === "open" && v.tradable && v.pAmm != null);
   const scored = open.map((v) => ({ v, ...heroMarket(v), left: v.event.resolveTs - now }));
   // believable: both worlds priced, a visible gap under about 8%, and two-sided odds (a 1% world shows nothing)
-  const plausible = (x: (typeof scored)[number]) => x.impact >= VISIBLE_MIN && x.impact <= PLAUSIBLE_MAX && x.v.pAmm! >= 0.1 && x.v.pAmm! <= 0.9;
+  const plausible = (x: (typeof scored)[number]) => isPlausible(x.v);
   const byImpact = (a: (typeof scored)[number], b: (typeof scored)[number]) =>
     b.impact - a.impact || Number(flag.has(b.v.event.id)) - Number(flag.has(a.v.event.id)) || b.v.volume - a.v.volume;
   const tiers = [

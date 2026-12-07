@@ -91,8 +91,13 @@ export function StatsPage() {
               proof?.wallets?.split
                 ? {
                     label: <Term tip={TIPS.peopleSplit}>People who traded</Term>,
-                    value: proof.wallets.split.outside.toLocaleString("en-US"),
-                    sub: `Outside wallets. Plus ${proof.wallets.split.team !== null ? `${proof.wallets.split.team} team test wallets and ` : ""}${proof.wallets.split.bots ?? proof.wallets.bots} house bots, of ${proof.wallets.total}`,
+                    value: (
+                      <>
+                        {proof.wallets.split.outside.toLocaleString("en-US")}
+                        {proof.wallets.split.outsideVolume !== null && <span className="text-[0.55em] text-ink-2"> · {compactUsd(proof.wallets.split.outsideVolume)} volume</span>}
+                      </>
+                    ),
+                    sub: `Beside them: ${proof.wallets.split.bots ?? proof.wallets.bots} house bots${proof.wallets.split.team !== null ? ` and ${proof.wallets.split.team} team test wallets` : ""}, of ${proof.wallets.total} wallets`,
                   }
                 : {
                     label: <Term tip={TIPS.outside}>Wallets other than our bots</Term>,
@@ -537,7 +542,7 @@ function UnitEconomics() {
       </dl>
       <p className="mt-3 text-xs text-ink-3">
         {RELAYER_PAYS_RENT
-          ? "On program v3 the relayer pays this rent inside the trade (open_account_v2) and gets it back when the account closes, so a trader needs no SOL. The relayer sponsors new accounts within hourly budgets per wallet, per network and in total."
+          ? "On program v4 the relayer pays this rent inside the trade (open_account_v2) and gets it back when the account closes, so a trader needs no SOL. The relayer sponsors new accounts within hourly budgets per wallet, per network and in total."
           : "The faucet tops up a practice wallet with SOL for this rent while its hourly budget lasts. A wallet past that budget needs devnet SOL for its first trade in a new event."}{" "}
         Source:{" "}
         <a href="/api/facts" className="link text-ink-2">

@@ -192,15 +192,15 @@ export function resolutionPathLine(r: { path?: string | null; publish_time?: num
   return `Resolved by the admin from the Pyth record${at}${px}.`;
 }
 
-/** The swap fee on program v3: Config swap_fee_bps 30 rising by swap_fee_ramp_pct 200 to swap_fee_max_bps 90 at resolution. */
+/** The swap fee (program v3 and later): Config swap_fee_bps 30, ramped by swap_fee_ramp_pct 200 toward the swap_fee_max_bps 90 cap. Price-event pools stop swaps a quarter of their life early, so they top out near 75 bps. */
 export function swapFeeLine(cfg?: { swapFeeBps?: number; swapFeeRampPct?: number; swapFeeMaxBps?: number } | null): string {
   const base = cfg?.swapFeeBps ?? 30;
   const max = cfg?.swapFeeMaxBps ?? 90;
   const ramp = cfg?.swapFeeRampPct ?? 200;
   if (!ramp || !max || max <= base) return `${base} bps per odds swap`;
-  return `${base} bps per odds swap when a pool opens, rising steadily to ${max} bps at resolution`;
+  return `${base} bps per odds swap when a pool opens, rising toward a ${max} bps cap (price events stop swaps before reaching it, near 75 bps)`;
 }
-export const SWAP_FEE_SHORT = "0.30% on odds swaps when a pool opens, rising steadily to 0.90% at resolution";
+export const SWAP_FEE_SHORT = "0.30% on odds swaps when a pool opens, rising toward a 0.90% cap (price events stop swaps before reaching it, near 0.75%)";
 
 /** Click to confirmed on devnet, as measured end to end (wallet tests: 2.2–3.6 s per step through the relayer). */
 export const CONFIRM_LINE = "a trade confirms about 2.5 seconds after the click";

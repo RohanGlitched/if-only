@@ -24,7 +24,7 @@ export function FeesSection() {
         typeLabel="Rate"
         fields={[
           { name: "Branch taker fee", type: "6 bps", desc: "Of the notional of every branch perp trade, in that world's dollars." },
-          { name: "Swap fee", type: "30 → 90 bps", desc: "Of the input to a pm-AMM swap, in the input world's dollars. 30 bps when the pool opens, rising linearly over the pool's life (swap_fee_ramp_pct 200) to a 90 bps cap (swap_fee_max_bps) at resolution." },
+          { name: "Swap fee", type: "30 → 90 bps", desc: "Of the input to a pm-AMM swap, in the input world's dollars. 30 bps when the pool opens, rising linearly over the pool's life (swap_fee_ramp_pct 200) toward a 90 bps cap (swap_fee_max_bps) at resolution. Price-event pools stop swaps a quarter of their life early, so their fee tops out near 75 bps." },
           { name: "Landing fee", type: "2 bps", desc: "Of the winning-world balance moved into Reality when it lands." },
           { name: "Split and merge", type: "Free", desc: "Moving between USDC and conditional dollars costs nothing." },
           { name: "Liquidation penalty", type: "1%", desc: "Of the notional closed. It goes to the World Vault, and 20% of it goes to whoever called the liquidation." },

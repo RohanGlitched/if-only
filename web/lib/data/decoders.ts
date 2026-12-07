@@ -21,6 +21,7 @@ import type {
   World,
   WorldAccount,
 } from "./types";
+import { displayQuestion } from "./questionText";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Raw = Record<string, any>;
@@ -249,7 +250,7 @@ export function decodeEvent(address: string, e: Raw): EventAccount {
     address,
     id: num(g(e, "id")),
     creator: key(g(e, "creator")),
-    question: decodeText(g(e, "question")),
+    question: displayQuestion(decodeText(g(e, "question")), num(g(e, "resolveTs"))),
     category: num(g(e, "category")),
     sourceUrl: decodeText(g(e, "sourceUrl")),
     kind,
