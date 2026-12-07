@@ -193,6 +193,8 @@ pub struct Resolved {
     pub pool_to_vault: u64,
     pub by: Pubkey,
     pub ts: i64,
+    /// v4: 0 canonical PriceUpdateV2 account, 1 canonical stored sample, 2 history fallback, 3 manual.
+    pub path: u8,
 }
 
 #[event]
@@ -216,6 +218,8 @@ pub struct Landed {
     /// v3: positions cash-settled at the oracle inside a creator-funded event, and their pnl.
     pub settled_n: u8,
     pub settled_pnl: i64,
+    /// v4: USDC paid straight to the owner's token account (no positions: no Reality account needed).
+    pub paid_to_owner: u64,
 }
 
 #[event]
@@ -262,4 +266,60 @@ pub struct AccountClosed {
     pub ts: i64,
     /// v3 (appended): where the rent went.
     pub refund_to: Pubkey,
+}
+
+// ---- v4
+
+#[event]
+pub struct PoolRepriced {
+    pub event_id: u64,
+    /// P(YES) before and after, 6dp.
+    pub p_before: u64,
+    pub p_after: u64,
+    pub pool_x: u64,
+    pub pool_y: u64,
+    pub pool_l: f64,
+    /// Change of the vault ledger in each world (reserve moved out of the pool is positive).
+    pub vault_delta_yes: i64,
+    pub vault_delta_no: i64,
+    pub released_yes: u64,
+    pub released_no: u64,
+    pub ts: i64,
+}
+
+#[event]
+pub struct VaultDonated {
+    pub donor: Pubkey,
+    pub usdc: u64,
+    pub donated_total: u64,
+    pub total_shares: u128,
+    pub book_value: u64,
+    pub ts: i64,
+}
+
+#[event]
+pub struct BackstopUnwound {
+    pub event_id: u64,
+    pub world: u8,
+    pub market_idx: u8,
+    pub size_delta: i64,
+    /// The backstop's implicit position after the unwind (skew − Σ size), asset 6dp.
+    pub backstop_after: i64,
+    pub post_skew: i64,
+    pub ts: i64,
+}
+
+#[event]
+pub struct FlagsUpdated {
+    pub legacy_trade_off: bool,
+    pub liq_ema_secs: u16,
+    pub reprice_max_bps: u16,
+    pub ts: i64,
+}
+
+#[event]
+pub struct OracleGrown {
+    pub asset_id: u8,
+    pub size: u64,
+    pub ts: i64,
 }

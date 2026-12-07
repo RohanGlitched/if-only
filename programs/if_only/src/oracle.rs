@@ -79,9 +79,28 @@ pub struct Px {
     pub publish_ts: i64,
 }
 
+/// Appends a history sample and records its prev_publish_time in the v4 extension (if the account has one).
+pub fn record_sample(oracle: &mut Oracle, ext: &mut [u8], ts: i64, price: u64, prev_ts: i64) -> bool {
+    match oracle.push_sample(ts, price, prev_ts) {
+        Some(i) => {
+            ext_set_prev(ext, i, prev_ts);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Splits an Oracle account's data into the struct and the v4 extension (empty if the account predates it).
+pub fn split_oracle(data: &mut [u8]) -> Result<(&mut Oracle, &mut [u8])> {
+    require!(data.len() >= ORACLE_SPACE && data[..8] == *Oracle::DISCRIMINATOR, IfOnlyError::MissingPriceAccounts);
+    let (head, ext) = data.split_at_mut(ORACLE_SPACE);
+    Ok((bytemuck::from_bytes_mut(&mut head[8..]), ext))
+}
+
 /// Refreshes a (writable) oracle from its source and returns its price. Staleness is up to the caller.
-/// Pyth source: reads the update, caches it if newer and samples history. Manual source: the cached post.
-pub fn refresh(oracle: &mut Oracle, pyth: Option<&AccountInfo>) -> Result<Px> {
+/// Pyth source: reads the update, caches it if newer and samples history (v4: with its prev_publish_time).
+/// Manual source: the cached post.
+pub fn refresh(oracle: &mut Oracle, ext: &mut [u8], pyth: Option<&AccountInfo>) -> Result<Px> {
     if oracle.source == SOURCE_PYTH {
         let acc = pyth.ok_or(IfOnlyError::MissingPriceAccounts)?;
         require_keys_eq!(acc.key(), oracle.pyth_account, IfOnlyError::PythAccountMismatch);
@@ -90,7 +109,7 @@ pub fn refresh(oracle: &mut Oracle, pyth: Option<&AccountInfo>) -> Result<Px> {
             oracle.price = p.price;
             oracle.conf = p.conf;
             oracle.publish_ts = p.publish_ts;
-            oracle.push_sample(p.publish_ts, p.price);
+            record_sample(oracle, ext, p.publish_ts, p.price, p.prev_publish_ts);
         }
     }
     require!(oracle.price > 0, IfOnlyError::BadPrice);
@@ -146,10 +165,9 @@ pub fn load_prices(event: &Event, rem: &[AccountInfo], program_id: &Pubkey, now:
         require_keys_eq!(*oi.owner, *program_id, IfOnlyError::MissingPriceAccounts);
         let px = if oi.is_writable {
             let mut data = oi.try_borrow_mut_data()?;
-            require!(data.len() >= ORACLE_SPACE && data[..8] == *Oracle::DISCRIMINATOR, IfOnlyError::MissingPriceAccounts);
-            let oracle: &mut Oracle = bytemuck::from_bytes_mut(&mut data[8..ORACLE_SPACE]);
+            let (oracle, ext) = split_oracle(&mut data)?;
             require!(oracle.asset_id == event.markets[m].asset_id, IfOnlyError::OracleMismatch);
-            refresh(oracle, Some(pi))?
+            refresh(oracle, ext, Some(pi))?
         } else {
             let data = oi.try_borrow_data()?;
             require!(data.len() >= ORACLE_SPACE && data[..8] == *Oracle::DISCRIMINATOR, IfOnlyError::MissingPriceAccounts);

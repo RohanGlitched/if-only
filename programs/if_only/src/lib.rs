@@ -188,4 +188,36 @@ pub mod if_only {
     pub fn land_vault(ctx: Context<LandVault>) -> Result<()> {
         land::handle_land_vault(ctx)
     }
+
+    // ------------------------------------------------------------ v4
+
+    /// Keeper: re-centres the pm-AMM at `target_p_bps` inside the vault's books (no value leaves the vault).
+    pub fn reprice_pool(ctx: Context<RepricePool>, target_p_bps: u16) -> Result<()> {
+        v4::handle_reprice_pool(ctx, target_p_bps)
+    }
+
+    /// Anyone: adds USDC to the vault's free balance with no shares minted.
+    pub fn vault_donate(ctx: Context<VaultDonate>, usdc: u64) -> Result<()> {
+        v4::handle_vault_donate(ctx, usdc)
+    }
+
+    /// Keeper: shrinks the vault backstop's implicit position left by liquidations.
+    pub fn unwind_backstop(ctx: Context<UnwindBackstop>, world: u8, market_idx: u8, size_delta: i64) -> Result<()> {
+        v4::handle_unwind_backstop(ctx, world, market_idx, size_delta)
+    }
+
+    /// The rent payer, or the keeper for it: closes an account someone else paid for; the rent goes to the payer.
+    pub fn sweep_rent(ctx: Context<SweepRent>) -> Result<()> {
+        v4::handle_sweep_rent(ctx)
+    }
+
+    /// Admin: v4 flags (legacy trade off, liquidation EMA time constant, re-pricing step).
+    pub fn set_flags(ctx: Context<SetFlags>, args: FlagsArgs) -> Result<()> {
+        v4::handle_set_flags(ctx, args)
+    }
+
+    /// Admin: adds the prev_publish_time history extension to an Oracle created before v4.
+    pub fn grow_oracle(ctx: Context<GrowOracle>) -> Result<()> {
+        v4::handle_grow_oracle(ctx)
+    }
 }

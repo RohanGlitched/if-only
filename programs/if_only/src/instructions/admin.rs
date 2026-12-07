@@ -157,7 +157,7 @@ pub struct InitOracle<'info> {
     pub admin: Signer<'info>,
     #[account(seeds = [SEED_CONFIG], bump = config.bump, has_one = admin @ IfOnlyError::NotAdmin)]
     pub config: Box<Account<'info, Config>>,
-    #[account(init, payer = admin, space = ORACLE_SPACE, seeds = [SEED_ORACLE, &[asset_id]], bump)]
+    #[account(init, payer = admin, space = ORACLE_SPACE_V4, seeds = [SEED_ORACLE, &[asset_id]], bump)]
     pub oracle: AccountLoader<'info, Oracle>,
     /// CHECK: the Pyth PriceUpdateV2 account; owner, layout and feed id are checked on every read.
     pub pyth_account: UncheckedAccount<'info>,
@@ -170,22 +170,33 @@ pub fn handle_init_oracle(ctx: Context<InitOracle>, asset_id: u8, symbol: [u8; 8
     if source == SOURCE_MANUAL {
         require!(ctx.accounts.config.allow_manual_oracle, IfOnlyError::ManualOracleDisabled);
     }
-    let mut o = ctx.accounts.oracle.load_init()?;
-    o.version = VERSION;
-    o.bump = ctx.bumps.oracle;
-    o.asset_id = asset_id;
-    o.source = source;
-    o.symbol = symbol;
-    o.feed_id = feed_id;
-    o.pyth_account = ctx.accounts.pyth_account.key();
-    if source == SOURCE_PYTH {
-        let p = oracle::read_pyth(&ctx.accounts.pyth_account.to_account_info(), &feed_id)?;
-        o.price = p.price;
-        o.conf = p.conf;
-        o.publish_ts = p.publish_ts;
-        o.push_sample(p.publish_ts, p.price);
+    let pyth_key = ctx.accounts.pyth_account.key();
+    {
+        let mut o = ctx.accounts.oracle.load_init()?;
+        o.version = VERSION;
+        o.bump = ctx.bumps.oracle;
+        o.asset_id = asset_id;
+        o.source = source;
+        o.symbol = symbol;
+        o.feed_id = feed_id;
+        o.pyth_account = pyth_key;
     }
-    emit!(OracleUpdated { asset_id, source, pyth_account: o.pyth_account, ts: now()? });
+    {
+        // v4: the prev_publish_time extension starts with every slot unknown.
+        let info = ctx.accounts.oracle.to_account_info();
+        let mut data = info.try_borrow_mut_data()?;
+        let (head, ext) = data.split_at_mut(ORACLE_SPACE);
+        ext_init(ext);
+        let o: &mut Oracle = bytemuck::from_bytes_mut(&mut head[8..]);
+        if source == SOURCE_PYTH {
+            let p = oracle::read_pyth(&ctx.accounts.pyth_account.to_account_info(), &feed_id)?;
+            o.price = p.price;
+            o.conf = p.conf;
+            o.publish_ts = p.publish_ts;
+            oracle::record_sample(o, ext, p.publish_ts, p.price, p.prev_publish_ts);
+        }
+    }
+    emit!(OracleUpdated { asset_id, source, pyth_account: pyth_key, ts: now()? });
     Ok(())
 }
 
@@ -236,15 +247,19 @@ pub fn handle_post_price(ctx: Context<PostPrice>, price: u64, conf: u64, ts: i64
     let s = ctx.accounts.signer.key();
     require!(s == c.keeper || s == c.admin, IfOnlyError::NotKeeper);
     require!(c.allow_manual_oracle, IfOnlyError::ManualOracleDisabled);
-    let mut o = ctx.accounts.oracle.load_mut()?;
+    let info = ctx.accounts.oracle.to_account_info();
+    let mut data = info.try_borrow_mut_data()?;
+    let (o, ext) = oracle::split_oracle(&mut data)?;
     require!(o.source == SOURCE_MANUAL, IfOnlyError::ManualOracleDisabled);
     require!(price > 0, IfOnlyError::BadPrice);
     let t = now()?;
     require!(ts <= t && ts > o.publish_ts, IfOnlyError::BadPriceTimestamp);
+    // v4: a post's predecessor is the previous post, so a manual oracle has canonical samples too.
+    let prev = if o.publish_ts > 0 { o.publish_ts } else { PREV_UNKNOWN };
     o.price = price;
     o.conf = conf;
     o.publish_ts = ts;
-    let sampled = o.push_sample(ts, price);
+    let sampled = oracle::record_sample(o, ext, ts, price, prev);
     emit!(PricePosted { asset_id: o.asset_id, price, conf, publish_ts: ts, sampled, source: o.source });
     Ok(())
 }
@@ -258,10 +273,12 @@ pub struct SampleOracle<'info> {
 }
 
 pub fn handle_sample(ctx: Context<SampleOracle>) -> Result<()> {
-    let mut o = ctx.accounts.oracle.load_mut()?;
+    let info = ctx.accounts.oracle.to_account_info();
+    let mut data = info.try_borrow_mut_data()?;
+    let (o, ext) = oracle::split_oracle(&mut data)?;
     require!(o.source == SOURCE_PYTH, IfOnlyError::BadParams);
     let before = (o.hist_len, o.hist_head);
-    oracle::refresh(&mut o, Some(&ctx.accounts.pyth_account.to_account_info()))?;
+    oracle::refresh(o, ext, Some(&ctx.accounts.pyth_account.to_account_info()))?;
     let sampled = before != (o.hist_len, o.hist_head);
     emit!(PricePosted { asset_id: o.asset_id, price: o.price, conf: o.conf, publish_ts: o.publish_ts, sampled, source: o.source });
     Ok(())

@@ -85,20 +85,7 @@ fn check_margin(
     Ok(())
 }
 
-/// Oracle events whose branch market trades the condition asset (only events created before v2 can have
-/// one): while open, a fill in a world must sit on that world's side of the threshold, so a YES-world long
-/// bought below the threshold is not a free option.
-fn clamp_to_condition(e: &Event, w: usize, m: usize, fill: u64) -> u64 {
-    if e.kind != KIND_ORACLE || e.status != STATUS_OPEN || e.markets[m].asset_id != e.cond_asset {
-        return fill;
-    }
-    let above = (w == YES as usize) == (e.cond_cmp == CMP_GTE);
-    if above {
-        fill.max(e.cond_threshold)
-    } else {
-        fill.min(e.cond_threshold.saturating_sub(1).max(1))
-    }
-}
+use crate::perp::clamp_to_condition;
 
 pub fn handle_split(ctx: Context<MoveUsdc>, usdc: u64) -> Result<()> {
     let t = now()?;
@@ -151,6 +138,7 @@ pub fn handle_merge<'info>(ctx: Context<'_, '_, 'info, 'info, MoveUsdc<'info>>, 
             require!(acct.bal[x] >= amt, IfOnlyError::InsufficientBalance);
             acct.bal[x] = acct.bal[x].checked_sub(amt).ok_or(IfOnlyError::Overflow)?;
         }
+        perp::update_ema(&mut ctx.accounts.event, t, ctx.accounts.config.ema_tau());
         check_margin(&ctx.accounts.event, acct, worlds, ctx.remaining_accounts, ctx.program_id, &ctx.accounts.config, t)?;
         let e = &mut ctx.accounts.event;
         e.total_split = e.total_split.checked_sub(usdc).ok_or(IfOnlyError::Overflow)?;
@@ -295,6 +283,7 @@ pub fn handle_swap<'info>(ctx: Context<'_, '_, 'info, 'info, UserAction<'info>>,
         e.pool_fees_no = e.pool_fees_no.saturating_add(c.fee);
     }
 
+    perp::update_ema(e, t, cfg.ema_tau());
     check_margin(e, acct, &[in_w], ctx.remaining_accounts, ctx.program_id, cfg, t)?;
 
     emit!(Swapped {
@@ -336,6 +325,8 @@ pub fn handle_trade<'info>(
     size_delta: i64,
     max_slippage_bps: u16,
 ) -> Result<()> {
+    // v4: the legacy limit is measured from the pre-trade mark and can be sandwiched; it can be switched off.
+    require!(!ctx.accounts.config.legacy_trade_off, IfOnlyError::LegacyTradeDisabled);
     trade_core(ctx, world, market_idx, size_delta, Limit::SlippageBps(max_slippage_bps))
 }
 
@@ -387,6 +378,8 @@ fn trade_core<'info>(
         }
     }
     require!(!cfg.paused || reducing, IfOnlyError::Paused);
+    // v4: the premium EMA first sees the skew held until now, then this trade.
+    perp::update_ema(e, t, cfg.ema_tau());
 
     let prices = oracle::load_prices(e, ctx.remaining_accounts, ctx.program_id, t, cfg.max_staleness)?;
     if !reducing {
@@ -418,12 +411,10 @@ fn trade_core<'info>(
             require!(ok, IfOnlyError::WorstPriceExceeded);
         }
     }
-    // v3: no trade right after a liquidation in this market, in the same slot (no liquidate + unwind bundle).
-    require!(e.last_liq_slot[m] != slot as u32 || slot == 0, IfOnlyError::TradeAfterLiquidation);
-    if !reducing {
-        // Liquidations of positions in this market wait for a later slot (no push-liquidate-unwind bundle).
-        e.last_risk_slot[m] = slot;
-    }
+    // v4: every trade (reductions too) marks the slot, so a liquidation in this market waits for a later slot
+    // and can never follow a skew push in the same slot or transaction. (Liquidations no longer move the skew,
+    // so a trade after one in the same slot gains nothing; v3's TradeAfterLiquidation check is gone.)
+    e.last_risk_slot[m] = slot as u32;
 
     let (new, pnl) = perp::apply_fill(old, size_delta, fill)?;
     acct.pos[w][m] = new;
@@ -504,10 +495,16 @@ pub struct Liquidate<'info> {
 }
 
 /// Anyone: closes every position of `acct` in `world` if its equity there is below maintenance.
-/// v3: every position closes in full at the oracle price (no skew premium, no premium cap), Synthetix-style.
-/// The fill cannot be moved by trading, so a liquidation cannot be sandwiched through its own fill, and the
-/// world vault takes the skew change. A liquidation also waits for a slot after any risk-increasing trade in
-/// the markets it closes. Remaining accounts: price accounts for the event's markets.
+/// v4:
+/// - Trigger: equity on the skew curve at the time-weighted skew (premium EMA, `config.liq_ema_secs`) < MM.
+///   It counts the premium a position can realise, and a push has to be held in the open for minutes to move it.
+/// - Fill: each position closes at the worse, for the account, of the live curve exit and the EMA curve exit,
+///   so the fill is never better than either: nobody can push the curve to improve a liquidation, and a
+///   lagging EMA never pays more than the curve.
+/// - The position moves to the world vault's backstop: OI and Σ size·entry drop, the skew stays where it is.
+///   No free skew move: a push before the liquidation and its unwind after are a closed loop on the curve.
+/// - It waits for a slot after any trade in the markets it closes.
+/// Remaining accounts: price accounts for the event's markets.
 pub fn handle_liquidate<'info>(ctx: Context<'_, '_, 'info, 'info, Liquidate<'info>>, world: u8) -> Result<()> {
     let t = now()?;
     require!(world <= NO, IfOnlyError::BadWorld);
@@ -532,6 +529,7 @@ pub fn handle_liquidate<'info>(ctx: Context<'_, '_, 'info, 'info, Liquidate<'inf
         init_world_account(la, e, liq_key, ctx.bumps.liquidator_acct, t);
     }
 
+    perp::update_ema(e, t, cfg.ema_tau());
     let prices = oracle::load_prices(e, ctx.remaining_accounts, ctx.program_id, t, cfg.max_staleness)?;
     require!(acct.has_positions(w), IfOnlyError::NotLiquidatable);
     let (liq, r) = perp::liquidatable(e, acct, w, &prices.px, cfg)?;
@@ -539,7 +537,7 @@ pub fn handle_liquidate<'info>(ctx: Context<'_, '_, 'info, 'info, Liquidate<'inf
     let slot = Clock::get()?.slot;
     for m in 0..e.n_markets as usize {
         if acct.pos[w][m].size != 0 {
-            require!(e.last_risk_slot[m] != slot, IfOnlyError::LiquidationSameSlot);
+            require!(e.last_risk_slot[m] != slot as u32 || slot == 0, IfOnlyError::LiquidationSameSlot);
         }
     }
     let before = perp::snap(e, &[acct, la]);
@@ -553,15 +551,18 @@ pub fn handle_liquidate<'info>(ctx: Context<'_, '_, 'info, 'info, Liquidate<'inf
             continue;
         }
         let q = old.size.checked_neg().ok_or(IfOnlyError::Overflow)?;
-        let fill = clamp_to_condition(e, w, m, prices.px[m]);
-        e.last_liq_slot[m] = slot as u32;
+        let ss = e.markets[m].skew_scale;
+        let live = clamp_to_condition(e, w, m, perp::fill_price(prices.px[m], e.markets[m].worlds[w].skew, q, ss)?);
+        let ema = clamp_to_condition(e, w, m, perp::fill_price(prices.px[m], perp::ema_skew(e, w, m), q, ss)?);
+        // A long sells (q < 0): the lower price; a short buys back: the higher one.
+        let fill = if q < 0 { live.min(ema) } else { live.max(ema) };
         let (new, pnl) = perp::apply_fill(old, q, fill)?;
         acct.pos[w][m] = new;
         let n = perp::notional(q, fill);
         notional_closed += n;
         {
             let mw = &mut e.markets[m].worlds[w];
-            perp::update_market_world(mw, old, new)?;
+            perp::update_market_world_keep_skew(mw, old, new)?;
             mw.volume_usd = mw.volume_usd.saturating_add(to_u64(n)?);
         }
         let (applied, hc) = perp::settle_pnl(e, acct, w, pnl)?;
@@ -590,7 +591,7 @@ pub fn handle_liquidate<'info>(ctx: Context<'_, '_, 'info, 'info, Liquidate<'inf
         owner: acct.owner,
         liquidator: liq_key,
         equity_before: to_i64(r.equity)?,
-        mm_before: to_u64((r.mm + r.impact).max(0))?,
+        mm_before: to_u64(r.mm.max(0))?,
         notional_closed: to_u64(notional_closed)?,
         realized_pnl: pnl_total,
         penalty: take,

@@ -94,8 +94,11 @@ pub struct LandV2<'info> {
 ///   ledger and no account is created.
 /// - Creator-funded events: positions are cash-settled at the oracle inside the event (against the creator's
 ///   ledger) and only cash lands, so Reality's LP vault never inherits their pnl.
+/// v4: no positions and a positive balance, with the owner's USDC token account as remaining account 0: the
+/// balance (minus the land fee) is paid straight to it and no Reality account is created. A Reality account is
+/// created only when positions move (or, without that token account, as before).
 /// Remaining accounts: Reality's price accounts when positions move; for creator-funded events with
-/// positions, the event's own price accounts instead.
+/// positions, the event's own price accounts instead; with no positions, optionally the owner's USDC account.
 pub fn handle_land<'info>(mut ctx: Context<'_, '_, 'info, 'info, Land<'info>>) -> Result<()> {
     let payer = ctx.accounts.cranker.to_account_info();
     let sys = ctx.accounts.system_program.to_account_info();
@@ -158,11 +161,11 @@ struct LandIo<'a, 'info> {
     usdc_mint: &'a InterfaceAccount<'info, Mint>,
     token_program: &'a Interface<'info, TokenInterface>,
     system_program: &'a AccountInfo<'info>,
-    rem: &'a [AccountInfo<'info>],
+    rem: &'info [AccountInfo<'info>],
     program_id: &'a Pubkey,
 }
 
-fn land_core(io: LandIo) -> Result<()> {
+fn land_core<'info>(io: LandIo<'_, 'info>) -> Result<()> {
     let t = now()?;
     let cfg = io.config;
     let e = io.event;
@@ -193,6 +196,7 @@ fn land_core(io: LandIo) -> Result<()> {
 
     // 0. Creator-funded events: cash-settle the positions at the oracle, inside the event.
     if e.creator_funded && acct.has_positions(w) {
+        perp::update_ema(e, t, cfg.ema_tau());
         let prices = oracle::load_prices(e, io.rem, io.program_id, t, cfg.max_staleness)?;
         let before = perp::snap(e, &[acct]);
         for m in 0..e.n_markets as usize {
@@ -215,11 +219,34 @@ fn land_core(io: LandIo) -> Result<()> {
     let has_pos = acct.has_positions(w);
     let bal = acct.bal[w];
     let ra_info = io.reality_acct;
+    let mut paid = 0u64;
+
+    // v4: the owner's own USDC account, for a cash landing. Only a token-program account counts, so clients
+    // that pass Reality's price accounts here (as before v4) keep the old behaviour.
+    let owner_usdc: Option<InterfaceAccount<'info, TokenAccount>> = match io.rem.first() {
+        Some(ai) if !has_pos && bal > 0 && *ai.owner == cfg.token_program => {
+            let ta = InterfaceAccount::<TokenAccount>::try_from(ai).map_err(|_| error!(IfOnlyError::OwnerUsdcMismatch))?;
+            require!(ta.mint == cfg.usdc_mint && ta.owner == owner && ai.is_writable, IfOnlyError::OwnerUsdcMismatch);
+            Some(ta)
+        }
+        _ => None,
+    };
 
     if !has_pos && bal <= 0 {
         // Nothing to carry over: residual debt (no profits kept) is absorbed by the world vault.
         let before = perp::snap(e, &[acct]);
         perp::absorb_bad_debt(e, acct, w)?;
+        perp::check_conservation(&before, e, &[acct], &[w])?;
+        reality_bal_after = 0;
+    } else if owner_usdc.is_some() {
+        // Cash landing: nothing moves to Reality, so no Reality account (and no rent) is needed.
+        let before = perp::snap(e, &[acct]);
+        let b = bal as u64;
+        fee = (b as u128 * cfg.land_fee_bps as u128 / BPS as u128) as u64;
+        paid = b - fee;
+        acct.bal[w] = 0;
+        perp::split_fee(e, w, fee, cfg)?;
+        e.total_split = e.total_split.checked_sub(paid).ok_or(IfOnlyError::Overflow)?;
         perp::check_conservation(&before, e, &[acct], &[w])?;
         reality_bal_after = 0;
     } else if !has_pos && bal < LAND_DUST && ra_info.data_is_empty() {
@@ -271,7 +298,13 @@ fn land_core(io: LandIo) -> Result<()> {
             re.total_split = re.total_split.checked_sub(debt).ok_or(IfOnlyError::Overflow)?;
         }
 
-        // 2. Positions, into Reality at their original entry price.
+        // 2. Positions, into Reality at their original entry price. v4: both premium EMAs see the skews held
+        // until now first, and the move marks the slot (no liquidation follows it in the same slot).
+        let slot = Clock::get()?.slot as u32;
+        if has_pos {
+            perp::update_ema(e, t, cfg.ema_tau());
+            perp::update_ema(re, t, cfg.ema_tau());
+        }
         let mut touched = [false; MAX_MARKETS];
         let mut skew_before = [0i64; MAX_MARKETS];
         for m in 0..e.n_markets as usize {
@@ -288,6 +321,8 @@ fn land_core(io: LandIo) -> Result<()> {
                 skew_before[r] = re.markets[r].worlds[0].skew;
             }
             perp::update_market_world(&mut e.markets[m].worlds[w], p, Pos::default())?;
+            e.last_risk_slot[m] = slot;
+            re.last_risk_slot[r] = slot;
             acct.pos[w][m] = Pos::default();
             let old = ra.pos[0][r];
             let (new, pnl) = perp::apply_fill(old, p.size, p.entry)?;
@@ -339,8 +374,11 @@ fn land_core(io: LandIo) -> Result<()> {
     let reality_before = io.reality_escrow.amount;
     push(io.escrow, io.reality_escrow, cfg, io.usdc_mint, io.token_program, moved)?;
     push(io.reality_escrow, io.escrow, cfg, io.usdc_mint, io.token_program, debt)?;
+    if let Some(dest) = owner_usdc.as_ref() {
+        push(io.escrow, dest, cfg, io.usdc_mint, io.token_program, paid)?;
+    }
     let net = moved as i128 - debt as i128;
-    check_token_delta(io.escrow, escrow_before, -net)?;
+    check_token_delta(io.escrow, escrow_before, -net - paid as i128)?;
     check_token_delta(io.reality_escrow, reality_before, net)?;
     emit!(Landed {
         event_id,
@@ -357,7 +395,8 @@ fn land_core(io: LandIo) -> Result<()> {
         haircut,
         dust_swept,
         settled_n,
-        settled_pnl
+        settled_pnl,
+        paid_to_owner: paid
     });
     Ok(())
 }

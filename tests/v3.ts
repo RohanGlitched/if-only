@@ -197,18 +197,23 @@ describe("v3 fix 2: premium cap exemptions, liquidation at the oracle, no same-s
     await h.openAndSplit(other, id, 10_000n * USD);
     const nudge = await h.sdk.tradeIx(other.publicKey, id, { world: 0, marketIdx: 0, sizeDelta: SOL, maxSlippageBps: 5_000 });
     h.fails(await h.send([nudge, liq], [attacker, other]), "LiquidationSameSlot");
-    // The push in its own slot; then the liquidation cannot share a slot with the unwind either.
+    // v4: a reducing trade earlier in the slot blocks it too (every trade marks the slot).
+    const nudgeBack = await h.sdk.tradeIx(other.publicKey, id, { world: 0, marketIdx: 0, sizeDelta: -SOL, maxSlippageBps: 5_000 });
+    h.ok(await h.send([nudge], [other]));
+    await h.setTime(h.now + 1);
+    h.fails(await h.send([nudgeBack, liq], [attacker, other]), "LiquidationSameSlot");
+    // The push in its own slot. v4: the liquidation fills no better than the live curve or the time-weighted
+    // one, and it leaves the skew where it is (the vault backstop takes the position), so the unwind right
+    // after it is just the closed loop of the push.
     h.ok(await h.send([push], [attacker]));
-    h.fails(await h.send([liq, unwind], [attacker]), "TradeAfterLiquidation");
+    const e1 = await h.fetchEvent(id);
+    const fill = perp.liquidationFill(e1 as any, 0, 0, 50n * SOL, h.price6(0), cfg, h.now);
     const r = h.ok(await h.send([liq], [attacker]));
     const l = h.event(r, "Liquidated");
-    // The victim closes at the oracle price, whatever the attacker did to the skew.
-    expect(big(l.realizedPnl)).to.equal(perp.divFloor(50n * SOL * (h.price6(0) - entry), 1_000_000n));
-    expect(big(l.notionalClosed)).to.equal((50n * SOL * h.price6(0)) / 1_000_000n);
-    expect(big(l.badDebt)).to.equal(0n);
-    expect(big(l.haircut)).to.equal(0n);
-    // The unwind waits for a later slot, with the pushed premium open to everyone in between.
-    h.ok(await h.send([unwind], [attacker]));
+    expect(big(l.notionalClosed)).to.equal((50n * SOL * fill) / 1_000_000n);
+    expect(big(l.realizedPnl)).to.equal(perp.divFloor(50n * SOL * (fill - entry), 1_000_000n));
+    expect(big((await h.fetchEvent(id)).markets[0].worlds[0].skew)).to.equal(big(e1.markets[0].worlds[0].skew));
+    h.ok(await h.send([nudgeBack], [other]));
     owners.push(victim.publicKey, attacker.publicKey, other.publicKey);
     await h.checkEvent(id, owners);
   });

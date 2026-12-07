@@ -293,6 +293,8 @@ pub fn handle_create_event(ctx: Context<CreateEvent>, args: CreateEventArgs) -> 
     e.pool_l0 = l0;
     e.pool_l_last = l0;
     e.pool_t0 = t;
+    // v4: the premium EMA starts at the (zero) skew now.
+    perp::update_ema(e, t, 1);
     // Both worlds start with ledgers equal to the allocation.
     require!(perp::event_ledger(e, 0) == args.alloc as i128 && perp::event_ledger(e, 1) == args.alloc as i128, IfOnlyError::Conservation);
 
@@ -439,39 +441,59 @@ pub struct ResolveOracle<'info> {
     pub vault: Box<Account<'info, Vault>>,
 }
 
-/// Anyone, after resolve_ts.
-/// - Canonical: remaining account 0 is a Full-verified PriceUpdateV2 for the condition feed (any account owned
-///   by the Pyth receiver) with prev_publish_time < resolve_ts <= publish_time. Exactly one Pyth update meets
-///   that rule (the first one at or after resolve_ts), so nobody can choose the resolution price.
-/// - Without it, and only from resolve_ts + RESOLVE_FALLBACK_DELAY (v3): the earliest oracle history sample in
-///   [resolve_ts, resolve_ts + RESOLVE_WINDOW], i.e. the first reading of the pinned feed at or after resolve_ts.
+/// Anyone, after resolve_ts. Three ways, in order:
+/// - Canonical account: remaining account 0 is a Full-verified PriceUpdateV2 for the condition feed (any
+///   account owned by the Pyth receiver) with prev_publish_time < resolve_ts <= publish_time. Exactly one Pyth
+///   update meets that rule (the first one at or after resolve_ts), so nobody can choose the resolution price.
+/// - v4, canonical sample: at once, from the oracle history, the sample whose recorded prev_publish_time <
+///   resolve_ts <= its publish time. By the same rule it is that first update (one per feed), read from the
+///   pinned feed when someone refreshed the oracle; no Hermes access is needed.
+/// - Fallback, only from resolve_ts + RESOLVE_FALLBACK_DELAY: the earliest oracle history sample in
+///   [resolve_ts, resolve_ts + RESOLVE_WINDOW].
 pub fn handle_resolve_oracle(ctx: Context<ResolveOracle>) -> Result<()> {
     let t = now()?;
     let e = &mut ctx.accounts.event;
     require!(e.kind == KIND_ORACLE, IfOnlyError::NotOracleEvent);
     require!(e.status == STATUS_OPEN, IfOnlyError::EventNotOpen);
     require!(t >= e.resolve_ts, IfOnlyError::TooEarlyToResolve);
-    let (price, sample_ts) = {
-        let o = ctx.accounts.oracle.load()?;
+    let (price, sample_ts, path) = {
+        let info = ctx.accounts.oracle.to_account_info();
+        let data = info.try_borrow_data()?;
+        require!(data.len() >= ORACLE_SPACE, IfOnlyError::MissingPriceAccounts);
+        let o: &Oracle = bytemuck::from_bytes(&data[8..ORACLE_SPACE]);
+        let ext = &data[ORACLE_SPACE..];
         require!(o.asset_id == e.cond_asset, IfOnlyError::OracleMismatch);
         if let Some(pu) = ctx.remaining_accounts.first() {
             let p = oracle::read_pyth(pu, &o.feed_id)?;
             require!(p.prev_publish_ts < e.resolve_ts && e.resolve_ts <= p.publish_ts, IfOnlyError::NotResolutionUpdate);
-            (p.price, p.publish_ts)
+            (p.price, p.publish_ts, 0u8)
         } else {
-            // v3: the history fallback opens only RESOLVE_FALLBACK_DELAY after resolve_ts, so the canonical
-            // update always wins. It takes the earliest sample at or after resolve_ts, whoever cranks.
-            require!(t >= e.resolve_ts.saturating_add(RESOLVE_FALLBACK_DELAY), IfOnlyError::FallbackTooEarly);
+            let n = (o.hist_len as usize).min(HISTORY_LEN);
             let end = e.resolve_ts.saturating_add(RESOLVE_WINDOW);
-            let mut best: Option<PriceSample> = None;
-            for i in 0..(o.hist_len as usize).min(HISTORY_LEN) {
+            // v4: the stored first update after resolve_ts, if anyone sampled it.
+            let mut canon: Option<PriceSample> = None;
+            for i in 0..n {
                 let s = o.history[i];
-                if s.ts >= e.resolve_ts && s.ts <= end && best.map_or(true, |b| s.ts < b.ts) {
-                    best = Some(s);
+                if s.ts >= e.resolve_ts && s.ts <= end && ext_prev(ext, i) < e.resolve_ts && canon.map_or(true, |b| s.ts < b.ts) {
+                    canon = Some(s);
                 }
             }
-            let s = best.ok_or(IfOnlyError::NoResolutionSample)?;
-            (s.price, s.ts)
+            if let Some(s) = canon {
+                (s.price, s.ts, 1u8)
+            } else {
+                // v3: the history fallback opens only RESOLVE_FALLBACK_DELAY after resolve_ts, so the canonical
+                // update always wins. It takes the earliest sample at or after resolve_ts, whoever cranks.
+                require!(t >= e.resolve_ts.saturating_add(RESOLVE_FALLBACK_DELAY), IfOnlyError::FallbackTooEarly);
+                let mut best: Option<PriceSample> = None;
+                for i in 0..n {
+                    let s = o.history[i];
+                    if s.ts >= e.resolve_ts && s.ts <= end && best.map_or(true, |b| s.ts < b.ts) {
+                        best = Some(s);
+                    }
+                }
+                let s = best.ok_or(IfOnlyError::NoResolutionSample)?;
+                (s.price, s.ts, 2u8)
+            }
         }
     };
     let p = oracle::Px { price, conf: 0, publish_ts: sample_ts };
@@ -487,7 +509,8 @@ pub fn handle_resolve_oracle(ctx: Context<ResolveOracle>) -> Result<()> {
         sample_ts: p.publish_ts,
         pool_to_vault: to_vault,
         by: Pubkey::default(),
-        ts: t
+        ts: t,
+        path
     });
     Ok(())
 }
@@ -536,7 +559,8 @@ pub fn handle_resolve_manual(ctx: Context<ResolveManual>, outcome: u8) -> Result
         sample_ts: 0,
         pool_to_vault: to_vault,
         by: signer,
-        ts: t
+        ts: t,
+        path: 3
     });
     Ok(())
 }
@@ -713,7 +737,7 @@ pub fn handle_reclaim_rent(ctx: Context<ReclaimRent>) -> Result<()> {
     close_checked(&mut ctx.accounts.event, &ctx.accounts.acct, dest, payer)
 }
 
-fn close_checked<'info>(e: &mut Account<'info, Event>, a: &Account<'info, WorldAccount>, dest: AccountInfo<'info>, refund: Pubkey) -> Result<()> {
+pub fn close_checked<'info>(e: &mut Account<'info, Event>, a: &Account<'info, WorldAccount>, dest: AccountInfo<'info>, refund: Pubkey) -> Result<()> {
     let t = now()?;
     let live: &[usize] = if a.landed {
         &[]

@@ -489,6 +489,23 @@ export class IfOnlyClient {
       .instruction();
   }
 
+  /**
+   * v4: closes an account someone else paid the rent for and sends the rent to that payer. `cranker` is the
+   * payer itself or the keeper (the keeper may sweep landed accounts, accounts of resolved events, and idle
+   * accounts an hour old). `payer` defaults to the account's recorded rent payer.
+   */
+  async sweepRentIx(cranker: PublicKey, eventId: Num, owner: PublicKey, payer?: PublicKey) {
+    let p = payer;
+    if (!p) {
+      const a = await this.program.account.worldAccount.fetch(this.accountPda(eventId, owner));
+      p = (a as any).rentPayer as PublicKey;
+    }
+    return this.program.methods
+      .sweepRent()
+      .accountsPartial({ cranker, config: this.configPda(), payer: p, event: this.eventPda(eventId), acct: this.accountPda(eventId, owner) })
+      .instruction();
+  }
+
   /** v3, the rent payer: closes an empty or landed account it paid for and takes the rent back. */
   async reclaimRentIx(payer: PublicKey, eventId: Num, owner: PublicKey) {
     return this.program.methods
@@ -612,6 +629,62 @@ export class IfOnlyClient {
       .instruction();
   }
 
+  /**
+   * v4, keeper: re-centres the event's pm-AMM at `targetPBps` (P(YES) in bps, 100..9900) inside the vault's
+   * books, at most config.repriceMaxBps (default 1000) away from the current price per call. Open vault-funded
+   * events before the swap cut-off only.
+   */
+  async repricePoolIx(keeper: PublicKey, eventId: Num, targetPBps: number) {
+    return this.program.methods
+      .repricePool(targetPBps)
+      .accountsPartial({ keeper, config: this.configPda(), event: this.eventPda(eventId) })
+      .instruction();
+  }
+
+  /** v4, anyone: USDC into the vault's free balance, no shares minted (every LP's share price rises). */
+  async vaultDonateIx(donor: PublicKey, usdc: Num, donorUsdc?: PublicKey) {
+    const t = await this.tokenAccounts();
+    return this.program.methods
+      .vaultDonate(bn(usdc))
+      .accountsPartial({
+        donor,
+        config: this.configPda(),
+        vault: this.vaultPda(),
+        usdcMint: t.usdcMint,
+        donorUsdc: donorUsdc ?? (await this.usdcAta(donor)),
+        vaultUsdc: t.vaultUsdc,
+        tokenProgram: t.tokenProgram,
+      })
+      .instruction();
+  }
+
+  /**
+   * v4, keeper: shrinks the vault backstop's implicit position (perp.backstopSize(market.worlds[w])) by
+   * `sizeDelta`, which must have the opposite sign and at most its size. Moves the skew, no balances.
+   */
+  async unwindBackstopIx(keeper: PublicKey, eventId: Num, world: 0 | 1, marketIdx: number, sizeDelta: Num) {
+    return this.program.methods
+      .unwindBackstop(world, marketIdx, bn(sizeDelta))
+      .accountsPartial({ keeper, config: this.configPda(), event: this.eventPda(eventId) })
+      .instruction();
+  }
+
+  /** v4, admin: flags. Every field is written: start from flagsFromConfig(). */
+  async setFlagsIx(admin: PublicKey, args: { legacyTradeOff: boolean; liqEmaSecs?: number; repriceMaxBps?: number }) {
+    return this.program.methods
+      .setFlags({ legacyTradeOff: args.legacyTradeOff, liqEmaSecs: args.liqEmaSecs ?? 0, repriceMaxBps: args.repriceMaxBps ?? 0 })
+      .accountsPartial({ admin, config: this.configPda() })
+      .instruction();
+  }
+
+  /** v4, admin: adds the prev_publish_time history extension to an Oracle created before v4. */
+  async growOracleIx(admin: PublicKey, assetId: number) {
+    return this.program.methods
+      .growOracle()
+      .accountsPartial({ admin, config: this.configPda(), oracle: this.oraclePda(assetId) })
+      .instruction();
+  }
+
   async liquidateIx(liquidator: PublicKey, eventId: Num, owner: PublicKey, world: 0 | 1, event?: EventAccount) {
     const e = await this.ev(eventId, event);
     return this.program.methods
@@ -632,17 +705,35 @@ export class IfOnlyClient {
   /**
    * Lands `owner`'s winning-world balance and positions into Reality. The owner can land at once; anyone
    * else 10 minutes after resolution. Reality's price accounts are appended (read-only) for the guards.
+   * v4: `cashTo` (the owner's USDC token account, e.g. await usdcAta(owner)) for an account with no positions
+   * in the winning world: the balance is paid straight to it and no Reality account is created.
    */
-  async landIx(cranker: PublicKey, eventId: Num, owner: PublicKey, reality?: EventAccount, event?: EventAccount) {
-    return this.landAny(cranker, null, eventId, owner, reality, event);
+  async landIx(cranker: PublicKey, eventId: Num, owner: PublicKey, reality?: EventAccount, event?: EventAccount, opts: { cashTo?: PublicKey } = {}) {
+    return this.landAny(cranker, null, eventId, owner, reality, event, opts.cashTo);
   }
 
   /**
    * v3: land with a separate payer for the owner's Reality account (e.g. a fee relayer for a wallet with no SOL).
-   * The payer is recorded as the account's rent payer and gets the rent back on close.
+   * The payer is recorded as the account's rent payer and gets the rent back on close. v4: `cashTo` as landIx.
    */
-  async landV2Ix(cranker: PublicKey, payer: PublicKey, eventId: Num, owner: PublicKey, reality?: EventAccount, event?: EventAccount) {
-    return this.landAny(cranker, payer, eventId, owner, reality, event);
+  async landV2Ix(cranker: PublicKey, payer: PublicKey, eventId: Num, owner: PublicKey, reality?: EventAccount, event?: EventAccount, opts: { cashTo?: PublicKey } = {}) {
+    return this.landAny(cranker, payer, eventId, owner, reality, event, opts.cashTo);
+  }
+
+  /**
+   * v4: the cash landing destination for an account, or undefined when positions must move: the owner's USDC
+   * ATA if the account has no winning-world positions and a positive balance, and the ATA exists.
+   */
+  async cashLandTarget(eventId: Num, owner: PublicKey, event?: EventAccount): Promise<PublicKey | undefined> {
+    const e = await this.ev(eventId, event);
+    const a: any = await this.worldAccount(eventId, owner);
+    if (!a || e.status !== 1) return undefined;
+    const w = e.outcome;
+    const hasPos = a.pos[w].some((p: any) => big(p.size) !== 0n);
+    if (hasPos || big(a.bal[w]) <= 0n) return undefined;
+    const ata = await this.usdcAta(owner);
+    const info = await this.program.provider.connection.getAccountInfo(ata);
+    return info ? ata : undefined;
   }
 
   /** Remaining accounts of land: Reality's prices, or (v3) the event's own prices for a creator-funded event. */
@@ -652,9 +743,9 @@ export class IfOnlyClient {
     return this.priceAccounts(reality ?? (await this.event(REALITY_ID)), false);
   }
 
-  private async landAny(cranker: PublicKey, payer: PublicKey | null, eventId: Num, owner: PublicKey, reality?: EventAccount, event?: EventAccount) {
+  private async landAny(cranker: PublicKey, payer: PublicKey | null, eventId: Num, owner: PublicKey, reality?: EventAccount, event?: EventAccount, cashTo?: PublicKey) {
     const t = await this.tokenAccounts();
-    const rem = await this.landPriceAccounts(eventId, reality, event);
+    const rem = cashTo ? [{ pubkey: cashTo, isSigner: false, isWritable: true }] : await this.landPriceAccounts(eventId, reality, event);
     const m = payer ? this.program.methods.landV2() : this.program.methods.land();
     return (m as any)
       .accountsPartial({
@@ -730,6 +821,12 @@ export function paramsFromConfig(c: ConfigAccount): ParamsArgs {
   };
 }
 
+/** v4 flags from a decoded config, to edit and pass to setFlagsIx (set_flags writes every field). */
+export function flagsFromConfig(c: ConfigAccount) {
+  const x = c as any;
+  return { legacyTradeOff: !!x.legacyTradeOff, liqEmaSecs: Number(x.liqEmaSecs ?? 0), repriceMaxBps: Number(x.repriceMaxBps ?? 0) };
+}
+
 /** Current guards from a decoded config, to edit and pass to setGuardsIx (set_guards writes every field). */
 export function guardsFromConfig(c: ConfigAccount) {
   const x = c as any;
@@ -749,6 +846,46 @@ export function guardsFromConfig(c: ConfigAccount) {
 export const RESOLVE_FALLBACK_DELAY = 300;
 /** v3: at landing, a balance below this (6dp) with no positions and no Reality account goes to the event vault. */
 export const LAND_DUST = 1_000_000n;
+
+/** v4: byte layout of the Oracle history extension (after the 2,232-byte Oracle account): magic, then prev_publish_time per slot. */
+export const ORACLE_SPACE = 2232;
+export const ORACLE_EXT_MAGIC = 0x3476564552504649n;
+export const PREV_UNKNOWN = 9223372036854775807n;
+
+/**
+ * v4: oracle history in time order from the raw account data, with each sample's recorded
+ * prev_publish_time (null when unknown or the account has no extension).
+ */
+export function oracleHistoryRaw(data: Buffer): { ts: number; price: bigint; prev: number | null }[] {
+  const histHead = data.readUInt16LE(8 + 32 + 32 + 8 + 8 + 8 + 8);
+  const histLen = data.readUInt16LE(8 + 32 + 32 + 8 + 8 + 8 + 8 + 2);
+  const histOff = 8 + 32 + 32 + 8 + 8 + 8 + 8 + 2 + 2 + 4 + 8;
+  const ext = data.length >= ORACLE_SPACE + 8 + 8 * 128 && data.readBigUInt64LE(ORACLE_SPACE) === ORACLE_EXT_MAGIC;
+  const out: { ts: number; price: bigint; prev: number | null }[] = [];
+  const start = histLen < 128 ? 0 : histHead;
+  for (let i = 0; i < histLen; i++) {
+    const j = (start + i) % 128;
+    const ts = Number(data.readBigInt64LE(histOff + 16 * j));
+    const price = data.readBigUInt64LE(histOff + 16 * j + 8);
+    let prev: number | null = null;
+    if (ext) {
+      const p = data.readBigInt64LE(ORACLE_SPACE + 8 + 8 * j);
+      prev = p === PREV_UNKNOWN ? null : Number(p);
+    }
+    out.push({ ts, price, prev });
+  }
+  return out;
+}
+
+/**
+ * v4: the stored canonical sample for `resolveTs` (prev_publish_time < resolveTs <= publish time), if any.
+ * When it exists, resolve_oracle resolves at once without a price-update account.
+ */
+export function canonicalSample(data: Buffer, resolveTs: number) {
+  return oracleHistoryRaw(data)
+    .filter((s) => s.prev !== null && s.prev < resolveTs && s.ts >= resolveTs && s.ts <= resolveTs + 300)
+    .sort((a, b) => a.ts - b.ts)[0];
+}
 
 /** Oracle price history in time order. */
 export function oracleHistory(o: OracleAccount): { ts: number; price: bigint }[] {

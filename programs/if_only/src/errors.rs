@@ -170,7 +170,7 @@ pub enum IfOnlyError {
     // ---- added in v3
     #[msg("The rent refund must go to the account's rent payer (pass it as remaining account 0)")]
     RentPayerMismatch,
-    #[msg("This market had a risk-increasing trade in this slot; liquidate in a later slot")]
+    #[msg("This market had a trade in this slot; liquidate in a later slot")]
     LiquidationSameSlot,
     #[msg("The fill is worse than your worst acceptable price")]
     WorstPriceExceeded,
@@ -182,4 +182,21 @@ pub enum IfOnlyError {
     NotRentPayer,
     #[msg("This market had a liquidation in this slot; trade in a later slot")]
     TradeAfterLiquidation,
+    // ---- added in v4
+    #[msg("The legacy trade instruction is disabled; use trade_v2")]
+    LegacyTradeDisabled,
+    #[msg("The re-pricing moves the pool further than the per-call limit")]
+    RepriceTooFar,
+    #[msg("The pool cannot be re-priced now (open, vault-funded events before the swap cut-off only)")]
+    RepriceNotAllowed,
+    #[msg("The vault has no shares to donate to")]
+    VaultNoShares,
+    #[msg("The token account is not the owner's USDC account")]
+    OwnerUsdcMismatch,
+    #[msg("The keeper may sweep only landed, resolved-event or long-idle accounts")]
+    SweepNotAllowed,
+    #[msg("The unwind must shrink the vault backstop's position")]
+    BackstopNotReducing,
+    #[msg("The oracle already has the history extension")]
+    OracleAlreadyGrown,
 }

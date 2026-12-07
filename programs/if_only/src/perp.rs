@@ -98,6 +98,94 @@ pub fn update_market_world(mw: &mut MarketWorld, old: Pos, new: Pos) -> Result<(
     Ok(())
 }
 
+/// v4: a liquidation transfers the position to the world vault's backstop instead of closing it against
+/// the skew: the victim's size leaves OI and Σ size·entry, the skew (the pricing curve) stays where it was.
+/// The backstop is implicit: skew − (oi_long − oi_short).
+pub fn update_market_world_keep_skew(mw: &mut MarketWorld, old: Pos, new: Pos) -> Result<()> {
+    let skew = mw.skew;
+    update_market_world(mw, old, new)?;
+    mw.skew = skew;
+    Ok(())
+}
+
+/// Net trader position (Σ size over accounts) of a market-world.
+pub fn net_size(mw: &MarketWorld) -> i128 {
+    mw.oi_long as i128 - mw.oi_short as i128
+}
+
+/// v4: the vault backstop's implicit position in a market-world (from liquidations): skew − Σ size.
+pub fn backstop_size(mw: &MarketWorld) -> i128 {
+    mw.skew as i128 - net_size(mw)
+}
+
+// ------------------------------------------------------------------ premium EMA (v4)
+
+/// skew/skew_scale in EMA_SCALE fixed point, clamped to i32.
+pub fn ema_target(skew: i64, skew_scale: u64) -> i32 {
+    if skew_scale == 0 {
+        return 0;
+    }
+    let v = skew as i128 * EMA_SCALE / skew_scale as i128;
+    v.clamp(i32::MIN as i128, i32::MAX as i128) as i32
+}
+
+/// Advances every market-world's premium EMA to `t`, with the skew held since the last update. Call before
+/// anything changes a skew. Several updates in one slot are no-ops (dt = 0), so a push cannot move the EMA
+/// within a transaction, and holding one for a few slots moves it by about dt/tau of the push.
+pub fn update_ema(e: &mut Event, t: i64, tau: i64) {
+    let tt = t.clamp(1, u32::MAX as i64) as u32;
+    let n = (e.n_markets as usize).min(MAX_MARKETS);
+    if e.ema_ts == 0 {
+        for w in 0..2 {
+            for m in 0..n {
+                e.ema_prem[w][m] = ema_target(e.markets[m].worlds[w].skew, e.markets[m].skew_scale);
+            }
+        }
+        e.ema_ts = tt;
+        return;
+    }
+    if tt <= e.ema_ts {
+        return;
+    }
+    let dt = (tt - e.ema_ts) as i128;
+    let tau = tau.max(1) as i128;
+    for w in 0..2 {
+        for m in 0..n {
+            let cur = ema_target(e.markets[m].worlds[w].skew, e.markets[m].skew_scale) as i128;
+            let old = e.ema_prem[w][m] as i128;
+            let v = old + (cur - old) * dt / (dt + tau);
+            e.ema_prem[w][m] = v.clamp(i32::MIN as i128, i32::MAX as i128) as i32;
+        }
+    }
+    e.ema_ts = tt;
+}
+
+/// The time-weighted skew of a market-world (asset 6dp), from its premium EMA.
+pub fn ema_skew(e: &Event, w: usize, m: usize) -> i64 {
+    let ss = e.markets[m].skew_scale as i128;
+    if e.ema_ts == 0 {
+        return e.markets[m].worlds[w].skew;
+    }
+    let v = e.ema_prem[w][m] as i128 * ss / EMA_SCALE;
+    v.clamp(i64::MIN as i128, i64::MAX as i128) as i64
+}
+
+/// Oracle events whose branch market trades the condition asset (only events created before v2 can have
+/// one): while open, a fill in a world must sit on that world's side of the threshold, so a YES-world long
+/// bought below the threshold is not a free option. v4: margin, liquidation and the vault guard value those
+/// positions with the same clamp.
+pub fn clamp_to_condition(e: &Event, w: usize, m: usize, px: u64) -> u64 {
+    if e.kind != KIND_ORACLE || e.status != STATUS_OPEN || e.markets[m].asset_id != e.cond_asset {
+        return px;
+    }
+    let above = (w == YES as usize) == (e.cond_cmp == CMP_GTE);
+    if above {
+        px.max(e.cond_threshold)
+    } else {
+        px.min(e.cond_threshold.saturating_sub(1).max(1))
+    }
+}
+
 /// Splits a fee into the world's vault / protocol / creator ledgers. Returns the vault share.
 pub fn split_fee(event: &mut Event, w: usize, fee: u64, cfg: &Config) -> Result<u64> {
     let p = fee as u128 * cfg.fee_protocol_pct as u128 / 100;
@@ -169,13 +257,16 @@ pub fn margin_bps(event: &Event, cfg: &Config) -> (u16, u16) {
     }
 }
 
-/// How positions are valued.
+/// How positions are valued. Every price passes through the condition clamp (v4), like every fill.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Val {
     /// At the fill price for closing the full size now (what the position can actually realise).
     Exit,
     /// At the oracle price. Skew does not enter, so nobody can move it by trading.
     Oracle,
+    /// v4: at the fill price for closing the full size on the curve at the time-weighted skew (the premium
+    /// EMA). It includes the premium the position can realise, and a push has to be held for minutes to move it.
+    Ema,
 }
 
 /// Equity and margin requirements of `acct` in world `w`. Requirements use the notional at the valuation price.
@@ -191,10 +282,13 @@ pub fn world_risk(event: &Event, acct: &WorldAccount, w: usize, prices: &[u64; M
             continue;
         }
         let mk = &event.markets[m];
-        let px = match val {
-            Val::Exit => fill_price(prices[m], mk.worlds[w].skew, p.size.checked_neg().ok_or(IfOnlyError::Overflow)?, mk.skew_scale)?,
+        let q = p.size.checked_neg().ok_or(IfOnlyError::Overflow)?;
+        let raw = match val {
+            Val::Exit => fill_price(prices[m], mk.worlds[w].skew, q, mk.skew_scale)?,
             Val::Oracle => prices[m],
+            Val::Ema => fill_price(prices[m], ema_skew(event, w, m), q, mk.skew_scale)?,
         };
+        let px = clamp_to_condition(event, w, m, raw);
         equity += div_floor(p.size as i128 * (px as i128 - p.entry as i128), ONE);
         let n = notional(p.size, px);
         im += n * im_bps as i128 / BPS;
@@ -205,35 +299,40 @@ pub fn world_risk(event: &Event, acct: &WorldAccount, w: usize, prices: &[u64; M
 }
 
 /// Initial-margin test for risk-increasing actions (trades, merges, swaps out of a world):
-/// equity at the exit price ≥ IM, and equity at the oracle price minus the closing impact ≥ IM.
+/// equity at the exit price ≥ IM, equity at the oracle price minus the closing impact ≥ IM, and (v4) equity
+/// at the time-weighted (EMA) curve ≥ IM, so nothing opened now is liquidatable as soon as it opens.
 pub fn margin_ok(event: &Event, acct: &WorldAccount, w: usize, prices: &[u64; MAX_MARKETS], cfg: &Config) -> Result<bool> {
     if !acct.has_positions(w) {
         return Ok(true);
     }
     let ex = world_risk(event, acct, w, prices, cfg, Val::Exit)?;
     let or = world_risk(event, acct, w, prices, cfg, Val::Oracle)?;
-    Ok(ex.equity >= or.im && or.equity - or.impact >= or.im)
+    let em = world_risk(event, acct, w, prices, cfg, Val::Ema)?;
+    Ok(ex.equity >= or.im && or.equity - or.impact >= or.im && em.equity >= or.im)
 }
 
-/// Maintenance test: equity at the oracle price < MM + closing impact. Independent of skew, so a
-/// second account cannot push someone into liquidation by trading.
+/// Maintenance test (v4): equity on the skew curve at the time-weighted skew < MM. It counts the premium a
+/// position can actually realise (unlike the raw oracle), and a push must be held for minutes to move it.
 pub fn liquidatable(event: &Event, acct: &WorldAccount, w: usize, prices: &[u64; MAX_MARKETS], cfg: &Config) -> Result<(bool, Risk)> {
-    let r = world_risk(event, acct, w, prices, cfg, Val::Oracle)?;
-    Ok((acct.has_positions(w) && r.equity < r.mm + r.impact, r))
+    let r = world_risk(event, acct, w, prices, cfg, Val::Ema)?;
+    Ok((acct.has_positions(w) && r.equity < r.mm, r))
 }
 
 /// Aggregate unrealized pnl of all traders in world `w` (positive = owed by the vault), valued at the
-/// price that closes the whole net skew: S·(1 + skew/(2·skew_scale)).
+/// price that closes the whole net trader position from the current skew. v4: the net position is
+/// Σ size (oi_long − oi_short); the skew can also hold the vault backstop's implicit position.
 pub fn traders_upnl(event: &Event, w: usize, prices: &[u64; MAX_MARKETS]) -> Result<i128> {
     let mut total = 0i128;
     for m in 0..event.n_markets as usize {
         let mk = &event.markets[m];
         let mw = &mk.worlds[w];
-        if mw.skew == 0 && mw.entry_sum == 0 {
+        let net = net_size(mw);
+        if net == 0 && mw.entry_sum == 0 {
             continue;
         }
-        let px = fill_price(prices[m], mw.skew, mw.skew.checked_neg().ok_or(IfOnlyError::Overflow)?, mk.skew_scale)?;
-        total += div_floor(mw.skew as i128 * px as i128 - mw.entry_sum, ONE);
+        let q = to_i64(-net)?;
+        let px = clamp_to_condition(event, w, m, fill_price(prices[m], mw.skew, q, mk.skew_scale)?);
+        total += div_floor(net * px as i128 - mw.entry_sum, ONE);
     }
     Ok(total)
 }

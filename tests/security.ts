@@ -236,21 +236,25 @@ describe("H1 / risk C2-C3: margin at the realizable price, liquidation at the or
     expect(perp.worldRisk(e as any, a as any, 0, [h.price6(0)], await h.sdk.config(true)).liquidatable).to.equal(false);
   });
 
-  it("a real oracle move liquidates in full at the oracle price, even with the skew at the cap (v3)", async () => {
+  it("a real oracle move liquidates in full on the curve, even with the skew at the cap, and the skew stays (v4)", async () => {
     h.setPrice(0, 140);
     const e = await h.fetchEvent(id);
     const a = await h.fetchAcct(id, victim.publicKey);
     const cfg = await h.sdk.config(true);
-    expect(perp.worldRisk(e as any, a as any, 0, [h.price6(0)], cfg).liquidatable).to.equal(true);
-    // Closing the long pushes the skew past -15% (the hunter's short sits at the cap): v2 refused
-    // (LiquidationCapped); v3 closes it all at the oracle price and the world vault takes the skew change.
+    expect(perp.worldRisk(e as any, a as any, 0, [h.price6(0)], cfg, h.now).liquidatable).to.equal(true);
+    // v4: the fill is the worse, for the victim, of the live curve exit and the time-weighted one (here the live
+    // curve: the hunter's short sits at the cap), and the vault backstop takes the position, so the skew stays.
     const entry = big(a!.pos[0][0].entry);
+    const fill = perp.liquidationFill(e as any, 0, 0, 100n * SOL, h.price6(0), cfg, h.now);
     const r = h.ok(await h.send([await h.sdk.liquidateIx(hunter.publicKey, id, victim.publicKey, 0)], [hunter]));
     const l = h.event(r, "Liquidated");
-    expect(big(l.notionalClosed)).to.equal((100n * SOL * h.price6(0)) / 1_000_000n);
-    expect(big(l.realizedPnl)).to.equal(perp.divFloor(100n * SOL * (h.price6(0) - entry), 1_000_000n));
+    expect(big(l.notionalClosed)).to.equal((100n * SOL * fill) / 1_000_000n);
+    expect(big(l.realizedPnl)).to.equal(perp.divFloor(100n * SOL * (fill - entry), 1_000_000n));
     expect(big(l.haircut)).to.equal(0n);
     expect(big((await h.fetchAcct(id, victim.publicKey))!.pos[0][0].size)).to.equal(0n);
+    const e2 = await h.fetchEvent(id);
+    expect(big(e2.markets[0].worlds[0].skew)).to.equal(big(e.markets[0].worlds[0].skew));
+    expect(perp.backstopSize(e2.markets[0].worlds[0] as any)).to.equal(100n * SOL);
     await h.checkEvent(id, [victim.publicKey, hunter.publicKey]);
   });
 });

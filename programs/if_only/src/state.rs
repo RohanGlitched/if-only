@@ -39,8 +39,24 @@ pub const RESOLVE_FALLBACK_DELAY: i64 = 300;
 pub const LAND_DUST: i64 = 1_000_000;
 /// After this long past `resolve_ts` with no resolution, the admin may resolve an oracle event by hand.
 pub const ORACLE_FALLBACK_DELAY: i64 = 3_600;
-/// Minimum spacing of oracle history samples.
+/// Minimum spacing of oracle history samples. v4: an update that straddles a whole minute
+/// (prev_publish_time < k·60 <= publish_time) is stored even inside the spacing, so the canonical update of
+/// any minute-aligned resolve_ts is never dropped.
 pub const SAMPLE_SPACING: i64 = 5;
+pub const SAMPLE_STRADDLE: i64 = 60;
+/// v4: the oracle history extension (after the Oracle struct): a magic word, then prev_publish_time per sample.
+pub const ORACLE_EXT_MAGIC: u64 = 0x3476_5645_5250_4649; // "IFPREVv4"
+pub const ORACLE_EXT_LEN: usize = 8 + 8 * HISTORY_LEN;
+/// prev_publish_time of a sample with no known predecessor (never canonical).
+pub const PREV_UNKNOWN: i64 = i64::MAX;
+/// v4: default time constant of the liquidation mark's premium EMA, seconds.
+pub const DEFAULT_LIQ_EMA_SECS: i64 = 600;
+/// v4: default largest move of reprice_pool per call, bps of probability.
+pub const DEFAULT_REPRICE_MAX_BPS: u16 = 1_000;
+/// v4: the keeper may sweep the rent of an idle open-event or empty Reality account this long after creation.
+pub const SWEEP_IDLE_AFTER: i64 = 3_600;
+/// v4: premium EMA fixed point (1e8 = a premium of 100%).
+pub const EMA_SCALE: i128 = 100_000_000;
 /// After this long past `resolve_ts` with no resolution, the admin may resolve a manual event by hand.
 pub const MANUAL_FALLBACK_DELAY: i64 = 86_400;
 /// Events resolve at most this far in the future.
@@ -144,7 +160,13 @@ pub struct Config {
     pub swap_fee_max_bps: u16,
     /// v3: oracle-event swaps stop at least this many seconds before resolve_ts (0 = SWAP_CUTOFF_MIN).
     pub swap_cutoff_min: u16,
-    pub padding: [u8; 6],
+    /// v4: the legacy `trade` instruction (slippage from the pre-trade mark) is refused; use `trade_v2`.
+    pub legacy_trade_off: bool,
+    /// v4: time constant (s) of the premium EMA that values positions for liquidation (0 = 600 s).
+    pub liq_ema_secs: u16,
+    /// v4: largest probability move of one reprice_pool call, bps (0 = 1000).
+    pub reprice_max_bps: u16,
+    pub padding: [u8; 1],
 }
 
 impl Config {
@@ -182,6 +204,20 @@ impl Config {
     pub fn free_floor(&self, book: u64) -> u64 {
         (book as u128 * self.min_free_bps as u128 / BPS as u128) as u64
     }
+    pub fn ema_tau(&self) -> i64 {
+        if self.liq_ema_secs > 0 {
+            self.liq_ema_secs as i64
+        } else {
+            DEFAULT_LIQ_EMA_SECS
+        }
+    }
+    pub fn reprice_max(&self) -> u16 {
+        if self.reprice_max_bps > 0 {
+            self.reprice_max_bps
+        } else {
+            DEFAULT_REPRICE_MAX_BPS
+        }
+    }
     pub fn resolver_allowed(&self, k: &Pubkey) -> bool {
         *k == self.admin || *k == self.keeper || (*k == self.resolver_allow && *k != Pubkey::default())
     }
@@ -206,7 +242,9 @@ pub struct Vault {
     pub total_withdrawn: u64,
     /// Expected vault pnl of events that resolved but have not run land_vault yet (part of book value).
     pub pending_pnl: i64,
-    pub padding: [u8; 56],
+    /// v4: USDC added with vault_donate (no shares minted), e.g. house profits returned to LPs.
+    pub donated: u64,
+    pub padding: [u8; 48],
 }
 
 #[account]
@@ -254,6 +292,8 @@ pub struct Oracle {
 }
 
 pub const ORACLE_SPACE: usize = 8 + std::mem::size_of::<Oracle>();
+/// v4: Oracle accounts with the prev_publish_time extension.
+pub const ORACLE_SPACE_V4: usize = ORACLE_SPACE + ORACLE_EXT_LEN;
 
 impl Oracle {
     pub fn last_sample_ts(&self) -> i64 {
@@ -264,10 +304,16 @@ impl Oracle {
         self.history[idx].ts
     }
 
-    /// Appends (ts, price) if it is at least SAMPLE_SPACING after the last sample. Returns true if appended.
-    pub fn push_sample(&mut self, ts: i64, price: u64) -> bool {
-        if self.hist_len > 0 && ts < self.last_sample_ts().saturating_add(SAMPLE_SPACING) {
-            return false;
+    /// Appends (ts, price) if it is at least SAMPLE_SPACING after the last sample, or (v4) newer than it and
+    /// straddling a whole minute (prev_ts < k·60 <= ts). Returns the slot written, if any.
+    pub fn push_sample(&mut self, ts: i64, price: u64, prev_ts: i64) -> Option<usize> {
+        if self.hist_len > 0 {
+            let last = self.last_sample_ts();
+            let spaced = ts >= last.saturating_add(SAMPLE_SPACING);
+            let straddles = ts > last && prev_ts != PREV_UNKNOWN && prev_ts < ts - ts.rem_euclid(SAMPLE_STRADDLE);
+            if !spaced && !straddles {
+                return None;
+            }
         }
         let h = self.hist_head as usize;
         self.history[h] = PriceSample { ts, price };
@@ -275,7 +321,33 @@ impl Oracle {
         if (self.hist_len as usize) < HISTORY_LEN {
             self.hist_len += 1;
         }
-        true
+        Some(h)
+    }
+}
+
+/// v4: the prev_publish_time extension of an Oracle account (the bytes after the Oracle struct), if present.
+pub fn ext_valid(ext: &[u8]) -> bool {
+    ext.len() >= ORACLE_EXT_LEN && u64::from_le_bytes(ext[..8].try_into().unwrap()) == ORACLE_EXT_MAGIC
+}
+pub fn ext_prev(ext: &[u8], i: usize) -> i64 {
+    if !ext_valid(ext) {
+        return PREV_UNKNOWN;
+    }
+    let o = 8 + 8 * i;
+    i64::from_le_bytes(ext[o..o + 8].try_into().unwrap())
+}
+pub fn ext_set_prev(ext: &mut [u8], i: usize, prev: i64) {
+    if ext_valid(ext) {
+        let o = 8 + 8 * i;
+        ext[o..o + 8].copy_from_slice(&prev.to_le_bytes());
+    }
+}
+/// Writes the magic word and marks every slot unknown.
+pub fn ext_init(ext: &mut [u8]) {
+    ext[..8].copy_from_slice(&ORACLE_EXT_MAGIC.to_le_bytes());
+    for i in 0..HISTORY_LEN {
+        let o = 8 + 8 * i;
+        ext[o..o + 8].copy_from_slice(&PREV_UNKNOWN.to_le_bytes());
     }
 }
 
@@ -359,13 +431,16 @@ pub struct Event {
     pub creator_alloc: u64,
     /// Expected vault pnl added to vault.pending_pnl at resolution, reversed at land_vault.
     pub res_vault_pnl: i64,
-    /// v3: last slot with a risk-increasing trade per market (any world). Liquidations of a position in that
-    /// market wait for a later slot, so one transaction cannot push the skew, liquidate and unwind.
-    pub last_risk_slot: [u64; 3],
-    /// v3: low 32 bits of the last slot with a liquidation per market. No trade in that market follows in the
-    /// same slot, so a liquidation and the unwind of a push cannot share a bundle.
-    pub last_liq_slot: [u32; 3],
-    pub padding: [u8; 11],
+    /// Low 32 bits of the last slot with a trade per market (any world; v4: every trade, reductions too).
+    /// Liquidations of a position in that market wait for a later slot, so a push and a liquidation can never
+    /// share a slot or a transaction. (v3 stored u64s here; old values only ever compare unequal.)
+    pub last_risk_slot: [u32; 3],
+    /// v4: EMA of each market-world's premium (skew/skew_scale, EMA_SCALE fixed point) with time constant
+    /// config.liq_ema_secs. Liquidation values positions on the skew curve at this time-weighted skew.
+    pub ema_prem: [[i32; 3]; 2],
+    /// v4: unix time of the last EMA update (0 = not started: the next touch seeds it from the live skew).
+    pub ema_ts: u32,
+    pub padding: [u8; 7],
 }
 
 impl Event {

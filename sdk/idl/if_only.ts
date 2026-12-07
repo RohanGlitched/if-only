@@ -543,6 +543,62 @@ export type IfOnly = {
       ]
     },
     {
+      "name": "growOracle",
+      "docs": [
+        "Admin: adds the prev_publish_time history extension to an Oracle created before v4."
+      ],
+      "discriminator": [
+        133,
+        114,
+        228,
+        178,
+        23,
+        144,
+        126,
+        207
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "oracle",
+          "docs": [
+            "Only init_oracle creates Oracle accounts (one PDA per asset), so owner + discriminator identify it."
+          ],
+          "writable": true
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "initConfig",
       "discriminator": [
         23,
@@ -1814,6 +1870,75 @@ export type IfOnly = {
       "args": []
     },
     {
+      "name": "repricePool",
+      "docs": [
+        "Keeper: re-centres the pm-AMM at `target_p_bps` inside the vault's books (no value leaves the vault)."
+      ],
+      "discriminator": [
+        172,
+        88,
+        59,
+        51,
+        6,
+        169,
+        210,
+        241
+      ],
+      "accounts": [
+        {
+          "name": "keeper",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "event",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "event"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "targetPBps",
+          "type": "u16"
+        }
+      ]
+    },
+    {
       "name": "resolveManual",
       "discriminator": [
         64,
@@ -1985,6 +2110,60 @@ export type IfOnly = {
         }
       ],
       "args": []
+    },
+    {
+      "name": "setFlags",
+      "docs": [
+        "Admin: v4 flags (legacy trade off, liquidation EMA time constant, re-pricing step)."
+      ],
+      "discriminator": [
+        199,
+        54,
+        111,
+        124,
+        87,
+        47,
+        217,
+        198
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "flagsArgs"
+            }
+          }
+        }
+      ]
     },
     {
       "name": "setGuards",
@@ -2454,6 +2633,104 @@ export type IfOnly = {
       ]
     },
     {
+      "name": "sweepRent",
+      "docs": [
+        "The rent payer, or the keeper for it: closes an account someone else paid for; the rent goes to the payer."
+      ],
+      "discriminator": [
+        17,
+        234,
+        58,
+        241,
+        251,
+        148,
+        135,
+        185
+      ],
+      "accounts": [
+        {
+          "name": "cranker",
+          "docs": [
+            "The account's rent payer, or the keeper on its behalf."
+          ],
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "payer",
+          "writable": true
+        },
+        {
+          "name": "event",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "event"
+              }
+            ]
+          }
+        },
+        {
+          "name": "acct",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  99,
+                  99,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "event"
+              },
+              {
+                "kind": "account",
+                "path": "acct.owner",
+                "account": "worldAccount"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "trade",
       "discriminator": [
         178,
@@ -2671,6 +2948,83 @@ export type IfOnly = {
       ]
     },
     {
+      "name": "unwindBackstop",
+      "docs": [
+        "Keeper: shrinks the vault backstop's implicit position left by liquidations."
+      ],
+      "discriminator": [
+        66,
+        234,
+        2,
+        193,
+        200,
+        12,
+        144,
+        141
+      ],
+      "accounts": [
+        {
+          "name": "keeper",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "event",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "event"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "world",
+          "type": "u8"
+        },
+        {
+          "name": "marketIdx",
+          "type": "u8"
+        },
+        {
+          "name": "sizeDelta",
+          "type": "i64"
+        }
+      ]
+    },
+    {
       "name": "vaultAllocate",
       "discriminator": [
         54,
@@ -2861,6 +3215,84 @@ export type IfOnly = {
         {
           "name": "systemProgram",
           "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "usdc",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "vaultDonate",
+      "docs": [
+        "Anyone: adds USDC to the vault's free balance with no shares minted."
+      ],
+      "discriminator": [
+        11,
+        90,
+        121,
+        115,
+        210,
+        42,
+        52,
+        245
+      ],
+      "accounts": [
+        {
+          "name": "donor",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "usdcMint"
+        },
+        {
+          "name": "donorUsdc",
+          "writable": true
+        },
+        {
+          "name": "vaultUsdc",
+          "writable": true
+        },
+        {
+          "name": "tokenProgram"
         }
       ],
       "args": [
@@ -3177,6 +3609,19 @@ export type IfOnly = {
       ]
     },
     {
+      "name": "backstopUnwound",
+      "discriminator": [
+        151,
+        71,
+        82,
+        38,
+        142,
+        191,
+        173,
+        204
+      ]
+    },
+    {
       "name": "bondClaimed",
       "discriminator": [
         4,
@@ -3242,6 +3687,19 @@ export type IfOnly = {
       ]
     },
     {
+      "name": "flagsUpdated",
+      "discriminator": [
+        222,
+        95,
+        47,
+        56,
+        236,
+        210,
+        207,
+        43
+      ]
+    },
+    {
       "name": "landed",
       "discriminator": [
         150,
@@ -3281,6 +3739,19 @@ export type IfOnly = {
       ]
     },
     {
+      "name": "oracleGrown",
+      "discriminator": [
+        153,
+        131,
+        201,
+        233,
+        147,
+        117,
+        109,
+        205
+      ]
+    },
+    {
       "name": "oracleUpdated",
       "discriminator": [
         138,
@@ -3291,6 +3762,19 @@ export type IfOnly = {
         198,
         11,
         147
+      ]
+    },
+    {
+      "name": "poolRepriced",
+      "discriminator": [
+        232,
+        40,
+        189,
+        31,
+        213,
+        101,
+        29,
+        134
       ]
     },
     {
@@ -3382,6 +3866,19 @@ export type IfOnly = {
         104,
         100,
         67
+      ]
+    },
+    {
+      "name": "vaultDonated",
+      "discriminator": [
+        53,
+        95,
+        217,
+        226,
+        37,
+        182,
+        241,
+        205
       ]
     },
     {
@@ -3830,7 +4327,7 @@ export type IfOnly = {
     {
       "code": 6083,
       "name": "liquidationSameSlot",
-      "msg": "This market had a risk-increasing trade in this slot; liquidate in a later slot"
+      "msg": "This market had a trade in this slot; liquidate in a later slot"
     },
     {
       "code": 6084,
@@ -3856,6 +4353,46 @@ export type IfOnly = {
       "code": 6088,
       "name": "tradeAfterLiquidation",
       "msg": "This market had a liquidation in this slot; trade in a later slot"
+    },
+    {
+      "code": 6089,
+      "name": "legacyTradeDisabled",
+      "msg": "The legacy trade instruction is disabled; use trade_v2"
+    },
+    {
+      "code": 6090,
+      "name": "repriceTooFar",
+      "msg": "The re-pricing moves the pool further than the per-call limit"
+    },
+    {
+      "code": 6091,
+      "name": "repriceNotAllowed",
+      "msg": "The pool cannot be re-priced now (open, vault-funded events before the swap cut-off only)"
+    },
+    {
+      "code": 6092,
+      "name": "vaultNoShares",
+      "msg": "The vault has no shares to donate to"
+    },
+    {
+      "code": 6093,
+      "name": "ownerUsdcMismatch",
+      "msg": "The token account is not the owner's USDC account"
+    },
+    {
+      "code": 6094,
+      "name": "sweepNotAllowed",
+      "msg": "The keeper may sweep only landed, resolved-event or long-idle accounts"
+    },
+    {
+      "code": 6095,
+      "name": "backstopNotReducing",
+      "msg": "The unwind must shrink the vault backstop's position"
+    },
+    {
+      "code": 6096,
+      "name": "oracleAlreadyGrown",
+      "msg": "The oracle already has the history extension"
     }
   ],
   "types": [
@@ -3909,6 +4446,45 @@ export type IfOnly = {
               "v3 (appended): who paid the rent."
             ],
             "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "backstopUnwound",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "eventId",
+            "type": "u64"
+          },
+          {
+            "name": "world",
+            "type": "u8"
+          },
+          {
+            "name": "marketIdx",
+            "type": "u8"
+          },
+          {
+            "name": "sizeDelta",
+            "type": "i64"
+          },
+          {
+            "name": "backstopAfter",
+            "docs": [
+              "The backstop's implicit position after the unwind (skew − Σ size), asset 6dp."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "postSkew",
+            "type": "i64"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
           }
         ]
       }
@@ -4155,11 +4731,32 @@ export type IfOnly = {
             "type": "u16"
           },
           {
+            "name": "legacyTradeOff",
+            "docs": [
+              "v4: the legacy `trade` instruction (slippage from the pre-trade mark) is refused; use `trade_v2`."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "liqEmaSecs",
+            "docs": [
+              "v4: time constant (s) of the premium EMA that values positions for liquidation (0 = 600 s)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "repriceMaxBps",
+            "docs": [
+              "v4: largest probability move of one reprice_pool call, bps (0 = 1000)."
+            ],
+            "type": "u16"
+          },
+          {
             "name": "padding",
             "type": {
               "array": [
                 "u8",
-                6
+                1
               ]
             }
           }
@@ -4567,21 +5164,9 @@ export type IfOnly = {
           {
             "name": "lastRiskSlot",
             "docs": [
-              "v3: last slot with a risk-increasing trade per market (any world). Liquidations of a position in that",
-              "market wait for a later slot, so one transaction cannot push the skew, liquidate and unwind."
-            ],
-            "type": {
-              "array": [
-                "u64",
-                3
-              ]
-            }
-          },
-          {
-            "name": "lastLiqSlot",
-            "docs": [
-              "v3: low 32 bits of the last slot with a liquidation per market. No trade in that market follows in the",
-              "same slot, so a liquidation and the unwind of a push cannot share a bundle."
+              "Low 32 bits of the last slot with a trade per market (any world; v4: every trade, reductions too).",
+              "Liquidations of a position in that market wait for a later slot, so a push and a liquidation can never",
+              "share a slot or a transaction. (v3 stored u64s here; old values only ever compare unequal.)"
             ],
             "type": {
               "array": [
@@ -4591,11 +5176,36 @@ export type IfOnly = {
             }
           },
           {
+            "name": "emaPrem",
+            "docs": [
+              "v4: EMA of each market-world's premium (skew/skew_scale, EMA_SCALE fixed point) with time constant",
+              "config.liq_ema_secs. Liquidation values positions on the skew curve at this time-weighted skew."
+            ],
+            "type": {
+              "array": [
+                {
+                  "array": [
+                    "i32",
+                    3
+                  ]
+                },
+                2
+              ]
+            }
+          },
+          {
+            "name": "emaTs",
+            "docs": [
+              "v4: unix time of the last EMA update (0 = not started: the next touch seeds it from the live skew)."
+            ],
+            "type": "u32"
+          },
+          {
             "name": "padding",
             "type": {
               "array": [
                 "u8",
-                11
+                7
               ]
             }
           }
@@ -4698,6 +5308,59 @@ export type IfOnly = {
           {
             "name": "creatorAmount",
             "type": "u64"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "flagsArgs",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "legacyTradeOff",
+            "docs": [
+              "Refuse the legacy `trade` instruction (set once every client uses trade_v2)."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "liqEmaSecs",
+            "docs": [
+              "Time constant (s) of the liquidation mark's premium EMA (0 = 600 s; 60..=7200 otherwise)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "repriceMaxBps",
+            "docs": [
+              "Largest probability move of one reprice_pool call, bps (0 = 1000)."
+            ],
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "flagsUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "legacyTradeOff",
+            "type": "bool"
+          },
+          {
+            "name": "liqEmaSecs",
+            "type": "u16"
+          },
+          {
+            "name": "repriceMaxBps",
+            "type": "u16"
           },
           {
             "name": "ts",
@@ -4884,6 +5547,13 @@ export type IfOnly = {
           {
             "name": "settledPnl",
             "type": "i64"
+          },
+          {
+            "name": "paidToOwner",
+            "docs": [
+              "v4: USDC paid straight to the owner's token account (no positions: no Reality account needed)."
+            ],
+            "type": "u64"
           }
         ]
       }
@@ -5237,6 +5907,26 @@ export type IfOnly = {
       }
     },
     {
+      "name": "oracleGrown",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "assetId",
+            "type": "u8"
+          },
+          {
+            "name": "size",
+            "type": "u64"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
       "name": "oracleUpdated",
       "type": {
         "kind": "struct",
@@ -5356,6 +6046,64 @@ export type IfOnly = {
       }
     },
     {
+      "name": "poolRepriced",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "eventId",
+            "type": "u64"
+          },
+          {
+            "name": "pBefore",
+            "docs": [
+              "P(YES) before and after, 6dp."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "pAfter",
+            "type": "u64"
+          },
+          {
+            "name": "poolX",
+            "type": "u64"
+          },
+          {
+            "name": "poolY",
+            "type": "u64"
+          },
+          {
+            "name": "poolL",
+            "type": "f64"
+          },
+          {
+            "name": "vaultDeltaYes",
+            "docs": [
+              "Change of the vault ledger in each world (reserve moved out of the pool is positive)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "vaultDeltaNo",
+            "type": "i64"
+          },
+          {
+            "name": "releasedYes",
+            "type": "u64"
+          },
+          {
+            "name": "releasedNo",
+            "type": "u64"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
       "name": "pos",
       "type": {
         "kind": "struct",
@@ -5468,6 +6216,13 @@ export type IfOnly = {
           {
             "name": "ts",
             "type": "i64"
+          },
+          {
+            "name": "path",
+            "docs": [
+              "v4: 0 canonical PriceUpdateV2 account, 1 canonical stored sample, 2 history fallback, 3 manual."
+            ],
+            "type": "u8"
           }
         ]
       }
@@ -5794,11 +6549,18 @@ export type IfOnly = {
             "type": "i64"
           },
           {
+            "name": "donated",
+            "docs": [
+              "v4: USDC added with vault_donate (no shares minted), e.g. house profits returned to LPs."
+            ],
+            "type": "u64"
+          },
+          {
             "name": "padding",
             "type": {
               "array": [
                 "u8",
-                56
+                48
               ]
             }
           }
@@ -5860,6 +6622,38 @@ export type IfOnly = {
           {
             "name": "shares",
             "type": "u128"
+          },
+          {
+            "name": "totalShares",
+            "type": "u128"
+          },
+          {
+            "name": "bookValue",
+            "type": "u64"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "vaultDonated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "donor",
+            "type": "pubkey"
+          },
+          {
+            "name": "usdc",
+            "type": "u64"
+          },
+          {
+            "name": "donatedTotal",
+            "type": "u64"
           },
           {
             "name": "totalShares",

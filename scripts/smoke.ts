@@ -9,7 +9,7 @@ import * as path from "path";
 import { ComputeBudgetProgram, Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, TransactionInstruction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { TOKEN_2022_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createMintToInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import * as anchor from "@coral-xyz/anchor";
-import { IfOnlyClient, decodeText } from "../sdk/src/client";
+import { IfOnlyClient, decodeText, oracleHistoryRaw, flagsFromConfig } from "../sdk/src/client";
 import { quoteFill, worstPrice } from "../sdk/src/perp";
 import { poolPrice, swapCutoff } from "../sdk/src/pmamm";
 
@@ -150,6 +150,35 @@ async function main() {
   const b0 = await conn.getBalance(admin.publicKey);
   await send([await sdk.closeAccountIx(idle.publicKey, id)], [admin, idle], "v3 close_account (rent to the payer)");
   console.log(`  admin +${(await conn.getBalance(admin.publicKey)) - b0} lamports; 0-SOL wallets hold ${await conn.getBalance(fresh.publicKey)} / ${await conn.getBalance(idle.publicKey)}`);
+
+  // v4: flags, the oracle history extension, the premium EMA, a donation to the LP book, and the keeper-only
+  // re-pricing (simulated with the keeper key, to the pool's current odds, so the live pool does not move).
+  console.log(`  v4 flags ${JSON.stringify(flagsFromConfig(await sdk.config(true)))}`);
+  await send([await sdk.sampleIx(e3.markets[0].assetId)], [trader], "sample (records prev_publish_time)");
+  const raw = await conn.getAccountInfo(sdk.oraclePda(e3.markets[0].assetId));
+  const hist = oracleHistoryRaw(Buffer.from(raw!.data));
+  const last = hist[hist.length - 1];
+  console.log(`  oracle ${e3.markets[0].assetId}: ${raw!.data.length} bytes, last sample ts ${last.ts} prev ${last.prev}`);
+  const e4: any = await sdk.event(id);
+  console.log(`  event ${id} EMA ts ${e4.emaTs} premium[YES][0] ${(Number(e4.emaPrem[0][0]) / 1e6).toFixed(4)}% skew ${e4.markets[0].worlds[0].skew.toString()}`);
+  const v0: any = await sdk.vault();
+  await send([await sdk.vaultDonateIx(trader.publicKey, 1n * USD, ata)], [trader], "v4 vault_donate 1 USDC (no shares)");
+  const v1: any = await sdk.vault();
+  console.log(`  vault shares ${v0.totalShares.toString()} -> ${v1.totalShares.toString()}, free +${(Number(v1.freeUsdc) - Number(v0.freeUsdc)) / 1e6}, donated ${Number(v1.donated) / 1e6}`);
+  const keeperKey = loadKey(path.join(ROOT, "keys", "keeper.json"));
+  const pNow = Math.round(poolPrice(e4) * 10_000);
+  if (swapCutoff(e4, minLead) > Math.floor(Date.now() / 1000) + 30) {
+    const tx = new Transaction().add(await sdk.repricePoolIx(keeperKey.publicKey, id, pNow));
+    tx.feePayer = keeperKey.publicKey;
+    tx.recentBlockhash = (await conn.getLatestBlockhash()).blockhash;
+    tx.sign(keeperKey);
+    const sim = await conn.simulateTransaction(tx);
+    const ok = !sim.value.err;
+    console.log(`  v4 reprice_pool to ${pNow} bps (simulated as the keeper): ${ok ? "ok" : JSON.stringify(sim.value.err)} ${(sim.value.logs ?? []).find((l) => l.includes("consumed")) ?? ""}`);
+    if (!ok) throw new Error("reprice simulation failed");
+  }
+  await mustFail([await sdk.repricePoolIx(trader.publicKey, id, pNow)], trader, "reprice_pool by a non-keeper", "NotKeeper");
+  await mustFail([await sdk.unwindBackstopIx(trader.publicKey, id, 0, 0, 1)], trader, "unwind_backstop by a non-keeper", "NotKeeper");
   console.log("smoke ok");
 }
 

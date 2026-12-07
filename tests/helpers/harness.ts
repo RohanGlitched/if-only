@@ -405,19 +405,25 @@ export class Harness {
       expect(sum, `event ${id} world ${w}: ledger sum vs escrow`).to.equal(escrow);
       expect(big(e.vaultBal[w]) >= 0n, `vault_bal[${w}] >= 0`).to.equal(true);
     }
-    // Skew equals the sum of positions.
+    // Σ size == oi_long − oi_short (v4: the skew can also hold the vault backstop's position from
+    // liquidations, skew − Σ size), and entry_sum == Σ size·entry.
     for (let m = 0; m < e.nMarkets; m++) {
       for (const w of [0, 1]) {
         let s = 0n;
+        let lo = 0n;
         let es = 0n;
         for (const o of owners) {
           const a = await this.fetchAcct(id, o);
           if (!a) continue;
-          s += big(a.pos[w][m].size);
-          es += big(a.pos[w][m].size) * big(a.pos[w][m].entry);
+          const z = big(a.pos[w][m].size);
+          s += z;
+          if (z > 0n) lo += z;
+          es += z * big(a.pos[w][m].entry);
         }
-        expect(big(e.markets[m].worlds[w].skew), `skew ${id}/${w}/${m}`).to.equal(s);
-        expect(big(e.markets[m].worlds[w].entrySum), `entry_sum ${id}/${w}/${m}`).to.equal(es);
+        const mw = e.markets[m].worlds[w];
+        expect(big(mw.oiLong) - big(mw.oiShort), `net size ${id}/${w}/${m}`).to.equal(s);
+        expect(big(mw.oiLong), `oi_long ${id}/${w}/${m}`).to.equal(lo);
+        expect(big(mw.entrySum), `entry_sum ${id}/${w}/${m}`).to.equal(es);
       }
     }
     return e;

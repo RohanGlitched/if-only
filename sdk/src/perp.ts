@@ -67,6 +67,12 @@ export type EventLike = PoolLike & {
   nMarkets: number;
   markets: MarketLike[];
   vaultBal: any[];
+  /** v4: premium EMA per [world][market] (EMA_SCALE fixed point) and its last update time (0 = not started). */
+  emaPrem?: number[][];
+  emaTs?: number;
+  condAsset?: number;
+  condCmp?: number;
+  condThreshold?: any;
 };
 export type AcctLike = { bal: any[]; pos: { size: any; entry: any }[][] };
 export type ConfigLike = {
@@ -76,9 +82,66 @@ export type ConfigLike = {
   mmBpsReality: number;
   takerFeeBps: number;
   maxPremiumBps: number;
+  /** v4: time constant of the liquidation premium EMA, seconds (0 = 600). */
+  liqEmaSecs?: number;
 };
 
+export const KIND_ORACLE = 0;
 export const KIND_REALITY = 2;
+/** v4: premium EMA fixed point (1e8 = 100%). */
+export const EMA_SCALE = 100_000_000n;
+export const DEFAULT_LIQ_EMA_SECS = 600;
+
+export function emaTau(cfg: ConfigLike): number {
+  return cfg.liqEmaSecs && cfg.liqEmaSecs > 0 ? cfg.liqEmaSecs : DEFAULT_LIQ_EMA_SECS;
+}
+
+const i32 = (v: bigint) => (v > 2147483647n ? 2147483647n : v < -2147483648n ? -2147483648n : v);
+
+/** skew/skew_scale in EMA_SCALE fixed point (the program's ema_target). */
+export function emaTarget(skew: bigint, skewScale: bigint): bigint {
+  return skewScale === 0n ? 0n : i32((skew * EMA_SCALE) / skewScale);
+}
+
+/**
+ * v4: the time-weighted skew the program will use for market `m` in world `w` if touched at unix time `now`:
+ * the stored EMA advanced to `now` with the current skew (perp.rs update_ema + ema_skew).
+ */
+export function emaSkewAt(event: EventLike, w: number, m: number, now: number, tauSecs = DEFAULT_LIQ_EMA_SECS): bigint {
+  const mk = event.markets[m];
+  const ss = big(mk.skewScale);
+  const skew = big(mk.worlds[w].skew);
+  const ts = Number(event.emaTs ?? 0);
+  if (!event.emaPrem || ts === 0) return skew;
+  let ema = BigInt(event.emaPrem[w][m]);
+  const t = Math.floor(now);
+  if (t > ts) {
+    const dt = BigInt(t - ts);
+    const tau = BigInt(Math.max(1, Math.floor(tauSecs)));
+    const cur = emaTarget(skew, ss);
+    ema = i32(ema + ((cur - ema) * dt) / (dt + tau));
+  }
+  return (ema * ss) / EMA_SCALE;
+}
+
+/** v4: the vault backstop's implicit position in a market-world (skew − Σ size), left by liquidations. */
+export function backstopSize(mw: MarketWorldLike): bigint {
+  return big(mw.skew) - (big(mw.oiLong) - big(mw.oiShort));
+}
+
+/**
+ * Old events with a branch market on their own condition asset: while open, fills (and, v4, margin and
+ * liquidation values) in that market sit on the world's side of the threshold.
+ */
+export function clampToCondition(event: EventLike, w: number, m: number, px: bigint): bigint {
+  if (event.kind !== KIND_ORACLE || event.status !== 0 || event.condAsset === undefined) return px;
+  if (event.markets[m].assetId !== event.condAsset) return px;
+  const thr = big(event.condThreshold ?? 0);
+  const above = (w === 0) === ((event.condCmp ?? 0) === 0);
+  if (above) return px > thr ? px : thr;
+  const cap = thr - 1n > 1n ? thr - 1n : 1n;
+  return px < cap ? px : cap;
+}
 
 export function marginBps(event: { kind: number }, cfg: ConfigLike) {
   return event.kind === KIND_REALITY ? { im: cfg.imBpsReality, mm: cfg.mmBpsReality } : { im: cfg.imBps, mm: cfg.mmBps };
@@ -141,8 +204,12 @@ export function quoteFill(event: EventLike, w: number, m: number, q: bigint, pri
 export type WorldRisk = {
   /** Equity at the price that closes each position now (fill for −size at the current skew): what it can realise. */
   equity: bigint;
-  /** Equity at the oracle price (no skew). Liquidation uses this, so nobody can trade someone into liquidation. */
+  /** Equity at the oracle price (no skew). */
   equityOracle: bigint;
+  /** v4: equity on the curve at the time-weighted skew (premium EMA). Liquidation triggers when this < mmEma. */
+  equityEma: bigint;
+  /** v4: maintenance margin on the EMA-curve notional (the liquidation threshold). */
+  mmEma: bigint;
   /** IM and MM on the oracle notional. */
   im: bigint;
   mm: bigint;
@@ -155,9 +222,9 @@ export type WorldRisk = {
   notional: bigint;
   /** notional / equity (0 if flat). */
   leverage: number;
-  /** Margin headroom: min(equity − IM, equityOracle − impact − IM). Negative = risk-increasing actions fail. */
+  /** Margin headroom: min(equity − IM, equityOracle − impact − IM, equityEma − IM). Negative = risk-increasing actions fail. */
   free: bigint;
-  /** equityOracle < MM + impact, as the program's liquidate. */
+  /** v4: equityEma < mmEma, as the program's liquidate. */
   liquidatable: boolean;
 };
 
@@ -166,14 +233,21 @@ export function exitPrice(price: bigint, skew: bigint, size: bigint, skewScale: 
   return fillPrice(price, skew, -size, skewScale);
 }
 
-/** Equity and margin of an account in world `w`, exactly as the program computes them (perp.rs world_risk, margin_ok, liquidatable). */
-export function worldRisk(event: EventLike, acct: AcctLike, w: number, prices: Prices, cfg: ConfigLike): WorldRisk {
+/**
+ * Equity and margin of an account in world `w`, exactly as the program computes them (perp.rs world_risk,
+ * margin_ok, liquidatable). `now` (unix seconds, default the wall clock) advances the premium EMA as the
+ * program does on its next touch.
+ */
+export function worldRisk(event: EventLike, acct: AcctLike, w: number, prices: Prices, cfg: ConfigLike, now = Date.now() / 1000): WorldRisk {
   const { im: imBps, mm: mmBps } = marginBps(event, cfg);
+  const tau = emaTau(cfg);
   const bal = big(acct.bal[w]);
   let upExit = 0n;
   let upOr = 0n;
+  let upEma = 0n;
   let imOr = 0n;
   let mmOr = 0n;
+  let mmEma = 0n;
   let impact = 0n;
   let tot = 0n;
   for (let m = 0; m < event.nMarkets; m++) {
@@ -183,23 +257,32 @@ export function worldRisk(event: EventLike, acct: AcctLike, w: number, prices: P
     const mk = event.markets[m];
     const ss = big(mk.skewScale);
     const S = prices[m];
-    const ex = exitPrice(S, big(mk.worlds[w].skew), size, ss);
+    const ex = clampToCondition(event, w, m, exitPrice(S, big(mk.worlds[w].skew), size, ss));
+    const so = clampToCondition(event, w, m, S);
+    const em = clampToCondition(event, w, m, exitPrice(S, emaSkewAt(event, w, m, now, tau), size, ss));
     upExit += divFloor(size * (ex - entry), ONE);
-    upOr += divFloor(size * (S - entry), ONE);
-    const nOr = notional(size, S);
+    upOr += divFloor(size * (so - entry), ONE);
+    upEma += divFloor(size * (em - entry), ONE);
+    const nOr = notional(size, so);
     tot += nOr;
     imOr += (nOr * BigInt(imBps)) / BPS;
     mmOr += (nOr * BigInt(mmBps)) / BPS;
+    mmEma += (notional(size, em) * BigInt(mmBps)) / BPS;
     impact += (nOr * abs(size)) / (2n * ss);
   }
   const equity = bal + upExit;
   const equityOracle = bal + upOr;
+  const equityEma = bal + upEma;
   const hasPos = tot > 0n;
   const a = equity - imOr;
   const b = equityOracle - impact - imOr;
+  const c = equityEma - imOr;
+  const lo = a < b ? (a < c ? a : c) : b < c ? b : c;
   return {
     equity,
     equityOracle,
+    equityEma,
+    mmEma,
     im: imOr,
     mm: mmOr,
     impact,
@@ -207,62 +290,86 @@ export function worldRisk(event: EventLike, acct: AcctLike, w: number, prices: P
     upnl: upExit,
     notional: tot,
     leverage: hasPos && equity > 0n ? Number(tot) / Number(equity) : 0,
-    free: hasPos ? (a < b ? a : b) : bal,
-    liquidatable: hasPos && equityOracle < mmOr + impact,
+    free: hasPos ? lo : bal,
+    liquidatable: hasPos && equityEma < mmEma,
   };
 }
 
 /** True if a risk-increasing action leaves world `w` within initial margin (the program's margin_ok). */
-export function marginOk(event: EventLike, acct: AcctLike, w: number, prices: Prices, cfg: ConfigLike): boolean {
-  const r = worldRisk(event, acct, w, prices, cfg);
+export function marginOk(event: EventLike, acct: AcctLike, w: number, prices: Prices, cfg: ConfigLike, now = Date.now() / 1000): boolean {
+  const r = worldRisk(event, acct, w, prices, cfg, now);
   return r.notional === 0n || r.free >= 0n;
 }
 
 /**
  * Oracle price of market `m` at which the account's world-`w` position becomes liquidatable, holding the
- * other markets' prices fixed. Liquidation is valued at the oracle price, so skew does not enter.
+ * other markets' prices and every skew fixed. v4: liquidation values positions on the curve at the
+ * time-weighted skew, so the answer includes the premium (it is the oracle price, not the branch mark).
  * Null if flat or no positive solution.
  */
-export function liquidationPrice(event: EventLike, acct: AcctLike, w: number, m: number, prices: Prices, cfg: ConfigLike): number | null {
+export function liquidationPrice(event: EventLike, acct: AcctLike, w: number, m: number, prices: Prices, cfg: ConfigLike, now = Date.now() / 1000): number | null {
   const size = Number(big(acct.pos[w][m].size));
   if (size === 0) return null;
   const { mm: mmBps } = marginBps(event, cfg);
   const mmr = mmBps / 10_000;
+  const tau = emaTau(cfg);
+  // Exit price at the EMA skew as a multiple of S: k = 1 + (2·e − size)/(2·ss).
+  const kOf = (k: number) => {
+    const s = Number(big(acct.pos[w][k].size));
+    const ss = Number(big(event.markets[k].skewScale));
+    const e = Number(emaSkewAt(event, w, k, now, tau));
+    return 1 + (2 * e - s) / (2 * ss);
+  };
   let other = 0;
   let otherReq = 0;
   for (let k = 0; k < event.nMarkets; k++) {
     if (k === m) continue;
     const s = Number(big(acct.pos[w][k].size));
     if (s === 0) continue;
-    const S = Number(prices[k]);
-    const n = (Math.abs(s) * S) / 1e6;
-    other += (s * (S - Number(big(acct.pos[w][k].entry)))) / 1e6;
-    otherReq += n * mmr + (n * Math.abs(s)) / (2 * Number(big(event.markets[k].skewScale)));
+    const px = Number(prices[k]) * kOf(k);
+    other += (s * (px - Number(big(acct.pos[w][k].entry)))) / 1e6;
+    otherReq += ((Math.abs(s) * px) / 1e6) * mmr;
   }
   const bal = Number(big(acct.bal[w]));
   const entry = Number(big(acct.pos[w][m].entry));
-  const ss = Number(big(event.markets[m].skewScale));
-  // bal + other + size(S − entry)/1e6 = otherReq + |size|·S/1e6 · (mmr + |size|/(2·ss)), solve for S.
-  const k = (Math.abs(size) / 1e6) * (mmr + Math.abs(size) / (2 * ss));
-  const denom = size / 1e6 - k;
+  const k = kOf(m);
+  // bal + other + size(S·k − entry)/1e6 = otherReq + |size|·S·k·mmr/1e6, solved for S.
+  const denom = (k * (size - Math.abs(size) * mmr)) / 1e6;
   if (denom === 0) return null;
   const S = (otherReq - bal - other + (size * entry) / 1e6) / denom;
   return S > 0 ? S : null;
 }
 
-/** Aggregate trader uPnL in world `w` at the price that closes the whole net skew (positive = owed by the world vault). */
+/**
+ * Aggregate trader uPnL in world `w` at the price that closes the whole net trader position (Σ size =
+ * oi_long − oi_short) from the current skew (positive = owed by the world vault). v4: the skew can also hold
+ * the vault backstop's implicit position.
+ */
 export function tradersUpnl(event: EventLike, w: number, prices: Prices): bigint {
   let total = 0n;
   for (let m = 0; m < event.nMarkets; m++) {
     const mk = event.markets[m];
     const mw = mk.worlds[w];
     const skew = big(mw.skew);
+    const net = big(mw.oiLong) - big(mw.oiShort);
     const es = big(mw.entrySum);
-    if (skew === 0n && es === 0n) continue;
-    const px = fillPrice(prices[m], skew, -skew, big(mk.skewScale));
-    total += divFloor(skew * px - es, ONE);
+    if (net === 0n && es === 0n) continue;
+    const px = clampToCondition(event, w, m, fillPrice(prices[m], skew, -net, big(mk.skewScale)));
+    total += divFloor(net * px - es, ONE);
   }
   return total;
+}
+
+/**
+ * v4: the price a liquidation of a position of `size` would fill at now: the worse, for the account, of the
+ * live curve exit and the EMA curve exit (clamped like every fill).
+ */
+export function liquidationFill(event: EventLike, w: number, m: number, size: bigint, price: bigint, cfg: ConfigLike, now = Date.now() / 1000): bigint {
+  const mk = event.markets[m];
+  const ss = big(mk.skewScale);
+  const live = clampToCondition(event, w, m, exitPrice(price, big(mk.worlds[w].skew), size, ss));
+  const ema = clampToCondition(event, w, m, exitPrice(price, emaSkewAt(event, w, m, now, emaTau(cfg)), size, ss));
+  return size > 0n ? (live < ema ? live : ema) : live > ema ? live : ema;
 }
 
 // ---------------------------------------------------------------- implied odds and event impact
