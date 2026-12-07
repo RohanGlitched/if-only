@@ -34,7 +34,8 @@ export function Seam({
   const phase = phaseOf(ev, now);
   const resolved = phase === "resolved";
   const p = view.pAmm ?? 0.5;
-  const share = resolved ? 0.5 : Math.min(0.72, Math.max(0.28, p));
+  // the seam follows the odds, kept between 38% and 62% so the smaller world's figures stay readable
+  const share = resolved ? 0.5 : 0.38 + 0.24 * Math.min(1, Math.max(0, p));
   const m = view.markets[marketIdx] ?? view.m0;
   const scroller = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState<World>(world);

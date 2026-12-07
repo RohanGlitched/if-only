@@ -631,10 +631,13 @@ function SplitForm({ view, acct, av }: TicketProps) {
   const maxMerge = acct ? Math.floor(Math.min(...limits.map((l) => Math.min(l.bal, l.free))) * 100) / 100 : 0;
   const over = mode === "split" ? v > usdc + 1e-9 : v > maxMerge + 1e-9;
 
-  // Merge and withdraw start at the most you can take out.
+  // Merge and withdraw start at the most you can take out: set once per mode, never over what the user typed.
+  const defaulted = useRef<string | null>(null);
   useEffect(() => {
-    if (touched.current) return;
-    setAmt(mode === "merge" ? (maxMerge > 0 ? String(maxMerge) : "0") : "100");
+    if (touched.current || defaulted.current === mode) return;
+    if (mode === "merge" && !(maxMerge > 0)) return;
+    defaulted.current = mode;
+    setAmt(mode === "merge" ? String(maxMerge) : "100");
   }, [mode, maxMerge]);
 
   const mergeWhy = (() => {
@@ -684,6 +687,7 @@ function SplitForm({ view, acct, av }: TicketProps) {
           value={mode}
           onChange={(m) => {
             touched.current = false;
+            defaulted.current = null;
             setMode(m);
           }}
           options={isReality ? [{ value: "split", label: "Deposit" }, { value: "merge", label: "Withdraw" }] : [{ value: "split", label: "Split" }, { value: "merge", label: "Merge" }]}
