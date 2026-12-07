@@ -103,9 +103,10 @@ The tests check all of this after every step of a seeded 240-step fuzz. They als
 - `fees_earned_yes/no` are updated at `land_vault`, so trades do not write-lock the Vault account.
 
 **Permissionless events**
-- Non-admin creators pay `bond_usdc` into `vault_usdc`. It is tracked as `bonds_held` and is not LP money.
+- The admin and `config.keeper` (which creates rolling oracle events) create events without a bond or allocation cap.
+- Other creators pay `bond_usdc` into `vault_usdc`. It is tracked as `bonds_held` and is not LP money.
 - The creator takes the bond back with `claim_bond` after resolution. v1 has no slashing.
-- Non-admin creators may allocate at most `max_alloc_public` from the vault, because a mispriced `p0` would be arbitraged at the LP's expense.
+- Those other creators may allocate at most `max_alloc_public` from the vault, because a mispriced `p0` would be arbitraged at the LP's expense.
 
 **Admin**
 - `init_config` can be called by whoever runs it first. This is fine for a devnet deployment that we bootstrap ourselves.

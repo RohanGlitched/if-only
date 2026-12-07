@@ -352,7 +352,7 @@ export class IfOnlyClient {
   ): Promise<{ ix: TransactionInstruction; eventId: bigint }> {
     const c = await this.config(true);
     const id = big(c.nextEventId);
-    const isAdmin = creator.equals(c.admin);
+    const isAdmin = creator.equals(c.admin) || creator.equals(c.keeper);
     const ix = await this.program.methods
       .createEvent({
         question: args.question,

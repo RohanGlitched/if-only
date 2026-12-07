@@ -180,7 +180,9 @@ pub struct CreateEvent<'info> {
 
 pub fn handle_create_event(ctx: Context<CreateEvent>, args: CreateEventArgs) -> Result<()> {
     let t = now()?;
-    let is_admin = ctx.accounts.creator.key() == ctx.accounts.config.admin;
+    // The admin and the keeper (rolling oracle events) create events without a bond or allocation cap.
+    let creator_key = ctx.accounts.creator.key();
+    let is_admin = creator_key == ctx.accounts.config.admin || creator_key == ctx.accounts.config.keeper;
     require!(!ctx.accounts.config.paused, IfOnlyError::Paused);
     require!(args.kind == KIND_ORACLE || args.kind == KIND_MANUAL, IfOnlyError::BadParams);
     if args.kind == KIND_ORACLE {

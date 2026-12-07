@@ -234,6 +234,13 @@ describe("losing world, landing and land_vault", () => {
       failed = String(e.message).includes("AllocTooLarge");
     }
     expect(failed).to.equal(true);
+    // The keeper (rolling oracle events) creates without a bond or cap.
+    const bonds = big((await h.sdk.vault()).bondsHeld);
+    const kId = await h.createEvent({ kind: 0, assets: [0], condAsset: 0, condThreshold: 150n * USD, creator: h.keeper, alloc: 60_000n * USD, l0: 20_000n * USD, resolveIn: HOUR, closeIn: HOUR });
+    ids.push(kId);
+    expect(big((await h.sdk.vault()).bondsHeld)).to.equal(bonds);
+    expect((await h.fetchEvent(kId)).creator.toBase58()).to.equal(h.keeper.publicKey.toBase58());
+    await h.checkGlobal(ids);
   });
 
   it("LP withdraws against free USDC at book value", async () => {
