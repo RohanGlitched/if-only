@@ -11,6 +11,7 @@ import { TEAM_CUT, PHOENIX_PLANNED, rentLine } from "@/lib/copy";
 import { rentUsd } from "@/lib/economics";
 import { RELAYER_PAYS_RENT } from "@/lib/data/rent";
 import { WhyNowDemand } from "./WhyNowDemand";
+import { HouseShareLine } from "@/components/pages/stats/StatsPage";
 
 const SIZES = [100, 1_000, 10_000] as const;
 const fmt = (v: number) => (Math.abs(v) < 0.01 && v !== 0 ? `$${v.toFixed(4)}` : usd(v, 2));
@@ -148,8 +149,9 @@ export function Business() {
             ))}
           </dl>
           <p className="mt-6 text-xs leading-[18px] text-ink-3">
-            Volume on devnet comes mostly from house market makers that quote every market from a published model, so read these as proof that the fee split works on chain, not as traction.
+            Volume on devnet comes mostly from house market makers that quote every market toward a published model, so read these as proof that the fee split works on chain, not as traction.
           </p>
+          <HouseShareLine />
         </div>
       </div>
 

@@ -476,7 +476,7 @@ function UnitEconomics() {
 }
 
 /** "House market makers: X% of volume, Y% of fees", from the indexer summary, else the leaderboard. */
-function HouseShareLine() {
+export function HouseShareLine() {
   const { mode, now } = useData();
   const bots = useBots();
   const { data: board } = useIndexed((ix) => ix.leaderboard({ limit: 200 }), [], 60_000);
@@ -512,7 +512,7 @@ function BotsNote() {
     <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
       <BotTag />
       <span>
-        House market makers quote these markets from a published model. Their wallets carry a bot tag, and{" "}
+        House market makers quote these markets toward a published model. Their wallets carry a bot tag, and{" "}
         <a href="#leaderboard" className="link">
           Hide bots
         </a>{" "}
