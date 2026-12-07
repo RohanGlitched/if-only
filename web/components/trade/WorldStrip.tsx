@@ -39,25 +39,49 @@ export function WorldStrip({
   const resolved = phase === "resolved";
   const lead = useLeadOdds(view);
   const p = lead?.lead ?? view.pAmm ?? 0.5;
-  const share = Math.min(0.7, Math.max(0.3, p));
+  // the seam sits at the odds; only the small world's text gets compact below 30% of the width
+  const share = Math.min(0.97, Math.max(0.03, p));
   const m = view.markets[marketIdx] ?? view.m0;
   const model = useModel(resolved ? null : ev.id);
   const winner = (ev.outcome ?? 0) as World;
 
+  // Remember the last odds drawn while the event was open (this page and this session), so the collapse starts from
+  // the split the viewer last saw, never from the pool after resolution.
+  const lastOpenP = useRef<number | null>(null);
+  useEffect(() => {
+    if (resolved || !(p > 0 && p < 1)) return;
+    lastOpenP.current = p;
+    try {
+      sessionStorage.setItem(`ifonly:p:${ev.id}`, String(p));
+    } catch {}
+  }, [resolved, p, ev.id]);
+
   // the collapse: plays once per event per session, when the strip first shows a resolved event
+  const rootRef = useRef<HTMLDivElement>(null);
   const wasOpen = useRef(!resolved);
   const [collapsing, setCollapsing] = useState(false);
   const [pBefore, setPBefore] = useState<number | null>(null);
+  const [vertical, setVertical] = useState(false);
   useEffect(() => {
     if (!resolved || played.has(ev.id)) return;
     played.add(ev.id);
     let stop = false;
     const go = (pb: number) => {
       if (stop) return;
+      setVertical(window.matchMedia("(max-width: 767px)").matches);
       setPBefore(pb);
       setCollapsing(true);
+      // bring the strip fully into view, so the collapse is seen
+      if (wasOpen.current) rootRef.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     };
-    if (wasOpen.current && view.pAmm != null) go(view.pAmm);
+    let saved: number | null = lastOpenP.current;
+    if (saved === null) {
+      try {
+        const v = Number(sessionStorage.getItem(`ifonly:p:${ev.id}`));
+        if (v > 0 && v < 1) saved = v;
+      } catch {}
+    }
+    if (saved !== null) go(saved);
     else
       fetch(`/api/indexer/premium?event=${ev.id}&from=${ev.resolveTs - 1800}&to=${ev.resolveTs}`, { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : { points: [] }))
@@ -69,7 +93,7 @@ export function WorldStrip({
     return () => {
       stop = true;
     };
-  }, [resolved, ev.id, ev.resolveTs, view.pAmm]);
+  }, [resolved, ev.id, ev.resolveTs]);
   useEffect(() => {
     if (!resolved) wasOpen.current = true;
   }, [resolved]);
@@ -84,7 +108,11 @@ export function WorldStrip({
     const won = resolved && winner === w;
     const name = w === 0 ? "YES" : "NO";
     const prob = w === 0 ? p : 1 - p;
-    const basis = resolved ? (won ? "100%" : "0%") : `${(w === 0 ? share : 1 - share) * 100}%`;
+    const wShare = w === 0 ? share : 1 - share;
+    // compact: the minor world below 30% of the strip shows its name, odds and price only
+    const compact = !resolved && wShare < 0.3;
+    // resolved: the winner takes the rest of the row (flex 1 1 0) next to the fixed void panel, so nothing is cropped
+    const style: React.CSSProperties = resolved ? (won ? { flex: "1 1 0%" } : {}) : { flexBasis: `${wShare * 100}%` };
     const condText = cond ? (w === 0 ? cond.yes : cond.no).replace(/ at \d\d:\d\d UTC on .*$/, "") : null;
     const label = voided
       ? `${name} world. Void: this world did not happen.`
@@ -93,10 +121,10 @@ export function WorldStrip({
       <div
         key={w}
         data-world={w}
-        style={{ flexBasis: basis }}
-        className={`group relative min-w-0 shrink-0 overflow-hidden transition-[flex-basis,opacity] duration-700 ease-[cubic-bezier(0.2,0.8,0.2,1)] max-md:!basis-full ${
-          voided ? "max-md:hidden md:!basis-[132px]" : ""
-        }`}
+        style={style}
+        className={`group relative min-w-0 overflow-hidden transition-[flex-basis,opacity] duration-700 ease-[cubic-bezier(0.2,0.8,0.2,1)] max-md:!basis-full ${
+          voided ? "shrink-0 max-md:hidden md:!basis-[132px]" : ""
+        } ${compact ? "md:min-w-[84px]" : ""}`}
       >
         {/* each world's light, from its own edge */}
         <span
@@ -125,8 +153,16 @@ export function WorldStrip({
               <span className="text-sm font-semibold text-ink-2">If {name}</span>
               <span className="text-xs text-ink-3">Void. This world did not happen.</span>
             </div>
-          ) : (
-            <>
+          ) : compact ? (
+            <div className="flex flex-col gap-1 max-md:hidden">
+              <span className="truncate text-sm font-semibold text-world-ink">{name}</span>
+              <span className="num text-sm text-ink">{odds(prob)}</span>
+              <span className="num mt-2 truncate text-base text-ink">{usd(wv.mark)}</span>
+              <span className="num truncate text-xs text-ink-3">{signedPct(wv.premium, 1)}</span>
+            </div>
+          ) : null}
+          {!voided && (
+            <div className={compact ? "md:hidden" : ""}>
               <div className={`flex items-baseline gap-3 ${w === 1 ? "md:flex-row-reverse" : ""}`}>
                 <span className="text-sm font-semibold text-world-ink">{name} world</span>
                 <span className="num text-sm text-ink">{won ? "Happened" : odds(prob)}</span>
@@ -159,7 +195,7 @@ export function WorldStrip({
                   <dd className="mt-0.5 text-ink">{balances ? usd(balances[w], 2) : "—"}</dd>
                 </div>
               </dl>
-            </>
+            </div>
           )}
         </div>
       </div>
@@ -167,7 +203,7 @@ export function WorldStrip({
   };
 
   return (
-    <div>
+    <div ref={rootRef} className="scroll-mb-6">
       <div className="mb-2 flex items-center justify-between text-xs text-ink-2">
         <Term tip="Each event splits the market into two worlds. Prices, positions and margin in one world never touch the other. Only the world that happens survives.">
           The two worlds
@@ -195,6 +231,7 @@ export function WorldStrip({
               playKey={`strip:${ev.id}`}
               delayMs={150}
               rounded={0}
+              vertical={vertical}
               className="h-full w-full"
               onDone={() => setTimeout(() => setCollapsing(false), 250)}
             />
