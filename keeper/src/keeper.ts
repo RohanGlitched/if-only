@@ -15,6 +15,8 @@ import { conn, sdk, send, log, errMsg, sleep, nowS, big, keyPath, loadKey, guard
 import { decodeText, oracleHistory, EventAccount, WorldAccount } from "../../sdk/src/client";
 import { ASSETS, PYTH_DEVNET, KIND, STATUS, CATEGORY, CMP, REALITY_ID } from "../../sdk/src/pda";
 import { worldRisk } from "../../sdk/src/perp";
+import { digital, YEAR_S } from "./model/math";
+import { volFor } from "./model/marketData";
 import * as fs from "fs";
 
 guardProcess();
@@ -238,7 +240,8 @@ function plans(t: number): Plan[] {
   for (const s of [slot, slot + FLASH_EVERY]) {
     const idx = Math.floor(s / FLASH_EVERY);
     const cond = idx % 3; // rotate SOL, BTC, ETH
-    const markets = [cond, ...[0, 1, 2].filter((a) => a !== cond)].slice(0, 2);
+    // cross-asset only: the condition asset is never a branch market (a same-asset branch is a free option)
+    const markets = [0, 1, 2].filter((a) => a !== cond);
     out.push({
       key: `flash`,
       resolveTs: s + FLASH_LEN,
@@ -257,9 +260,9 @@ function plans(t: number): Plan[] {
   {
     const idx = Math.floor(hour / 3600);
     const kind = idx % 2;
-    // even hours: condition on BTC, trade SOL + ETH (cross-asset); odd: ETH condition, ETH + SOL
+    // even hours: condition on BTC, trade SOL + ETH; odd: condition on ETH, trade SOL + BTC
     const cond = kind === 0 ? 1 : 2;
-    const markets = kind === 0 ? [0, 2] : [2, 0];
+    const markets = kind === 0 ? [0, 2] : [0, 1];
     out.push({
       key: "hourly",
       resolveTs: hour + 3600,
@@ -273,7 +276,7 @@ function plans(t: number): Plan[] {
       label: "hourly",
     });
   }
-  // Daily: SOL at 00:00 UTC tomorrow, all three markets.
+  // Daily: SOL at 00:00 UTC tomorrow, traded on BTC and ETH.
   const day = Math.floor(t / 86400) * 86400;
   const dres = day + 86400 + (t - day > 12 * 3600 ? 86400 : 0);
   out.push({
@@ -283,7 +286,7 @@ function plans(t: number): Plan[] {
     createFrom: 0,
     createBy: dres - 4 * 3600,
     condAsset: 0,
-    markets: [0, 1, 2],
+    markets: [1, 2],
     alloc: 50_000n * USD,
     l0: 25_000n * USD,
     label: "daily",
@@ -326,6 +329,10 @@ async function createRolling(evs: Ev[]) {
     const when = p.label === "daily" ? `00:00 UTC on ${dayStr(p.resolveTs)}` : `${hhmm(p.resolveTs)} UTC`;
     const question = `Will ${SYM[p.condAsset]} be at or above ${fmtUsd(thr)} at ${when}?`;
     try {
+      // seed the pool at the model's fair odds for the rounded threshold (src/model), not at 50%
+      const vw = await volFor(p.resolveTs - t);
+      const fair = digital(Number(px) / 1e6, Number(thr) / 1e6, vw.vol[p.condAsset], (p.resolveTs - t) / YEAR_S, 0).p;
+      const p0 = Math.round(Math.min(0.99, Math.max(0.01, fair)) * 1e6);
       await ensureVaultFree(p.alloc);
       const { ix, eventId } = await sdk.createEventIx(keeper.publicKey, {
         question,
@@ -339,11 +346,11 @@ async function createRolling(evs: Ev[]) {
         resolveTs: p.resolveTs,
         markets: p.markets.map((a) => ({ assetId: a, skewScale: skewScaleFor(spot[a]) })),
         alloc: p.alloc,
-        p0: 500_000,
+        p0,
         l0: p.l0,
       });
       const sig = await send([ix], [keeper], { cu: 400_000 });
-      log(`created ${p.label} event ${eventId}: ${question}`, sig.slice(0, 12));
+      log(`created ${p.label} event ${eventId}: ${question} p0 ${(p0 / 1e6).toFixed(4)} (σ ${vw.vol[p.condAsset].toFixed(3)} ${vw.interval})`, sig.slice(0, 12));
       evs.push({ id: eventId, pk: sdk.eventPda(eventId), a: await sdk.event(eventId) });
     } catch (err) {
       log(`create ${p.label} failed`, errMsg(err));

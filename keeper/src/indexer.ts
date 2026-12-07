@@ -7,6 +7,7 @@
 //   iff_premium/{eventId}_{utcDayStart}                     { points }
 //   iff_candles/{eventId}_{world}_{market}_{interval}_{chunkStart}   { candles }
 //   iff_stats/hourly_{chunkStart} | daily                   { points }
+//   iff_stats/summary                                       { uniqueWallets, uniqueBots, uniquePeople, … } lifetime, each wallet once
 //   iff_event_stats/all                                     { rows }
 //   iff_leaderboard/all                                     { rows }
 //   iff_bots/all                                            { rows }
@@ -539,6 +540,23 @@ function buildDoc(key: string): { col: string; id: string; data: Record<string, 
   return null;
 }
 
+/** Lifetime distinct wallets: every owner that split, merged, swapped, traded, was liquidated or landed, counted once. */
+function summaryDoc() {
+  const owners = Object.keys(S.lb);
+  const bots = owners.filter((o) => BOTS.has(o)).length;
+  const now = nowS();
+  const active24h = owners.filter((o) => S.lb[o].lastT >= now - 86400);
+  const body = {
+    uniqueWallets: owners.length,
+    uniqueBots: bots,
+    uniquePeople: owners.length - bots,
+    activeWallets24h: active24h.length,
+    activePeople24h: active24h.filter((o) => !BOTS.has(o)).length,
+    note: "Each wallet counted once across all events. Per-bucket `wallets` in the series are distinct per bucket and must not be summed.",
+  };
+  return { col: "iff_stats", id: "summary", data: { json: JSON.stringify(body), ...body, updatedAt: now } };
+}
+
 let flushing = false;
 let flushErrs = 0;
 let metaAt = 0;
@@ -550,6 +568,7 @@ async function flush() {
   dirty.clear();
   try {
     const docs = keys.map(buildDoc).filter(Boolean) as any[];
+    if (keys.includes("leaderboard") || nowS() - metaAt >= 60) docs.push(summaryDoc());
     docs.push({
       col: "iff_meta",
       id: "indexer",

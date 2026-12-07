@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the bundles (in WSL, where node_modules live) and installs the three services on the GCP VM.
 # Run from Git Bash on Windows (gcloud is logged in there):   bash keeper/deploy/deploy.sh [--seed-state FILE]
+# SKIP_BUILD=1 ships keeper/dist as it is (e.g. bundles built against the SDK that matches the live program).
 #
 # On the VM: /home/rohan/ifonly/{dist,keys,state,.env} (keys: keeper.json, faucet.json = test-USDC mint authority, bots/), mode 700/600, units ifonly-keeper/-bots/-indexer.
 # Other services on the VM are not touched.
@@ -12,8 +13,10 @@ SEED_STATE=""
 [[ "${1:-}" == "--seed-state" ]] && SEED_STATE="$2"
 
 WSL_IFF="/mnt/$(echo "${IFF_WIN:0:1}" | tr 'A-Z' 'a-z')${IFF_WIN:2}"
+if [[ "${SKIP_BUILD:-}" == "1" ]]; then echo "build skipped, shipping keeper/dist as is"; else
 echo "build (WSL)…"
 wsl -e bash -lc "source ~/.nvm/nvm.sh >/dev/null && rsync -a --exclude node_modules --exclude dist '$WSL_IFF/keeper/' ~/iff-build/keeper/ && rsync -a '$WSL_IFF/sdk/' ~/iff-build/sdk/ && cd ~/iff-build/keeper && (test -d node_modules/esbuild || npm i --silent --no-audit --no-fund) && node build.mjs --log-level=warning && mkdir -p '$WSL_IFF/keeper/dist' && cp dist/*.js '$WSL_IFF/keeper/dist/'"
+fi
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf -- "$STAGE"' EXIT
