@@ -202,12 +202,12 @@ export async function firestoreIndexer(route: string, q: URLSearchParams, req?: 
       const ids = bucket === "1d" ? ["iff_stats/daily"] : chunks(from, to, STATS_CHUNK, 16).map((c) => `iff_stats/hourly_${c}`);
       const [docs, [summary]] = await Promise.all([
         readJsonDocs<{ points: Pt[] }>(ids, req),
-        readJsonDocs<{ uniqueWallets: number; uniqueBots: number; uniquePeople: number; activeWallets24h?: number; activePeople24h?: number }>(["iff_stats/summary"], req),
+        readJsonDocs<{ uniqueWallets: number; uniqueBots: number; uniquePeople: number; activeWallets24h?: number; activePeople24h?: number; houseShare?: unknown }>(["iff_stats/summary"], req),
       ]);
       const points = docs.flatMap((d) => d?.points ?? []).filter((p) => p.t >= from - 86400 && p.t <= to);
       points.sort((a, b) => a.t - b.t);
       // lifetime distinct wallets (each counted once); per-bucket `wallets` must not be summed
-      return { points, ...(summary ? { uniqueWallets: summary.uniqueWallets, uniqueBots: summary.uniqueBots, uniquePeople: summary.uniquePeople, activeWallets24h: summary.activeWallets24h ?? null, activePeople24h: summary.activePeople24h ?? null } : {}) };
+      return { points, ...(summary ? { uniqueWallets: summary.uniqueWallets, uniqueBots: summary.uniqueBots, uniquePeople: summary.uniquePeople, activeWallets24h: summary.activeWallets24h ?? null, activePeople24h: summary.activePeople24h ?? null, houseShare: summary.houseShare ?? null } : {}) };
     }
     case "event-stats": {
       const [d] = await readJsonDocs<{ rows: unknown[] }>(["iff_event_stats/all"], req);

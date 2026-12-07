@@ -16,6 +16,7 @@ import { LABEL, TIP, useProof } from "@/lib/proof";
 import { explorerAddr } from "@/components/ui/Toast";
 import { FeesChart, FeesLegend, VolumeChart } from "./charts";
 import { botBlurb } from "@/lib/botBlurbs";
+import { houseShareFromLeaderboard, houseShareFromSummary, houseShareText, type HouseShare } from "@/lib/houseShare";
 
 type Range = "48h" | "30d";
 
@@ -95,6 +96,7 @@ export function StatsPage() {
           />
         )}
         <PreviewNote />
+        <HouseShareLine />
         <BotsNote />
         <TeamCutNote />
         <Ledgers />
@@ -470,6 +472,36 @@ function UnitEconomics() {
         .
       </p>
     </Section>
+  );
+}
+
+/** "House market makers: X% of volume, Y% of fees", from the indexer summary, else the leaderboard. */
+function HouseShareLine() {
+  const { mode, now } = useData();
+  const bots = useBots();
+  const { data: board } = useIndexed((ix) => ix.leaderboard({ limit: 200 }), [], 60_000);
+  const [fromSummary, setFromSummary] = useState<HouseShare | null>(null);
+  const day = Math.floor((now || 0) / 86400);
+  useEffect(() => {
+    if (mode !== "chain" || !day) return;
+    let stop = false;
+    fetch(`/api/indexer/stats?bucket=1d&from=${day * 86400 - 86400}`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ houseShare?: unknown }>) : null))
+      .then((j) => {
+        if (!stop) setFromSummary(houseShareFromSummary(j?.houseShare));
+      })
+      .catch(() => {});
+    return () => {
+      stop = true;
+    };
+  }, [mode, day]);
+  const h = fromSummary ?? (board ? houseShareFromLeaderboard(board, (o) => bots.has(o)) : null);
+  if (mode === "mock" || !h) return null;
+  return (
+    <p className="num mt-4 text-sm text-ink-2">
+      {houseShareText(h)}
+      <span className="text-xs text-ink-3"> · lifetime, {h.source === "indexer" ? "from the indexer" : "from the leaderboard"}</span>
+    </p>
   );
 }
 
