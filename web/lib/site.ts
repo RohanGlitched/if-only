@@ -19,7 +19,7 @@ export const ANDROID_PAGE = "/android";
 export const APK_VERSION = "1.0.0";
 export const APK_URL = `${REPO_URL}/releases/download/v${APK_VERSION}/if-only.apk`;
 /** sha256 of if-only.apk as attached to the v1.0.0 release. */
-export const APK_SHA256 = "05e507a9182757f61a88de92bee6620dd5a54d581eae8460da993ebbc38686ed";
+export const APK_SHA256 = "fe32d9b8adf2feb04c809e63ecac3cb29c630163e0a3fdbe75acbd186f4a73b1";
 /** SHA-256 of the release signing certificate (apksigner verify --print-certs); also in /.well-known/assetlinks.json. */
 export const APK_CERT_SHA256 = "66fa08569761c3d65b767c168dbd1376781def7d1af13a14b6058fb0fc4364bc";
 
