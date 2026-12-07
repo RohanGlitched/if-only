@@ -164,6 +164,21 @@ export async function buildInstructions(a: Action, ownerStr: string): Promise<Tr
       );
       return ixs;
     }
+    case "bet": {
+      // one transaction: split USDC into YES$ and NO$, then swap the other world's half for the side bet on
+      if (!(a.usd > 0)) throw new Error("Enter an amount above zero.");
+      const dir = a.dir === "noToYes" ? 0 : 1;
+      ixs.unshift(cu(600_000));
+      ixs.push(await methods().split(to6(a.usd)).accountsPartial(moveAccounts).instruction());
+      ixs.push(
+        await methods()
+          .swap(dir, to6(a.usd), to6(Math.max(0, a.minOut)))
+          .accountsPartial({ owner, config: configPda(), event: eventPda(eventId), acct })
+          .remainingAccounts(await priceAccounts(ev))
+          .instruction(),
+      );
+      return ixs;
+    }
     case "trade": {
       const size = to6(a.size);
       if (size.isZero()) throw new Error("Enter a size above zero.");

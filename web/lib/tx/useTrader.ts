@@ -122,6 +122,8 @@ export type Action =
   | { kind: "split"; eventId: number; usd: number }
   | { kind: "merge"; eventId: number; usd: number }
   | { kind: "swap"; eventId: number; dir: "noToYes" | "yesToNo"; amountIn: number; minOut: number }
+  /** split `usd` and swap the other half in one transaction: a bet straight from USDC */
+  | { kind: "bet"; eventId: number; dir: "noToYes" | "yesToNo"; usd: number; minOut: number }
   | { kind: "trade"; eventId: number; world: World; marketIdx: number; size: number; maxSlippageBps: number }
   | { kind: "land"; eventId: number };
 
@@ -224,6 +226,10 @@ export function useTrader() {
           else if (a.kind === "split") sig = preview.previewSplit(o, snapshot, a.eventId, a.usd).sig;
           else if (a.kind === "merge") sig = preview.previewMerge(o, snapshot, a.eventId, a.usd).sig;
           else if (a.kind === "swap") sig = preview.previewSwap(o, snapshot, a.eventId, a.dir, a.amountIn).sig;
+          else if (a.kind === "bet") {
+            preview.previewSplit(o, snapshot, a.eventId, a.usd);
+            sig = preview.previewSwap(o, snapshot, a.eventId, a.dir, a.usd).sig;
+          }
           else if (a.kind === "trade") sig = preview.previewTrade(o, snapshot, a.eventId, a.world, a.marketIdx, a.size).sig;
           else sig = preview.previewLand(o, snapshot, a.eventId).sig;
           update(id, { tone: "success", title: copy.done, body: "Preview data: nothing was sent to a chain." });

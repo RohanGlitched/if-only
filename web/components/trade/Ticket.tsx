@@ -976,6 +976,22 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
   const payValue = bq.payValue;
   const getValue = bq.getValue;
   const closed = Math.max(now, snapshot?.now ?? 0) >= cutoff;
+  const [betMode, setBetMode] = useState(false);
+  const bet = () =>
+    q &&
+    run(
+      { kind: "bet", eventId: ev.id, dir, usd: v, minOut: q.out * 0.99 },
+      {
+        pending: `Betting $${v.toLocaleString("en-US")} on ${WNAME[world]}…`,
+        done: `Bet $${v.toLocaleString("en-US")} on ${WNAME[world]}`,
+        describe: (evs: ProgramEvent[]) => {
+          const sw = evs.find((e) => e.name === "Swapped");
+          if (!sw) return null;
+          const out = Number(String(sw.data.amountOut ?? 0)) / 1e6;
+          return `You now hold ${usd(v + out, 2)} more ${WNAME[world]}$: they pay ${usd(v + out, 2)} if ${WNAME[world]} happens.`;
+        },
+      },
+    );
   const feePct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
 
   return (
@@ -1098,6 +1114,31 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
         <Button size="lg" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>
           Connect to buy odds
         </Button>
+      ) : over || betMode ? (
+        <FundingGate usdNeeded={v > 0 ? v : 0} needsAccount={!acct}>
+          <Button
+            size="lg"
+            className={world === 0 ? "!bg-yes !text-[color:var(--on-yes)]" : "!bg-no !text-[color:var(--on-no)]"}
+            disabled={!q || closed || !(v > 0)}
+            loading={busy === "bet"}
+            onClick={() => q && bet()}
+          >
+            Bet ${v.toLocaleString("en-US")} on {WNAME[world]}
+          </Button>
+          {q && (
+            <p className="num text-xs leading-[18px] text-ink-2">
+              One transaction: splits ${v.toLocaleString("en-US")} USDC and swaps the {WNAME[payW]}$ half. Pays {usd(v + q.out, 2)} if {WNAME[world]} happens, $0 if not.
+              {!over && (
+                <>
+                  {" "}
+                  <button type="button" onClick={() => setBetMode(false)} className="underline decoration-[color:var(--line-2)] underline-offset-[3px] hover:text-ink">
+                    Pay with your {WNAME[payW]}$ instead
+                  </button>
+                </>
+              )}
+            </p>
+          )}
+        </FundingGate>
       ) : (
         <Button
           size="lg"
@@ -1127,8 +1168,17 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
           Swap {v.toLocaleString("en-US")} {WNAME[payW]}$ for {WNAME[world]}$
         </Button>
       )}
+      {account.address && !over && !betMode && v > 0 && (
+        <button type="button" onClick={() => setBetMode(true)} className="self-start text-xs text-ink-2 underline decoration-[color:var(--line-2)] underline-offset-[3px] hover:text-ink">
+          Or bet ${v.toLocaleString("en-US")} USDC on {WNAME[world]} in one step
+        </button>
+      )}
       </StickyCta>
-      {over && v > 0 && <p className="text-xs text-ink-2">You hold {usd(have, 2)} {WNAME[payW]}$. Split dollars first to get more.</p>}
+      {over && v > 0 && (
+        <p className="text-xs text-ink-2">
+          You hold {usd(have, 2)} {WNAME[payW]}$, so this bets straight from USDC.
+        </p>
+      )}
       {closed ? (
         <p className="text-xs text-ink-2">
           Odds trading stopped at <When ts={cutoff} withDate={cutoff - now > 20 * 3600 || now - cutoff > 20 * 3600} />
