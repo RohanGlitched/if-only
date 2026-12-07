@@ -5,8 +5,19 @@
 // normalised to sum to 1, and mapped to the If Only question. The reference is the average of the venues that answered.
 
 export type Bucket = { id: string; title: string; bid: number | null; ask: number | null; mid: number; side: string };
-export type VenueOdds = { venue: "Kalshi" | "Polymarket"; api: string; page: string; question: string; pYes: number; sides: Record<string, number>; buckets: Bucket[]; fetchedAt: number };
-export type Reference = { pYes: number; sides: Record<string, number>; venues: VenueOdds[]; match: string; method: string; fetchedAt: number };
+/** Live demand on a venue for the matched market: lifetime and 24 h volume and open interest, as the venue reports them. */
+export type VenueVolume = { venue: "Kalshi" | "Polymarket"; page: string; api: string; unit: string; volume: number | null; volume24h: number | null; openInterest: number | null; scope: string };
+export type VenueOdds = { venue: "Kalshi" | "Polymarket"; api: string; page: string; question: string; pYes: number; sides: Record<string, number>; buckets: Bucket[]; fetchedAt: number; volume?: VenueVolume };
+export type Reference = {
+  pYes: number;
+  sides: Record<string, number>;
+  venues: VenueOdds[];
+  match: string;
+  method: string;
+  fetchedAt: number;
+  /** what the same question trades on the venues right now (sourced, live) */
+  volume?: { venues: VenueVolume[]; volume24hUsd: number | null; volumeUsd: number | null; note: string };
+};
 
 export type MacroKind = "fomc" | "cpi";
 export type MacroSpec = {
@@ -43,7 +54,9 @@ export function macroSpec(question: string, resolveTs: number): MacroSpec | null
       match: "YES = any rate increase at this meeting: Kalshi 'Hike 25bps' + 'Hike >25bps'; Polymarket '25 bps increase' + '50+ bps increase'. Exact match.",
     };
   }
-  const m = q.match(/cpi[^?]*?(-?\d+(?:\.\d+)?)% or more in (\w+)/);
+  // "Will US CPI rise 0.3% or more in November?" (≥ 0.3%) and "Will US CPI be flat or higher in November?" (≥ 0.0%)
+  const flat = q.match(/cpi[^?]*?flat or (?:higher|up) in (\w+)/);
+  const m = flat ? [flat[0], "0", flat[1]] : q.match(/cpi[^?]*?(-?\d+(?:\.\d+)?)% or more in (\w+)/);
   if (m) {
     const thr = Number(m[1]);
     const mi = MONTH_NAMES.indexOf(m[2]);
@@ -85,6 +98,28 @@ function fomcSide(label: string): string {
   return "hold";
 }
 
+/** Kalshi volumes are in contracts that pay $1, so the counts read as dollars of notional at settlement. */
+function kalshiVolume(ms: any[], api: string, page: string, scope: string): VenueVolume {
+  const sum = (k: string) => {
+    const xs = ms.map((m) => num(m[k])).filter((v): v is number => v !== null);
+    return xs.length ? Math.round(xs.reduce((s, v) => s + v, 0)) : null;
+  };
+  return { venue: "Kalshi", page, api, unit: "contracts ($1 each at settlement)", volume: sum("volume_fp"), volume24h: sum("volume_24h_fp"), openInterest: sum("open_interest_fp"), scope };
+}
+
+const kalshiTitles = new Map<string, string>();
+async function kalshiTitle(event: string): Promise<string | null> {
+  if (kalshiTitles.has(event)) return kalshiTitles.get(event)!;
+  try {
+    const j = await getJson(`https://api.elections.kalshi.com/trade-api/v2/events/${event}`);
+    const t = j?.event?.title ? String(j.event.title) : null;
+    if (t) kalshiTitles.set(event, t);
+    return t;
+  } catch {
+    return null;
+  }
+}
+
 async function kalshi(spec: MacroSpec): Promise<VenueOdds> {
   const api = `https://api.elections.kalshi.com/trade-api/v2/markets?event_ticker=${spec.kalshiEvent}&limit=100`;
   const j = await getJson(api);
@@ -99,7 +134,9 @@ async function kalshi(spec: MacroSpec): Promise<VenueOdds> {
       return { id: m.ticker, title: m.yes_sub_title ?? m.title, bid, ask, mid: mid(bid, ask, num(m.last_price_dollars)), side: fomcSide(m.yes_sub_title ?? m.title) };
     });
     const sides = norm(buckets);
-    return { venue: "Kalshi", api, page, question: ms[0].title?.replace(/ by .*? at /, " at ") ?? spec.kalshiEvent, pYes: sides.hike ?? 0, sides, buckets, fetchedAt: now };
+    // the event title, not the first market's (which can read "Will the Fed cut…" on a hike reference)
+    const title = (await kalshiTitle(spec.kalshiEvent)) ?? spec.kalshiEvent;
+    return { venue: "Kalshi", api, page, question: title, pYes: sides.hike ?? 0, sides, buckets, fetchedAt: now, volume: kalshiVolume(ms, api, page, "all outcome markets of the meeting") };
   }
   // CPI: one binary market per threshold, "Above X%"; YES of ours = Above (thr − 0.1)
   const want = `${spec.kalshiEvent}-T${(spec.threshold! - 0.1).toFixed(1)}`;
@@ -116,6 +153,7 @@ async function kalshi(spec: MacroSpec): Promise<VenueOdds> {
     sides: { hot: p, cool: 1 - p },
     buckets: [{ id: m.ticker, title: m.yes_sub_title ?? m.title, bid, ask, mid: p, side: "hot" }],
     fetchedAt: now,
+    volume: kalshiVolume([m], api, page, `the matched market ${m.ticker}`),
   };
 }
 
@@ -145,19 +183,30 @@ async function polymarket(spec: MacroSpec): Promise<VenueOdds> {
     });
   if (!buckets.length) throw new Error("Polymarket event has no open markets");
   const sides = norm(buckets);
-  return { venue: "Polymarket", api, page: `https://polymarket.com/event/${spec.polymarketSlug}`, question: ev.title, pYes: sides[spec.yesSide] ?? 0, sides, buckets, fetchedAt: now };
+  const page = `https://polymarket.com/event/${spec.polymarketSlug}`;
+  const rv = (v: any) => (num(v) === null ? null : Math.round(num(v)!));
+  const volume: VenueVolume = { venue: "Polymarket", page, api, unit: "USD", volume: rv(ev.volume), volume24h: rv(ev.volume24hr), openInterest: rv(ev.openInterest), scope: "all buckets of the event" };
+  return { venue: "Polymarket", api, page, question: ev.title, pYes: sides[spec.yesSide] ?? 0, sides, buckets, fetchedAt: now, volume };
 }
 
 const cache = new Map<string, Reference>();
 
-/** Reference odds, refreshed at most every 3 minutes; the last good answer is kept if both venues fail. */
+/** Longest a cached reference is used when both venues fail; after that the event has no model until they answer. */
+export const REFERENCE_MAX_AGE_S = 15 * 60;
+
+/** Reference odds, refreshed at most every 3 minutes; the last good answer is kept for up to 15 minutes if both venues fail. */
 export async function referenceOdds(spec: MacroSpec): Promise<Reference | null> {
-  const k = `${spec.kalshiEvent}|${spec.polymarketSlug}`;
+  const k = `${spec.kalshiEvent}|${spec.polymarketSlug}|${spec.threshold ?? ""}`;
   const hit = cache.get(k);
   if (hit && Date.now() / 1000 - hit.fetchedAt < 180) return hit;
   const res = await Promise.allSettled([kalshi(spec), polymarket(spec)]);
   const venues = res.filter((r): r is PromiseFulfilledResult<VenueOdds> => r.status === "fulfilled").map((r) => r.value);
-  if (!venues.length) return hit ?? null;
+  if (!venues.length) return hit && Date.now() / 1000 - hit.fetchedAt < REFERENCE_MAX_AGE_S ? hit : null;
+  const vols = venues.map((v) => v.volume).filter((v): v is VenueVolume => !!v);
+  const usd = (f: (v: VenueVolume) => number | null) => {
+    const xs = vols.map(f).filter((x): x is number => x !== null);
+    return xs.length ? xs.reduce((s, x) => s + x, 0) : null;
+  };
   const sides: Record<string, number> = {};
   for (const v of venues) for (const [s, p] of Object.entries(v.sides)) sides[s] = (sides[s] ?? 0) + p / venues.length;
   const out: Reference = {
@@ -167,6 +216,14 @@ export async function referenceOdds(spec: MacroSpec): Promise<Reference | null> 
     match: spec.match,
     method: venues.length > 1 ? "average of the venues' normalised mid prices" : `${venues[0].venue} only (the other venue did not answer)`,
     fetchedAt: Math.floor(Date.now() / 1000),
+    volume: vols.length
+      ? {
+          venues: vols,
+          volume24hUsd: usd((v) => v.volume24h),
+          volumeUsd: usd((v) => v.volume),
+          note: "Live from each venue's public API. Kalshi counts $1 contracts, Polymarket reports USD; Kalshi is the matched market, Polymarket the whole event.",
+        }
+      : undefined,
   };
   cache.set(k, out);
   return out;

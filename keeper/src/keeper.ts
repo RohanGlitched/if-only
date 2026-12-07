@@ -12,7 +12,7 @@ import {
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
 import { conn, sdk, send, log, errMsg, sleep, nowS, big, keyPath, loadKey, guardProcess, USD } from "./common";
-import { decodeText, oracleHistory, EventAccount, WorldAccount } from "../../sdk/src/client";
+import { decodeText, oracleHistory, EventAccount, WorldAccount, RESOLVE_FALLBACK_DELAY } from "../../sdk/src/client";
 import { ASSETS, PYTH_DEVNET, KIND, STATUS, CATEGORY, CMP, REALITY_ID } from "../../sdk/src/pda";
 import { worldRisk } from "../../sdk/src/perp";
 import { digital, YEAR_S } from "./model/math";
@@ -119,10 +119,11 @@ async function resolveDue(evs: Ev[]) {
   for (const e of evs) {
     if (e.a.kind !== KIND.ORACLE || e.a.status !== STATUS.OPEN) continue;
     const rts = Number(big(e.a.resolveTs));
-    if (t < rts + 2) continue;
+    // v3: without the canonical Pyth update the program resolves from history only from resolve_ts + 300 s
+    // (RESOLVE_FALLBACK_DELAY), from the earliest sample at or after resolve_ts (the sample loop takes one every ~10 s).
+    if (t < rts + RESOLVE_FALLBACK_DELAY + 3) continue;
     try {
-      // No canonical Pyth update passed (Hermes needs an API key): the program uses the first oracle sample at
-      // or after resolve_ts, which the sample loop takes every ~10 s.
+      // No canonical Pyth update passed (Hermes needs an API key): the deterministic history fallback.
       const sig = await send([await sdk.resolveOracleIx(e.id, undefined, e.a)], [keeper]);
       log(`resolved event ${e.id} "${decodeText(e.a.question)}"`, sig.slice(0, 12));
     } catch (err) {
@@ -226,7 +227,13 @@ type Plan = {
 
 const SYM = ["SOL", "BTC", "ETH"];
 const hhmm = (ts: number) => new Date(ts * 1000).toISOString().slice(11, 16);
-const dayStr = (ts: number) => new Date(ts * 1000).toUTCString().slice(5, 11).trim();
+const WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "14:00 UTC on Tuesday Dec 8": every event question names the time, the weekday and the date in UTC. */
+export const whenUtc = (ts: number) => {
+  const d = new Date(ts * 1000);
+  return `${hhmm(ts)} UTC on ${WEEKDAY[d.getUTCDay()]} ${MONTH[d.getUTCMonth()]} ${d.getUTCDate()}`;
+};
 
 function roundThreshold(asset: number, p: bigint): bigint {
   // SOL to $0.10, BTC to $10, ETH to $1 (6dp)
@@ -240,6 +247,13 @@ function fmtUsd(v: bigint): string {
 
 const FLASH_EVERY = Number(process.env.KEEPER_FLASH_EVERY_MIN ?? 20) * 60;
 const FLASH_LEN = Number(process.env.KEEPER_FLASH_LEN_MIN ?? 15) * 60;
+// Pool and vault allocation per rolling event. A pm-AMM pool's loss to arbitrage scales with its depth L0, and a
+// 15-minute event trades a few hundred dollars, so flash and hourly pools are sized to that demand.
+const FLASH_ALLOC = BigInt(process.env.KEEPER_FLASH_ALLOC_USDC ?? 750) * USD;
+const HOURLY_ALLOC = BigInt(process.env.KEEPER_HOURLY_ALLOC_USDC ?? 2_500) * USD;
+const DAILY_ALLOC = BigInt(process.env.KEEPER_DAILY_ALLOC_USDC ?? 50_000) * USD;
+/** Free USDC the vault keeps after any allocation, as a share of its book value (LPs can always withdraw this much). */
+const VAULT_FREE_FLOOR_BPS = BigInt(process.env.KEEPER_VAULT_FREE_FLOOR_BPS ?? 1_000);
 
 function plans(t: number): Plan[] {
   const out: Plan[] = [];
@@ -258,8 +272,8 @@ function plans(t: number): Plan[] {
       createBy: s + 6 * 60,
       condAsset: cond,
       markets,
-      alloc: 6_000n * USD,
-      l0: 3_000n * USD,
+      alloc: FLASH_ALLOC,
+      l0: FLASH_ALLOC / 2n,
       label: "flash",
     });
   }
@@ -279,8 +293,8 @@ function plans(t: number): Plan[] {
       createBy: hour + 15 * 60,
       condAsset: cond,
       markets,
-      alloc: 20_000n * USD,
-      l0: 10_000n * USD,
+      alloc: HOURLY_ALLOC,
+      l0: HOURLY_ALLOC / 2n,
       label: "hourly",
     });
   }
@@ -295,20 +309,31 @@ function plans(t: number): Plan[] {
     createBy: dres - 4 * 3600,
     condAsset: 0,
     markets: [1, 2],
-    alloc: 50_000n * USD,
-    l0: 25_000n * USD,
+    alloc: DAILY_ALLOC,
+    l0: DAILY_ALLOC / 2n,
     label: "daily",
   });
   return out;
 }
 
-async function ensureVaultFree(need: bigint) {
+/**
+ * Makes sure the vault can fund `alloc` and still keep its free floor: max(KEEPER_VAULT_FREE_FLOOR_BPS, the program's
+ * v3 config.minFreeBps) of book value (free + allocated + pending pnl) stays free after the allocation.
+ */
+async function ensureVaultFree(alloc: bigint) {
   const v = await sdk.vault();
   const free = big(v.freeUsdc);
+  const book = free + big(v.allocated) + big((v as any).pendingPnl ?? 0);
+  const bps = BigInt(Math.max(Number(VAULT_FREE_FLOOR_BPS), Number((cfg as any)?.minFreeBps ?? 0)));
+  // the floor applies to the book after the top-up too, so solve free' − alloc ≥ bps·(book + top-up)
+  const floorNow = (book * bps) / 10_000n;
+  const need = alloc + floorNow;
   if (free >= need) return;
   // Top up with freshly minted test USDC (the faucet key is the mint authority, the keeper pays and deposits):
   // keeps rolling events funded without the admin key on this machine.
-  const amount = need - free + 100_000n * USD;
+  const short = need - free;
+  // top-up t: free + t − alloc ≥ bps·(book + t)  ⇒  t ≥ (bps·book + alloc − free)/(1 − bps)
+  const amount = ((short * 10_000n) / (10_000n - bps) / USD + 20_000n) * USD;
   const c = cfg;
   const ata = getAssociatedTokenAddressSync(c.usdcMint, keeper.publicKey, true, c.tokenProgram);
   await send(
@@ -320,7 +345,7 @@ async function ensureVaultFree(need: bigint) {
     [keeper, faucet],
     { cu: 300_000 },
   );
-  log(`vault top-up ${Number(amount) / 1e6} USDC (free was ${Number(free) / 1e6})`);
+  log(`vault top-up ${Number(amount) / 1e6} USDC (free was ${Number(free) / 1e6}, floor ${Number(bps) / 100}% of book ${Number(book) / 1e6})`);
 }
 
 async function createRolling(evs: Ev[]) {
@@ -334,8 +359,7 @@ async function createRolling(evs: Ev[]) {
     const px = spot[p.condAsset];
     if (px <= 0n || p.markets.some((a) => spot[a] <= 0n)) continue;
     const thr = roundThreshold(p.condAsset, px);
-    const when = p.label === "daily" ? `00:00 UTC on ${dayStr(p.resolveTs)}` : `${hhmm(p.resolveTs)} UTC`;
-    const question = `Will ${SYM[p.condAsset]} be at or above ${fmtUsd(thr)} at ${when}?`;
+    const question = `Will ${SYM[p.condAsset]} be at or above ${fmtUsd(thr)} at ${whenUtc(p.resolveTs)}?`;
     try {
       // seed the pool at the model's fair odds for the rounded threshold (src/model), not at 50%
       const vw = await volFor(p.resolveTs - t);

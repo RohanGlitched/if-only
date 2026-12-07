@@ -3,13 +3,14 @@
 // Oracle events ("X ≥ K at T"): p_fair = lognormal digital on the Pyth spot the program reads, with realised vol
 //   from Binance klines; branch prices C_yes = E[X_T | cond], C_no = E[X_T | not cond] from the bivariate lognormal
 //   with realised correlation (math.ts). Impact = C_yes − C_no.
-// Macro events (Fed, CPI): p_fair = reference odds from Kalshi and Polymarket (reference.ts); expected moves per
-//   outcome from past announcement days (macroModel.ts). Δ = m_yes − m_no, and the branch prices are centred so they
-//   average to spot: C_yes = S·(1 + (1 − p)·Δ), C_no = S·(1 − p·Δ).
+// Macro events (Fed, CPI): p_fair = reference odds from Kalshi and Polymarket (reference.ts); Δ = m_yes − m_no from an
+//   event study on the rates surprise (macroModel.ts: β per bp of the 2-year yield's move, its se and t). Without a
+//   significant slope that maps to the outcome split, Δ = 0 ("no reliable event impact"). Branch prices are centred
+//   so they average to spot: C_yes = S·(1 + (1 − p)·Δ), C_no = S·(1 − p·Δ).
 // The bots quote toward these targets (bots.ts); every output is written to Firestore iff_model/{eventId}.
 import { KIND, STATUS } from "../../../sdk/src/pda";
 import { decodeText, EventAccount } from "../../../sdk/src/client";
-import { poolPrice } from "../../../sdk/src/pmamm";
+import { poolPrice, swapCutoff } from "../../../sdk/src/pmamm";
 import { conditional, digital, YEAR_S } from "./math";
 import { volFor, VolWindow } from "./marketData";
 import { macroSpec, referenceOdds, Reference } from "./reference";
@@ -22,6 +23,8 @@ export const P_MAX = 0.99;
 /** Perp-implied odds are reported only when both worlds carry this much skew notional and the premia differ by this much. */
 export const PERP_MIN_SKEW_USD = 250;
 export const PERP_MIN_SPREAD = 0.0015;
+/** ... and only when the model's own impact (C_yes − C_no)/S is at least this large. */
+export const PERP_MIN_MODEL_IMPACT = 0.0025;
 
 export type MarketOut = {
   m: number;
@@ -45,6 +48,8 @@ export type MarketOut = {
   premium: [number, number];
   skewUsd: [number, number];
   pPerp: number | null;
+  /** live premium minus model target premium, bp, per world, and the larger of the two (absolute) */
+  traded_vs_model: { yes_bp: number; no_bp: number; max_bp: number };
 };
 
 export type ModelDoc = {
@@ -54,6 +59,13 @@ export type ModelDoc = {
   model: string;
   status: "open" | "closed" | "resolved";
   updatedAt: number;
+  /** false once the odds pool stops taking swaps (close_ts, or the oracle-event cut-off): its price is then frozen */
+  swaps_open: boolean;
+  swap_close_ts: number;
+  /** model probability of YES (p_fair), the number to show as the live odds once swaps are closed */
+  p_model: number;
+  /** headline odds for apps: the pool while swaps are open, the model after */
+  p_headline: { value: number; source: "pool" | "model"; note: string };
   inputs: {
     spot: Record<string, number>;
     spotSource: string;
@@ -85,7 +97,7 @@ function liveMarket(e: EventAccount, m: number, spot: number) {
 }
 
 /** Builds the model for one event. `prices` are the program's oracle prices (6dp) by asset id. */
-export async function modelFor(id: number, e: EventAccount, prices: Map<number, bigint>, maxPremiumBps: number): Promise<ModelDoc | null> {
+export async function modelFor(id: number, e: EventAccount, prices: Map<number, bigint>, maxPremiumBps: number, swapCutoffMin = 0): Promise<ModelDoc | null> {
   if (e.kind === KIND.REALITY) return null;
   const now = Math.floor(Date.now() / 1000);
   const resolveTs = Number(e.resolveTs.toString());
@@ -138,7 +150,7 @@ export async function modelFor(id: number, e: EventAccount, prices: Map<number, 
     const ref = await referenceOdds(spec);
     if (!ref) return null;
     kind = "macro";
-    model = "reference odds (Kalshi, Polymarket) + historical announcement-day reactions, centred on spot";
+    model = "reference odds (Kalshi, Polymarket) + event study of crypto moves on the rates surprise (2-year yield), centred on spot";
     pFair = ref.pYes;
     inputs.reference = ref;
     const hist = macroImpact(spec, assets, ref.sides);
@@ -146,7 +158,7 @@ export async function modelFor(id: number, e: EventAccount, prices: Map<number, 
     for (const a of assets) {
       const h = hist.assets[a];
       const d = h?.delta ?? 0;
-      mult.push({ yes: 1 + (1 - pFair) * d, no: 1 - pFair * d, rho: null, vol: null, move: { yes: r(h?.mYes ?? 0), no: r(h?.mNo ?? 0), delta: r(d) } });
+      mult.push({ yes: 1 + (1 - pFair) * d, no: 1 - pFair * d, rho: null, vol: null, move: { yes: r((1 - pFair) * d), no: r(-pFair * d), delta: r(d) } });
     }
   }
 
@@ -173,9 +185,16 @@ export async function modelFor(id: number, e: EventAccount, prices: Map<number, 
       targetPremium: [r(tp[0], 8), r(tp[1], 8)],
       premium: [r(lv.prem[0], 8), r(lv.prem[1], 8)],
       skewUsd: [r(lv.skewUsd[0], 2), r(lv.skewUsd[1], 2)],
-      pPerp: lv.pPerp === null ? null : r(lv.pPerp, 4),
+      // perp-implied odds only mean something when the model itself has an impact and the book agrees with its sign
+      pPerp: lv.pPerp === null || Math.abs(piYes - piNo) < PERP_MIN_MODEL_IMPACT || Math.sign(lv.prem[0] - lv.prem[1]) !== Math.sign(piYes - piNo) ? null : r(lv.pPerp, 4),
+      traded_vs_model: (() => {
+        const y = (lv.prem[0] - tp[0]) * 1e4, n = (lv.prem[1] - tp[1]) * 1e4;
+        return { yes_bp: r(y, 1), no_bp: r(n, 1), max_bp: r(Math.max(Math.abs(y), Math.abs(n)), 1) };
+      })(),
     };
   });
+  const cut = swapCutoff(e as any, swapCutoffMin);
+  const swapsOpen = status === "open" && now < cut;
   const pPool = Math.min(P_MAX, Math.max(P_MIN, pFair));
   const head = markets[0] ?? null;
   return {
@@ -185,6 +204,12 @@ export async function modelFor(id: number, e: EventAccount, prices: Map<number, 
     model,
     status,
     updatedAt: now,
+    swaps_open: swapsOpen,
+    swap_close_ts: cut,
+    p_model: r(pFair, 6),
+    p_headline: swapsOpen
+      ? { value: r(pAmm, 6), source: "pool", note: "odds pool price; swaps are open" }
+      : { value: r(pFair, 6), source: "model", note: `odds pool closed at ${(pAmm * 100).toFixed(1)}% when swaps stopped; showing the model` },
     inputs,
     outputs: { pFair: r(pFair, 6), markets, headline: head && { asset: head.asset, impactUsd: head.impactUsd, impactPct: head.impactPct } },
     target: {
@@ -195,7 +220,7 @@ export async function modelFor(id: number, e: EventAccount, prices: Map<number, 
       pAmm: r(pAmm, 6),
       gapPts: r((pAmm - pFair) * 100, 3),
       pPerp: head?.pPerp ?? null,
-      pPerpNote: `Perp-implied odds are null unless both worlds carry at least $${PERP_MIN_SKEW_USD} of skew, the premia have opposite signs and differ by at least ${PERP_MIN_SPREAD * 100}%.`,
+      pPerpNote: `Perp-implied odds are null unless both worlds carry at least $${PERP_MIN_SKEW_USD} of skew, the premia have opposite signs and differ by at least ${PERP_MIN_SPREAD * 100}%, and the model's impact is at least ${PERP_MIN_MODEL_IMPACT * 100}% with the same sign.`,
     },
   };
 }

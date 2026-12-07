@@ -9,26 +9,37 @@
 // Each step does one of:
 //   fair keeper   if a pool is off p_fair by more than the fee band, the closest-to-resolution / most mispriced
 //                 one is swapped exactly to p_fair (splitting more USDC in the same transaction if needed);
-//   premia keeper the arbitrage bot moves the branch skew furthest from the model target most of the way there;
 //   personas      noisy swaps around p_fair, trades toward the model premia, reduces, merges, Reality scalps.
+//
+// Two loops run beside the step loop:
+//   arbitrage     every BOT_ARB_S seconds the arbitrage bot closes the largest gap between a branch premium and its
+//                 model target on any open event: flagships first, then by gap × time left. It trades the whole gap
+//                 (up to BOT_ARB_MAX_USD per trade, inside the premium cap) and splits more test USDC into the event
+//                 when it needs margin, so books converge within minutes instead of hours.
+//   profit sweep  every BOT_SWEEP_S seconds the house bots' net profit on landed events (cash basis: merged out +
+//                 landed into Reality − split in, from the indexer's per-event activity) goes back to the World Vault
+//                 with vault_deposit, and each sweep is recorded in Firestore iff_sweeps. The house's pool arbitrage
+//                 is paid by the vault's LPs, so the house returns it.
 //
 // Env: BOTS_DIR (keys/bots), KEEPER_KEYPAIR (pays for top-ups), FAUCET_KEYPAIR (test-USDC mint authority),
 //      BOT_MIN_S (20), BOT_MAX_S (60), BOT_FLASH_N (2), BOT_HOURLY_N (2), BOT_DAILY_N (4), BOT_OTHER_N (3),
 //      BOT_FAIR_BAND (0.006), BOT_FAIR_URGENT (0.04), BOT_FAIR_MAX_USD (60000), BOT_MODEL_WRITE_S (60),
-//      BOT_MODEL_DRY=1 (no Firestore writes), BOT_MODEL_ONCE=1 (print the models and exit).
+//      BOT_MODEL_DRY=1 (no Firestore writes), BOT_MODEL_ONCE=1 (print the models and exit),
+//      BOT_ARB_S (10), BOT_ARB_BAND (0.0015), BOT_ARB_MAX_USD (40000), BOT_SWEEP_S (3600), BOT_SWEEP_DRY=1.
 import * as fs from "fs";
 import * as path from "path";
 import { Keypair, PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { createAssociatedTokenAccountIdempotentInstruction, createMintToInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { conn, sdk, send, log, errMsg, sleep, nowS, big, keyPath, loadKey, guardProcess, USD } from "./common";
-import { computeBudgetIx, EventAccount, WorldAccount } from "../../sdk/src/client";
+import { applyFill } from "../../sdk/src/perp";
+import { computeBudgetIx, decodeText, EventAccount, WorldAccount } from "../../sdk/src/client";
 import { KIND, STATUS, REALITY_ID } from "../../sdk/src/pda";
 import { quoteFill, worldRisk } from "../../sdk/src/perp";
 import * as pm from "../../sdk/src/pmamm";
-import { quoteSwap, poolPrice, liquidityAt, decay, invCdf, g, h, price } from "../../sdk/src/pmamm";
+import { quoteSwap, poolPrice, liquidityAt, decay, invCdf, g, h, price, swapFeeAt } from "../../sdk/src/pmamm";
 import { PERSONAS, Persona } from "./personas";
 import { modelFor, ModelDoc, P_MIN, P_MAX } from "./model/engine";
-import { commit } from "./firestore";
+import { commit, getDoc } from "./firestore";
 
 guardProcess();
 
@@ -49,6 +60,14 @@ const FAIR_MAX_USD = Number(process.env.BOT_FAIR_MAX_USD ?? 60_000);
 const FAIR_URGENT = Number(process.env.BOT_FAIR_URGENT ?? 0.04);
 const MODEL_WRITE_S = Number(process.env.BOT_MODEL_WRITE_S ?? 60);
 const MODEL_DRY = process.env.BOT_MODEL_DRY === "1";
+const ARB_S = Number(process.env.BOT_ARB_S ?? 10);
+/** Premium gap (fraction of spot) below which the arbitrage bot leaves a branch alone: 15 bp. */
+const ARB_BAND = Number(process.env.BOT_ARB_BAND ?? 0.0015);
+const ARB_MAX_USD = Number(process.env.BOT_ARB_MAX_USD ?? 40_000);
+/** No arbitrage on an event within this long of its close (the fill may not land in time). */
+const ARB_MIN_LEFT_S = 120;
+const SWEEP_S = Number(process.env.BOT_SWEEP_S ?? 3600);
+const SWEEP_DRY = process.env.BOT_SWEEP_DRY === "1";
 const MIN_SOL = 0.006 * 1e9;
 const USDC_FLOOR = 3_000n * USD;
 const USDC_TOPUP = 25_000n * USD;
@@ -110,8 +129,8 @@ async function refresh() {
 }
 
 const evPrices = (e: EventAccount) => Array.from({ length: 3 }, (_, m) => (m < e.nMarkets ? prices.get(e.markets[m].assetId) ?? 0n : 0n));
-/** When swaps stop: the SDK's swapCutoff once the program has it (last quarter of an oracle pool's life), else close_ts. */
-const swapStop = (e: EventAccount): number => ((pm as any).swapCutoff ? (pm as any).swapCutoff(e) : Number(big(e.closeTs)));
+/** When swaps stop: the SDK's swapCutoff (last quarter of an oracle pool's life, v3 config.swapCutoffMin), else close_ts. */
+const swapStop = (e: EventAccount): number => ((pm as any).swapCutoff ? (pm as any).swapCutoff(e, Number(cfg?.swapCutoffMin ?? 0)) : Number(big(e.closeTs)));
 
 async function acct(eventId: bigint, owner: PublicKey) {
   const k = `${eventId}:${owner.toBase58()}`;
@@ -135,14 +154,14 @@ function participants(e: Ev): Bot[] {
 // ------------------------------------------------------------------ model
 
 let lastWrite = 0;
-async function updateModels(live: Ev[]) {
+async function updateModels(live: Ev[], write = true) {
   const ids = new Set<number>();
   for (const e of live) {
     if (e.id === REALITY_ID) continue;
     const id = Number(e.id);
     ids.add(id);
     try {
-      const d = await modelFor(id, e.a, prices, Number(cfg.maxPremiumBps));
+      const d = await modelFor(id, e.a, prices, Number(cfg.maxPremiumBps), Number(cfg.swapCutoffMin ?? 0));
       if (d) models.set(id, d);
       else models.delete(id);
     } catch (err) {
@@ -151,6 +170,7 @@ async function updateModels(live: Ev[]) {
       modelErrLogged.add(k);
     }
   }
+  if (!write) return;
   for (const id of [...models.keys()]) if (!ids.has(id)) models.delete(id);
   if (nowS() - lastWrite < MODEL_WRITE_S || !models.size) return;
   lastWrite = nowS();
@@ -257,13 +277,14 @@ function swapTo(e: EventAccount, target: number, t: number): { dir: 0 | 1; amoun
   const dir: 0 | 1 = target > p ? 0 : 1;
   const net = dir === 0 ? d.l * g(u) - Number(d.y) : d.l * h(u) - Number(d.x);
   if (!(net > 0)) return null;
-  const fee = Number(cfg.swapFeeBps) / 1e4;
+  const feeBps = swapFeeAt(cfg, e as any, t);
+  const fee = feeBps / 1e4;
   let amountIn = BigInt(Math.floor(net / (1 - fee)));
-  let q = quoteSwap(e as any, dir, amountIn, cfg.swapFeeBps, t);
+  let q = quoteSwap(e as any, dir, amountIn, feeBps, t);
   // stay on the near side of the target if rounding overshoots
   for (let i = 0; i < 4 && q && (dir === 0 ? q.pYesAfter > target + 1e-4 : q.pYesAfter < target - 1e-4); i++) {
     amountIn = (amountIn * 98n) / 100n;
-    q = quoteSwap(e as any, dir, amountIn, cfg.swapFeeBps, t);
+    q = quoteSwap(e as any, dir, amountIn, feeBps, t);
   }
   if (!q) return null;
   return { dir, amountIn, pBefore: p, pAfter: q.pYesAfter, out: q.amountOut };
@@ -291,7 +312,7 @@ async function fairKeeperAct(live: Ev[]): Promise<{ b: Bot; act: Act; e: Ev } | 
     if (!plan || plan.amountIn < 5_000_000n) continue;
     const amountIn = plan.amountIn > BigInt(FAIR_MAX_USD) * USD ? BigInt(FAIR_MAX_USD) * USD : plan.amountIn;
     const q = amountIn === plan.amountIn ? plan : { ...plan, ...(() => {
-      const qq = quoteSwap(e.a as any, plan.dir, amountIn, cfg.swapFeeBps, t);
+      const qq = quoteSwap(e.a as any, plan.dir, amountIn, swapFeeAt(cfg, e.a as any, t), t);
       return qq ? { pAfter: qq.pYesAfter, out: qq.amountOut } : { pAfter: plan.pBefore, out: 0n };
     })() };
     if (q.out <= 0n) continue;
@@ -348,7 +369,7 @@ async function swapAct(b: Bot, e: Ev, a: WorldAccount): Promise<Act | null> {
   if (b.p.style === "mm") usd = Math.min(usd, rnd(15, 120));
   if (usd < 5) return null;
   const amountIn = BigInt(Math.round(usd * 1e6));
-  const q = quoteSwap(e.a as any, dir, amountIn, cfg.swapFeeBps, nowS());
+  const q = quoteSwap(e.a as any, dir, amountIn, swapFeeAt(cfg, e.a as any, nowS()), nowS());
   if (!q || q.amountOut <= 0n) return null;
   const minOut = (q.amountOut * 98n) / 100n;
   return {
@@ -457,6 +478,167 @@ async function mergeAct(b: Bot, e: Ev, a: WorldAccount): Promise<Act | null> {
   return { ixs: [await sdk.mergeIx(b.kp.publicKey, e.id, BigInt(usd) * USD, { ownerUsdc: ata, event: e.a })], cu: 300_000, what: `merge #${e.id} $${usd}` };
 }
 
+// ------------------------------------------------------------------ house profit sweep
+
+type SweepRow = { t: number; bot: string; name: string; usd: number; events: number[]; sig: string | null; method: string };
+type EventNet = { eventId: number; question: string; landedAt: number | null; complete: boolean; byBot: Record<string, number>; houseNet: number };
+type SweepState = { done: number[]; events: EventNet[]; rows: SweepRow[]; totalUsd: number; pendingUsd: Record<string, number> };
+
+const BOT_BY_ADDR = () => new Map(bots.map((b) => [b.kp.publicKey.toBase58(), b]));
+
+/**
+ * The house bots' cash result on a landed event, from the indexer's per-event activity (iff_activity/event_{id}):
+ * merged out + landed into Reality (net of the landing fee) − split in. Positions carried into Reality are
+ * counted at their landed balance only. Returns null while the activity is not available.
+ */
+async function houseNetOf(id: number): Promise<EventNet | null> {
+  const doc = await getDoc("iff_activity", `event_${id}`);
+  if (!doc?.json) return null;
+  const rows: any[] = JSON.parse(doc.json).rows ?? [];
+  // the doc keeps the newest 200 rows, and events created before the indexer started have no early rows: only an
+  // event whose create row is present has its whole history (splits included), so only those are booked
+  const complete = rows.some((r) => r.kind === "create");
+  const byAddr = BOT_BY_ADDR();
+  const byBot: Record<string, number> = {};
+  let landedAt: number | null = null;
+  for (const r of rows) {
+    if (r.kind === "land") landedAt = Math.max(landedAt ?? 0, Number(r.t) || 0);
+    const b = byAddr.get(r.owner);
+    if (!b) continue;
+    const k = b.kp.publicKey.toBase58();
+    const size = Number(r.size) || 0;
+    if (r.kind === "split") byBot[k] = (byBot[k] ?? 0) - size;
+    else if (r.kind === "merge") byBot[k] = (byBot[k] ?? 0) + size;
+    else if (r.kind === "land") byBot[k] = (byBot[k] ?? 0) + size - (Number(r.fee) || 0);
+  }
+  for (const k of Object.keys(byBot)) byBot[k] = Math.round(byBot[k] * 1e6) / 1e6;
+  const houseNet = Math.round(Object.values(byBot).reduce((s, v) => s + v, 0) * 100) / 100;
+  const e = evs.find((x) => Number(x.id) === id);
+  return { eventId: id, question: e ? decodeText(e.a.question) : "", landedAt, complete, byBot, houseNet };
+}
+
+async function loadSweepState(): Promise<SweepState> {
+  const d = await getDoc("iff_sweeps", "state");
+  const st = d?.json ? (JSON.parse(d.json) as SweepState) : null;
+  return st ?? { done: [], events: [], rows: [], totalUsd: 0, pendingUsd: {} };
+}
+
+/**
+ * Pays `usd` from bot `b` into the World Vault with vault_deposit. If its wallet is short, it first merges the
+ * difference out of its Reality account, where landed profit sits. Never mints for a sweep.
+ */
+async function payToVault(b: Bot, usd: number): Promise<string | null> {
+  const amount = BigInt(Math.floor(usd * 1e6));
+  if (amount < 1_000_000n) return null;
+  const ata = getAssociatedTokenAddressSync(cfg.usdcMint, b.kp.publicKey, true, cfg.tokenProgram);
+  const bal = await conn.getTokenAccountBalance(ata).then((r) => BigInt(r.value.amount)).catch(() => 0n);
+  const ixs: TransactionInstruction[] = [];
+  if (bal < amount) {
+    const short = amount - bal;
+    const ra = await sdk.worldAccount(REALITY_ID, b.kp.publicKey);
+    const reality = evs.find((e) => e.id === REALITY_ID);
+    if (!ra || !reality) throw new Error(`wallet $${Number(bal) / 1e6} short of $${usd} and no Reality balance`);
+    const r = worldRisk(reality.a as any, ra as any, 0, evPrices(reality.a), cfg);
+    const can = big(ra.bal[0]) < r.free ? big(ra.bal[0]) : r.free;
+    if (can < short) throw new Error(`wallet $${Number(bal) / 1e6} + Reality free $${Number(can) / 1e6} short of $${usd}`);
+    ixs.push(await sdk.mergeIx(b.kp.publicKey, REALITY_ID, short, { ownerUsdc: ata, event: reality.a }));
+  }
+  ixs.push(await sdk.vaultDepositIx(b.kp.publicKey, amount, ata));
+  return send([computeBudgetIx(400_000), ...ixs], [b.kp]);
+}
+
+let sweepBusy = false;
+async function sweepOnce() {
+  if (sweepBusy || !cfg) return;
+  sweepBusy = true;
+  try {
+    const st = await loadSweepState();
+    const done = new Set(st.done);
+    const landed = evs.filter((e) => e.id !== REALITY_ID && e.a.status === STATUS.LANDED && !done.has(Number(e.id)) && !DELISTED.has(Number(e.id)));
+    const fresh: EventNet[] = [];
+    for (const e of landed) {
+      const n = await houseNetOf(Number(e.id));
+      if (!n) continue; // not indexed yet: next time
+      fresh.push(n);
+    }
+    // per bot: everything owed (earlier unpaid remainder + the new events' net; losses net against gains)
+    const owed: Record<string, number> = { ...(st.pendingUsd ?? {}) };
+    for (const n of fresh) if (n.complete) for (const [k, v] of Object.entries(n.byBot)) owed[k] = (owed[k] ?? 0) + v;
+    const byAddr = BOT_BY_ADDR();
+    const rows: SweepRow[] = [];
+    const evIds = fresh.filter((n) => n.complete).map((n) => n.eventId);
+    for (const [k, v] of Object.entries(owed)) {
+      const b = byAddr.get(k);
+      if (!b || v < 1) continue;
+      const usd = Math.floor(v * 100) / 100;
+      if (SWEEP_DRY) {
+        log(`sweep (dry): ${b.p.name} would return $${usd.toFixed(2)} to the vault`);
+        continue;
+      }
+      try {
+        if ((await conn.getBalance(b.kp.publicKey)) < MIN_SOL) throw new Error("bot is low on SOL");
+        const sig = await payToVault(b, usd);
+        if (!sig) continue;
+        owed[k] = Math.round((v - usd) * 1e6) / 1e6;
+        rows.push({ t: nowS(), bot: k, name: b.p.name, usd, events: evIds, sig, method: "vault_deposit" });
+        log(`sweep: ${b.p.name} returned $${usd.toFixed(2)} of house profit to the World Vault (events ${evIds.join(",")})`, sig.slice(0, 10));
+      } catch (err) {
+        log(`sweep ${b.p.name} $${usd.toFixed(2)} failed (kept as owed)`, errMsg(err));
+      }
+    }
+    if (SWEEP_DRY) return;
+    // a negative balance owed (the bot lost) stays and nets against its next gains
+    for (const n of fresh) done.add(n.eventId);
+    const next: SweepState = {
+      done: [...done].sort((a, b) => a - b),
+      events: [...st.events, ...fresh].slice(-500),
+      rows: [...st.rows, ...rows].slice(-500),
+      totalUsd: Math.round((st.totalUsd + rows.reduce((s, r) => s + r.usd, 0)) * 100) / 100,
+      pendingUsd: owed,
+    };
+    const houseNetTotal = Math.round(next.events.filter((n) => n.complete).reduce((s, n) => s + n.houseNet, 0) * 100) / 100;
+    const summary = {
+      title: "House market-maker profit returned to the World Vault",
+      method:
+        "Each hour the house bots' cash result on every landed event (merged out + landed into Reality − split in, from the indexer) is netted per bot; a bot with a net gain pays it into the World Vault with vault_deposit. Pool arbitrage by the house is paid by the vault's LPs, so the house returns it.",
+      totalUsd: next.totalUsd,
+      houseNetOnLandedUsd: houseNetTotal,
+      sweeps: next.rows.length,
+      lastSweepAt: next.rows.length ? next.rows[next.rows.length - 1].t : null,
+      owedUsd: Object.fromEntries(Object.entries(owed).map(([k, v]) => [k, Math.round(v * 100) / 100])),
+      rows: next.rows.slice(-100),
+      events: next.events.slice(-100).map((n) => ({ eventId: n.eventId, question: n.question, houseNet: n.houseNet, complete: n.complete, landedAt: n.landedAt })),
+      updatedAt: nowS(),
+    };
+    await commit([
+      { col: "iff_sweeps", id: "state", data: { json: JSON.stringify(next), updatedAt: nowS() } },
+      { col: "iff_sweeps", id: "all", data: { json: JSON.stringify(summary), totalUsd: summary.totalUsd, sweeps: summary.sweeps, updatedAt: nowS() } },
+      ...rows.map((r) => ({ col: "iff_sweeps", id: `sweep_${r.t}_${r.bot.slice(0, 8)}`, data: { kind: "sweep", t: r.t, bot: r.bot, name: r.name, usd: r.usd, sig: r.sig, method: r.method, events: r.events } })),
+      // one document per landed event: the house bots' cash result there (what the vault page reconciles against)
+      ...fresh
+        .filter((n) => n.complete)
+        .map((n) => ({
+          col: "iff_sweeps",
+          id: `event_${n.eventId}`,
+          data: { kind: "event", eventId: n.eventId, housePnl: n.houseNet, question: n.question, landedAt: n.landedAt, byBot: n.byBot, json: JSON.stringify({ eventId: n.eventId, housePnl: n.houseNet, byBot: n.byBot }) },
+        })),
+    ]);
+    if (fresh.length) log(`sweep: ${fresh.length} landed events booked (house net $${fresh.reduce((s, n) => s + n.houseNet, 0).toFixed(2)}), $${rows.reduce((s, r) => s + r.usd, 0).toFixed(2)} returned, total $${next.totalUsd.toFixed(2)}`);
+  } catch (err) {
+    log("sweep", errMsg(err));
+  } finally {
+    sweepBusy = false;
+  }
+}
+
+async function sweepLoop() {
+  await sleep(60_000);
+  for (;;) {
+    await sweepOnce();
+    await sleep(SWEEP_S * 1000);
+  }
+}
+
 // ------------------------------------------------------------------ scheduler
 
 /** Events whose oracle was stale on the last try (devnet Pyth feeds lag by minutes at times): skipped for 60 s. */
@@ -481,37 +663,147 @@ async function run(b: Bot, act: Act, e?: Ev) {
 }
 
 let lastWasFair = false;
-let flagStep = 0;
 
-const flagshipEvents = (live: Ev[]) =>
-  live
-    .filter((x) => FLAGSHIP.has(Number(x.id)) && models.has(Number(x.id)) && !isStale(x))
-    .sort((p, q) => FLAGSHIP_ORDER.indexOf(Number(p.id)) - FLAGSHIP_ORDER.indexOf(Number(q.id)));
+/** Live premium of world w, market m (fraction of spot) from the chain skew. */
+const livePremium = (e: EventAccount, w: number, m: number) => Number(big(e.markets[m].worlds[w].skew)) / Number(big(e.markets[m].skewScale));
 
-/** True while a flagship branch premium is more than 1 point from the model target. */
-const flagshipNeeds = (live: Ev[]) =>
-  flagshipEvents(live).some((e) =>
-    models.get(Number(e.id))!.outputs.markets.some((m) => [0, 1].some((w) => Math.abs(m.targetPremium[w] - m.premium[w]) > 0.01)),
-  );
+type ArbCand = { e: Ev; w: 0 | 1; m: number; gap: number; target: number; prem: number; score: number; flagship: boolean };
 
-/** The arbitrage bot's next move on the flagship events, in listed order: join, then trade the biggest premium gap. */
-async function flagshipAct(live: Ev[]): Promise<{ b: Bot; act: Act; e: Ev } | null> {
+/**
+ * Every branch on every open event whose live premium is more than ARB_BAND off the model target: flagships
+ * first (largest gap first), then the rest by gap × time left (capped at a week).
+ */
+function arbCandidates(live: Ev[]): ArbCand[] {
+  const t = nowS();
+  const out: ArbCand[] = [];
+  for (const e of live) {
+    if (e.id === REALITY_ID || e.a.status !== STATUS.OPEN || isStale(e)) continue;
+    const left = Number(big(e.a.closeTs)) - t;
+    if (left < ARB_MIN_LEFT_S) continue;
+    const md = models.get(Number(e.id));
+    if (!md) continue;
+    const flagship = FLAGSHIP.has(Number(e.id));
+    for (let m = 0; m < e.a.nMarkets; m++) {
+      const mk = md.outputs.markets[m];
+      if (!mk) continue;
+      for (const w of [0, 1] as const) {
+        const target = mk.targetPremium[w];
+        const prem = livePremium(e.a, w, m);
+        const gap = target - prem;
+        if (Math.abs(gap) < ARB_BAND) continue;
+        const score = Math.abs(gap) * Math.min(left, 7 * 86400);
+        out.push({ e, w, m, gap, target, prem, score, flagship });
+      }
+    }
+  }
+  return out.sort((a, b) => Number(b.flagship) - Number(a.flagship) || (a.flagship ? Math.abs(b.gap) - Math.abs(a.gap) : b.score - a.score));
+}
+
+/**
+ * The arbitrage bot's trade for one candidate: the whole gap (capped at ARB_MAX_USD and the premium cap), with a
+ * split of fresh test USDC first when the post-trade world would be short of margin.
+ */
+async function arbTradeAct(b: Bot, c: ArbCand, a: WorldAccount): Promise<Act | null> {
+  const e = c.e;
+  const px = evPrices(e.a);
+  const { w, m } = c;
+  const ss = Number(big(e.a.markets[m].skewScale));
+  const S = Number(px[m]) / 1e6;
+  if (!(S > 0)) return null;
+  let units = c.gap * ss * 0.97;
+  const maxUnits = Number(sizeOf(ARB_MAX_USD, px[m]));
+  units = Math.sign(units) * Math.min(Math.abs(units), maxUnits);
+  let q = BigInt(Math.round(units));
+  if (abs(q) < 1000n) return null;
+  // stay inside the premium cap: shrink until the fill is allowed
+  let fq = quoteFill(e.a as any, w, m, q, px[m], cfg);
+  for (let i = 0; i < 6 && fq.overCap; i++) {
+    q = (q * 2n) / 3n;
+    fq = quoteFill(e.a as any, w, m, q, px[m], cfg);
+  }
+  if (fq.overCap || abs(q) < 1000n) return null;
+  const cur = big(a.pos[w][m].size);
+  const reducing = cur !== 0n && cur > 0n !== q > 0n && abs(q) <= abs(cur);
+  if (!reducing && assetStale(e.a.markets[m].assetId)) return null;
+  const ixs: TransactionInstruction[] = [];
+  let what = "";
+  if (!reducing) {
+    // simulate the fill on a copy of the account and top up margin if needed
+    const sim: any = {
+      bal: a.bal.map((x: any) => big(x)),
+      pos: a.pos.map((row: any) => row.map((p: any) => ({ size: big(p.size), entry: big(p.entry) }))),
+    };
+    const r0 = applyFill(sim.pos[w][m], q, fq.fill);
+    sim.pos[w][m] = r0.pos;
+    sim.bal[w] = sim.bal[w] + r0.realized - fq.fee;
+    const after = worldRisk(e.a as any, sim, w, px, cfg);
+    // keep a cushion of 30% of the world's notional beyond initial margin (the bot holds this inventory for hours)
+    const want = after.free - (after.notional * 3n) / 10n;
+    if (want < 0n) {
+      const need = (-want / USD + 50n) * USD;
+      const ata = await ensureUsdc(b, need);
+      ixs.push(await sdk.splitIx(b.kp.publicKey, e.id, need, ata));
+      what = ` (split $${Number(need) / 1e6} first)`;
+    }
+  }
+  const sym = ["SOL", "BTC", "ETH"][e.a.markets[m].assetId];
+  ixs.push(await sdk.tradeIx(b.kp.publicKey, e.id, { world: w, marketIdx: m, sizeDelta: q, maxSlippageBps: fq.slippageBps + 40 }, e.a));
+  return {
+    ixs,
+    cu: 500_000,
+    what: `arb #${e.id}${c.flagship ? " (flagship)" : ""} ${w === 0 ? "YES" : "NO"} ${q > 0n ? "long" : "short"} ${(Math.abs(Number(q)) / 1e6).toFixed(sym === "BTC" ? 4 : 2)} ${sym} @ ${(Number(fq.fill) / 1e6).toFixed(2)}: prem ${(c.prem * 100).toFixed(3)}% → ${(fq.premiumAfter * 100).toFixed(3)}% (target ${(c.target * 100).toFixed(3)}%)${what}`,
+  };
+}
+
+/** The arbitrage bot's next move: join or trade the highest-priority gap it can act on. */
+async function arbAct(live: Ev[]): Promise<{ b: Bot; act: Act; e: Ev } | null> {
   const arb = bots.find((b) => b.p.style === "arb");
-  if (!arb || (await conn.getBalance(arb.kp.publicKey)) < MIN_SOL + 3_000_000) return null;
-  // joins first (listed order), then the event whose branch premia are furthest from the model
-  const gapOf = (e: Ev) => Math.max(...models.get(Number(e.id))!.outputs.markets.flatMap((m) => [0, 1].map((w) => Math.abs(m.targetPremium[w] - m.premium[w]))));
-  const evsF = flagshipEvents(live);
-  const joined = new Map<bigint, boolean>();
-  for (const e of evsF) joined.set(e.id, !!(await acct(e.id, arb.kp.publicKey)));
-  evsF.sort((p, q) => Number(joined.get(p.id)) - Number(joined.get(q.id)) || gapOf(q) - gapOf(p));
-  for (const e of evsF) {
-    if (joined.get(e.id) && gapOf(e) < 0.004) continue;
-    const a = await acct(e.id, arb.kp.publicKey);
-    const act = a ? await tradeAct(arb, e, a, "arb") : await joinEvent(arb, e);
-    if (act) return { b: arb, act, e };
+  if (!arb) return null;
+  const sol = await conn.getBalance(arb.kp.publicKey);
+  if (sol < MIN_SOL) return null;
+  for (const c of arbCandidates(live).slice(0, 8)) {
+    const a = await acct(c.e.id, arb.kp.publicKey);
+    if (!a) {
+      // flash events live 15 minutes: their premia are small and the rent is better spent elsewhere
+      const span = Number(big(c.e.a.resolveTs)) - Number(big(c.e.a.createdTs));
+      if (span <= 30 * 60 || sol < MIN_SOL + 3_000_000) continue;
+      return { b: arb, act: await joinEvent(arb, c.e), e: c.e };
+    }
+    const act = await arbTradeAct(arb, c, a);
+    if (act) return { b: arb, act, e: c.e };
   }
   return null;
 }
+
+let arbLastLog = 0;
+async function arbLoop() {
+  await sleep(5_000);
+  for (;;) {
+    const t0 = Date.now();
+    try {
+      if (!cfg) await refresh();
+      else {
+        // fresh skews and prices for the arbitrage bot (the step loop keeps its own cadence)
+        evs = (await sdk.allEvents()).map((x) => ({ id: big(x.account.id), a: x.account }));
+        for (const o of await sdk.allOracles()) prices.set(o.account.assetId, big(o.account.price));
+        acctCache.clear();
+      }
+      const t = nowS();
+      const live = evs.filter((e) => !DELISTED.has(Number(e.id)) && e.id !== REALITY_ID && e.a.status === STATUS.OPEN && t < Number(big(e.a.closeTs)) - 20);
+      await updateModels(live, false);
+      const r = await arbAct(live);
+      if (r) await run(r.b, r.act, r.e);
+      else if (t - arbLastLog > 600) {
+        arbLastLog = t;
+        log("arb: every open branch is within the band of its model target (or not tradable right now)");
+      }
+    } catch (err) {
+      log("arb", errMsg(err));
+    }
+    await sleep(Math.max(2_000, ARB_S * 1000 - (Date.now() - t0)));
+  }
+}
+
 let stepN = 0;
 let closable: { b: Bot; id: bigint }[] = [];
 let closableAt = 0;
@@ -547,12 +839,6 @@ async function step() {
   const live = evs.filter((e) => !DELISTED.has(Number(e.id)) && (e.id === REALITY_ID || (e.a.status === STATUS.OPEN && t < Number(big(e.a.closeTs)) - 20)));
   await updateModels(live);
 
-  // 0. every other step goes to the flagship premia while any is more than 1 point off its model target
-  if (++flagStep % 2 === 0 && flagshipNeeds(live)) {
-    const r = await flagshipAct(live);
-    if (r) return run(r.b, r.act, r.e);
-  }
-
   // 1. fair keeper: pools off p_fair come first (alternating with other work when the gap is small)
   {
     const urgent = live.some((e) => {
@@ -569,11 +855,7 @@ async function step() {
     lastWasFair = false;
   }
 
-  // 2. the arbitrage bot works the flagship events' branch premia first, until they sit at the model targets
-  if (FLAGSHIP.size && Math.random() < 0.6) {
-    const r = await flagshipAct(live);
-    if (r) return run(r.b, r.act, r.e);
-  }
+  // 2. branch premia: the arbitrage loop (arbLoop) closes model gaps on every open event
 
   // 3. housekeeping: close a bot's landed or empty account in a finished event (refunds ~0.0027 SOL of rent)
   if (++stepN % 6 === 0) {
@@ -589,8 +871,9 @@ async function step() {
     const span = Number(big(e.a.resolveTs)) - t;
     const w = e.id === REALITY_ID ? 0.5 : span < 1800 ? 3 : span < 4 * 3600 ? 2 : 1.6;
     for (const b of participants(e)) {
+      if (b.p.style === "arb") continue; // the arbitrage bot trades from arbLoop
       if (b.p.style === "scalper" && e.id !== REALITY_ID && Math.random() < 0.7) continue;
-      cands.push({ b, e, w: w * (b.p.style === "scalper" && e.id === REALITY_ID ? 3 : b.p.style === "arb" ? 1.5 : 1) });
+      cands.push({ b, e, w: w * (b.p.style === "scalper" && e.id === REALITY_ID ? 3 : 1) });
     }
   }
   const sol = new Map<string, number>();
@@ -614,8 +897,7 @@ async function step() {
       const left = Number(big(e.a.closeTs)) - t;
       const roll = Math.random();
       const reduceP = e.id === REALITY_ID ? 0.35 : b.p.style === "lander" ? 0.05 : left < 180 ? 0.4 : 0.12;
-      if (b.p.style === "arb") act = (await tradeAct(b, e, a, "arb")) ?? (await tradeAct(b, e, a, "open"));
-      else if (roll < reduceP) act = await tradeAct(b, e, a, "reduce");
+      if (roll < reduceP) act = await tradeAct(b, e, a, "reduce");
       else if (roll < reduceP + 0.04) act = await mergeAct(b, e, a);
       else if (roll < reduceP + 0.04 + b.p.swapShare) act = (await swapAct(b, e, a)) ?? (await tradeAct(b, e, a, "open"));
       else act = (await tradeAct(b, e, a, "open")) ?? (await swapAct(b, e, a));
@@ -644,6 +926,15 @@ async function main() {
     for (const d of models.values()) console.log(JSON.stringify(d));
     process.exit(0);
   }
+  if (process.env.BOT_SWEEP_ONCE === "1") {
+    // book and pay the sweep once, then exit: BOT_SWEEP_ONCE=1 [BOT_SWEEP_DRY=1] node dist/bots.js
+    await refresh();
+    await sweepOnce();
+    process.exit(0);
+  }
+  log(`arbitrage loop every ${ARB_S}s (band ${ARB_BAND * 1e4} bp, up to $${ARB_MAX_USD} a trade); profit sweep every ${SWEEP_S}s${SWEEP_DRY ? " (dry)" : ""}`);
+  arbLoop();
+  sweepLoop();
   for (;;) {
     await step().catch((e) => log("step", errMsg(e)));
     await sleep(rnd(MIN_S, MAX_S) * 1000);

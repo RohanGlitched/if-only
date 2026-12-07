@@ -9,6 +9,11 @@
 //   CPI release dates      bls.gov/bls/news-release/cpi.htm (archive list, cpi_MMDDYYYY.htm)
 //   CPI first print        each archived release's first sentence (CPI-U, seasonally adjusted, month over month)
 //   Asset moves            Binance spot klines (SOLUSDT, BTCUSDT, ETHUSDT), 5m and 1h bars
+//   Rates surprise proxy   FRED DGS2 (2-year Treasury constant maturity, daily), keyless CSV
+//                          https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS2
+//
+//   node keeper/src/model/build-macro-reactions.mjs --augment   only re-reads FRED and re-applies the row fixes
+//                                                                (no BLS, Fed or Binance requests)
 import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath } from "url";
@@ -167,6 +172,70 @@ async function movesAt(t0) {
   return out;
 }
 
+// ------------------------------------------------------------------ rates (FRED) and row fixes
+
+const DGS2_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS2";
+
+/** Daily 2-year Treasury yield (percent) by ISO date; FRED marks holidays with "." or an empty value. */
+async function dgs2() {
+  const csv = await get(DGS2_URL, { cache: false });
+  const out = new Map();
+  for (const line of csv.split(/\r?\n/).slice(1)) {
+    const [d, v] = line.split(",");
+    if (d && v && v !== "." && Number.isFinite(Number(v))) out.set(d, Number(v));
+  }
+  if (out.size < 1000) throw new Error(`FRED DGS2 returned ${out.size} rows`);
+  return out;
+}
+
+/** The 2-year yield's change on the announcement day (close vs the previous trading day's close), in bp. */
+function ratesOn(series, day) {
+  if (!series.has(day)) return null;
+  const days = [...series.keys()].filter((d) => d < day).sort();
+  const prev = days[days.length - 1];
+  if (!prev) return null;
+  const close = series.get(day), prevClose = series.get(prev);
+  return { series: "DGS2", close, prevDate: prev, prevClose, changeBp: Math.round((close - prevClose) * 1e4) / 100 };
+}
+
+/**
+ * Releases whose first sentence is not a one-month change. The December 18 2025 release covers September to
+ * November 2025: BLS collected no October 2025 data (federal shutdown), so its 0.2% is a two-month change.
+ */
+const NOT_ONE_MONTH = {
+  "2025-12-18": "two-month change (September to November 2025): BLS collected no October 2025 data, as the release states",
+};
+
+function applyFixes(doc, series) {
+  for (const r of doc.fomc) r.rates = ratesOn(series, r.date);
+  let prevBad = false;
+  for (const r of doc.cpi) {
+    r.rates = ratesOn(series, r.release);
+    const why = NOT_ONE_MONTH[r.release];
+    if (why) {
+      if (r.momFirstPrint !== null && r.momFirstPrint !== undefined) r.printAsPublished = r.momFirstPrint;
+      r.momFirstPrint = null;
+      r.atOrAbove03 = null;
+      r.vsPrior = null;
+      r.excluded = why;
+      prevBad = true;
+      continue;
+    }
+    if (prevBad) {
+      // the previous release was not a one-month print, so there is no like-for-like prior
+      r.priorMomFirstPrint = null;
+      r.vsPrior = null;
+      r.note = "previous release was a two-month change, so no prior one-month print";
+    }
+    prevBad = false;
+  }
+  doc.sources.rates = DGS2_URL;
+  doc.method.rates = "2-year Treasury yield (FRED DGS2, daily close) change on the announcement day vs the previous trading day, in bp: the rates market's surprise proxy";
+  doc.method.fixes = NOT_ONE_MONTH;
+  doc.ratesFetchedAt = new Date().toISOString();
+  return doc;
+}
+
 // ------------------------------------------------------------------ main
 
 async function main() {
@@ -234,10 +303,19 @@ async function main() {
     fomc,
     cpi,
   };
+  applyFixes(doc, await dgs2());
   fs.writeFileSync(OUT, JSON.stringify(doc, null, 1) + "\n");
   console.log(`wrote ${OUT}: ${fomc.length} FOMC, ${cpi.length} CPI`);
 }
-main().catch((e) => {
+
+async function augment() {
+  const doc = applyFixes(JSON.parse(fs.readFileSync(OUT, "utf8")), await dgs2());
+  fs.writeFileSync(OUT, JSON.stringify(doc, null, 1) + "\n");
+  const miss = [...doc.fomc, ...doc.cpi].filter((r) => !r.rates).length;
+  console.log(`augmented ${OUT}: rates on ${doc.fomc.length + doc.cpi.length - miss} rows, ${miss} without a FRED close`);
+}
+
+(process.argv.includes("--augment") ? augment() : main()).catch((e) => {
   console.error(e);
   process.exit(1);
 });

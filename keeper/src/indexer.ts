@@ -546,12 +546,34 @@ function summaryDoc() {
   const bots = owners.filter((o) => BOTS.has(o)).length;
   const now = nowS();
   const active24h = owners.filter((o) => S.lb[o].lastT >= now - 86400);
+  // house market makers' share of lifetime volume (trades + swaps, USD notional) and fees paid
+  let vol = 0, volHouse = 0, fees = 0, feesHouse = 0;
+  for (const o of owners) {
+    const l = S.lb[o];
+    vol += l.volume;
+    fees += l.fees;
+    if (BOTS.has(o)) {
+      volHouse += l.volume;
+      feesHouse += l.fees;
+    }
+  }
+  const share = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 10_000) / 10_000 : null);
   const body = {
     uniqueWallets: owners.length,
     uniqueBots: bots,
     uniquePeople: owners.length - bots,
+    otherWallets: owners.length - bots,
     activeWallets24h: active24h.length,
     activePeople24h: active24h.filter((o) => !BOTS.has(o)).length,
+    houseShare: {
+      volume: share(volHouse, vol),
+      fees: share(feesHouse, fees),
+      volumeUsd: Math.round(vol * 100) / 100,
+      houseVolumeUsd: Math.round(volHouse * 100) / 100,
+      feesUsd: Math.round(fees * 100) / 100,
+      houseFeesUsd: Math.round(feesHouse * 100) / 100,
+      note: "House market makers (the labelled bots) as a share of lifetime volume (trades and swaps) and of fees paid. Other wallets include our own test runs and judges.",
+    },
     note: "Each wallet counted once across all events. Per-bucket `wallets` in the series are distinct per bucket and must not be summed.",
   };
   return { col: "iff_stats", id: "summary", data: { json: JSON.stringify(body), ...body, updatedAt: now } };

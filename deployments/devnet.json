@@ -130,7 +130,7 @@
     "imBpsReality": 500,
     "mmBpsReality": 250
   },
-  "updatedAt": "2026-12-07T08:11:22.645Z",
+  "updatedAt": "2026-12-07T09:29:31.833Z",
   "flagship": [
     {
       "key": "btc-dec14",
@@ -191,6 +191,43 @@
       "p0": 468704,
       "l0": "25000000000",
       "note": "Week-long cross-asset oracle event; pool seeded at the model's fair odds."
+    },
+    {
+      "key": "cpi-nov-2026-flat",
+      "id": 24,
+      "question": "Will US CPI be flat or higher in November?",
+      "kind": "manual",
+      "resolver": "7md5ecBazJtGoHEkRvQaVSdNz7pyJrbmrHgx1L5NVJb4",
+      "event": "738cqAhi2K9i9Purs9FvGLPnerw5r7REcjw8H31iXmBU",
+      "escrow": "DXkLrisUriJfuj5xVvhckFnMbtdwt6mwL9kTApMoZGGb",
+      "markets": [
+        "SOL",
+        "BTC"
+      ],
+      "skewScales": {
+        "SOL": "7982433665",
+        "BTC": "10323257"
+      },
+      "closeTs": 1796909100,
+      "resolveTs": 1796909400,
+      "closeIso": "2026-12-10T13:25:00.000Z",
+      "resolveIso": "2026-12-10T13:30:00.000Z",
+      "alloc": "50000000000",
+      "p0": 295858,
+      "l0": "20000000000",
+      "referenceAtListing": {
+        "pYes": 0.2958579881656806,
+        "venues": [
+          {
+            "venue": "Polymarket",
+            "pYes": 0.2958579881656806,
+            "page": "https://polymarket.com/event/november-inflation-us-monthly"
+          }
+        ],
+        "match": "YES = headline CPI-U month-over-month (seasonally adjusted, one decimal) at or above 0.0%: Kalshi 'Above -0.1%' (one-decimal prints, so above -0.1 means at least 0.0); Polymarket buckets 0.0% and higher. Exact match."
+      },
+      "createSig": "n5Je67Mpc1n7BXrYsV83hzh46rvMsfnxpdLAJNqeuakzdJSAovwz7ontEeKwGxFR9CJxq4MBu8pWZYiPq8tQxhD",
+      "createdAt": "2026-12-07T09:29:31.829Z"
     },
     {
       "key": "fomc-dec-2026",
