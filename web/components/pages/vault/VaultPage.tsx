@@ -69,16 +69,16 @@ export function VaultPage() {
               { label: <Term tip={TIPS.share}>Share price</Term>, value: <span className="num">{sharePrice != null ? `$${sharePrice.toFixed(4)}` : "—"}</span>, sub: "Book value per share" },
               { label: <Term tip={TIPS.free}>Free USDC</Term>, value: <span className="num">{compactUsd(v.freeUsdc)}</span>, sub: tvl ? `${pct(v.freeUsdc / tvl, 0)} of total` : undefined },
               { label: <Term tip={TIPS.allocated}>Allocated to events</Term>, value: <span className="num">{compactUsd(v.allocated)}</span>, sub: tvl ? `${pct(v.allocated / tvl, 0)} of total` : undefined },
-              { label: <Term tip={TIP.vault}>{LABEL.vault}</Term>, value: <span className="num">{proof ? usd(proof.fees.vault, 2) : "—"}</span>, sub: "70% of fees, odds-weighted" },
+              { label: <Term tip={TIP.vault}>{LABEL.vault}</Term>, value: <span className="num">{proof ? usd(proof.fees.vault, 2) : "—"}</span>, sub: "70%, odds-weighted" },
               {
                 label: <Term tip={TIPS.realised}>Fees realised</Term>,
                 value: <span className="num">{usd((v.feesEarnedYes + v.feesEarnedNo) * vaultPct, 2)}</span>,
-                sub: "Vault's 70%, landed events",
+                sub: "70% of landed events",
               },
               {
                 label: <Term tip={TIPS.pnl}>Result of landed events</Term>,
                 value: <span className={`num ${v.pnlRealized >= 0 ? "text-ink" : "text-down"}`}>{signedUsd(v.pnlRealized, 2)}</span>,
-                sub: "Fees in, trader profits and odds out",
+                sub: "Fees in, profits out",
               },
               { label: "Events landed", value: <span className="num">{proof ? proof.landed : "—"}</span>, sub: proof ? `${proof.open} open now` : undefined },
             ]}
@@ -87,7 +87,7 @@ export function VaultPage() {
         <PreviewNote />
         {v && v.pnlRealized < 0 && (
           <p className="mt-4 max-w-[860px] text-sm leading-[22px] text-ink-2">
-            <span className="text-ink">Why the result can be negative.</span> The vault takes the other side of every trade and seeds every odds pool. On landed events, traders&apos; winning positions and traders who moved the odds
+            <span className="text-ink">Reading this figure.</span> The vault takes the other side of every trade and seeds every odds pool. On landed events, traders&apos; winning positions and traders who moved the odds
             toward the outcome took out {usd(Math.abs(v.pnlRealized), 2)} more than the fees paid in. That is the price of always quoting; fees on open events and in Reality are not in this figure yet.
           </p>
         )}

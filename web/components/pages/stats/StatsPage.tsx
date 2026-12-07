@@ -75,18 +75,18 @@ export function StatsPage() {
           <Figures
             cols={4}
             items={[
-              { label: <Term tip={TIP.feesWeighted}>{LABEL.feesWeighted}</Term>, value: <span className="num">{proof ? usd(proof.fees.weighted, 2) : "—"}</span>, sub: "Every fee, by its world's odds" },
-              { label: <Term tip={TIP.protocol}>{LABEL.protocol}</Term>, value: <span className="num">{proof ? usd(proof.fees.protocol, 2) : "—"}</span>, sub: `${proof?.split.protocol ?? 20}% of fees, odds-weighted` },
-              { label: <Term tip={TIP.volume}>{LABEL.volume}</Term>, value: <span className="num">{proof ? compactUsd(proof.volume) : "—"}</span>, sub: `${n} listed events and Reality` },
+              { label: <Term tip={TIP.feesWeighted}>{LABEL.feesWeighted}</Term>, value: <span className="num">{proof ? usd(proof.fees.weighted, 2) : "—"}</span>, sub: "By each world's odds" },
+              { label: <Term tip={TIP.protocol}>{LABEL.protocol}</Term>, value: <span className="num">{proof ? usd(proof.fees.protocol, 2) : "—"}</span>, sub: `${proof?.split.protocol ?? 20}%, odds-weighted` },
+              { label: <Term tip={TIP.volume}>{LABEL.volume}</Term>, value: <span className="num">{proof ? compactUsd(proof.volume) : "—"}</span>, sub: `${n} events and Reality` },
               {
                 label: <Term tip={TIP.wallets}>{LABEL.wallets}</Term>,
                 value: <span className="num">{proof?.wallets ? proof.wallets.total.toLocaleString("en-US") : "—"}</span>,
-                sub: proof?.wallets ? `${proof.wallets.people} people, ${proof.wallets.bots} house market makers` : "From the indexer",
+                sub: proof?.wallets ? `${proof.wallets.people} people, ${proof.wallets.bots} market makers` : "From the indexer",
               },
               { label: <Term tip={TIPS.feesYes}>Fees in YES worlds</Term>, value: <span className="num">{proof ? usd(proof.fees.yes, 2) : "—"}</span>, sub: "Kept where YES happens" },
               { label: <Term tip={TIPS.feesNo}>Fees in NO worlds</Term>, value: <span className="num">{proof ? usd(proof.fees.no, 2) : "—"}</span>, sub: "Kept where NO happens" },
               { label: <Term tip={TIPS.feesReality}>Fees in Reality</Term>, value: <span className="num">{proof ? usd(proof.fees.reality, 2) : "—"}</span>, sub: "Final" },
-              { label: <Term tip={TIP.creator}>{LABEL.creator}</Term>, value: <span className="num">{proof ? usd(proof.fees.creator, 2) : "—"}</span>, sub: `${proof?.split.creator ?? 10}% of fees, odds-weighted` },
+              { label: <Term tip={TIP.creator}>{LABEL.creator}</Term>, value: <span className="num">{proof ? usd(proof.fees.creator, 2) : "—"}</span>, sub: `${proof?.split.creator ?? 10}%, odds-weighted` },
             ]}
           />
         )}
