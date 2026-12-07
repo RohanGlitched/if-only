@@ -17,8 +17,16 @@ async function main() {
   for (const e of evs) {
     const a = e.account;
     const p = a.kind === 2 ? 1 : poolPrice(a as any);
+    const prem = Array.from({ length: a.nMarkets }, (_, m) => {
+      const ss = Number(big(a.markets[m].skewScale));
+      const y = (Number(big(a.markets[m].worlds[0].skew)) / ss) * 100;
+      const n = (Number(big(a.markets[m].worlds[1].skew)) / ss) * 100;
+      const pp = y !== n && y * n < 0 ? (-n / (y - n)).toFixed(2) : "-";
+      return `${["SOL", "BTC", "ETH"][a.markets[m].assetId]} ${y.toFixed(2)}/${n.toFixed(2)}% pp=${pp}`;
+    }).join(" | ");
     console.log(
-      `event ${a.id} st=${a.status}${a.status ? ` out=${a.outcome ? "NO" : "YES"}` : ""} p=${p.toFixed(3)} resolve=${new Date(Number(big(a.resolveTs)) * 1000).toISOString().slice(5, 16)} accts=${a.nAccounts}/${a.nOpen} trades=${a.trades} ${decodeText(a.question).slice(0, 60)}`,
+      `event ${a.id} st=${a.status}${a.status ? ` out=${a.outcome ? "NO" : "YES"}` : ""} p=${p.toFixed(3)} resolve=${new Date(Number(big(a.resolveTs)) * 1000).toISOString().slice(5, 16)} accts=${a.nAccounts}/${a.nOpen} trades=${a.trades} ${decodeText(a.question).slice(0, 50)}
+    ${prem}`,
     );
   }
   const v = await sdk.vault();

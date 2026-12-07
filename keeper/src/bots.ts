@@ -79,7 +79,9 @@ function participants(e: Ev): Bot[] {
   const n = span <= 30 * 60 ? N_FLASH : span <= 3 * 3600 ? N_HOURLY : span <= 2 * 86400 && e.a.creator.equals(keeper.publicKey) ? N_DAILY : N_OTHER;
   const order = [...bots].sort((a, b) => hash(`${e.id}:${a.idx}`) - hash(`${e.id}:${b.idx}`));
   // the arbitrageur joins every event it can, so p_perp tracks p_amm
-  const arb = bots.find((b) => b.p.style === "arb");
+  // (on flash events only every other one, because each world account costs ~0.0027 SOL of rent)
+  const arbBot = bots.find((b) => b.p.style === "arb");
+  const arb = arbBot && (span > 30 * 60 || Number(e.id) % 2 === 0) ? arbBot : undefined;
   const chosen = order.filter((b) => b !== arb).slice(0, Math.max(0, n - (arb ? 1 : 0)));
   return arb && n > 0 ? [arb, ...chosen] : chosen;
 }
@@ -263,7 +265,7 @@ async function tradeAct(b: Bot, e: Ev, a: WorldAccount, mode: "open" | "arb" | "
     w = o.w;
     m = o.m;
     const ss = Number(big(e.a.markets[m].skewScale));
-    let units = o.gap * ss * rnd(0.3, 0.7);
+    let units = o.gap * ss * rnd(0.5, 0.9);
     // near target: market makers and contrarians still trade small two-sided size for volume
     if (Math.abs(o.gap) < 0.002) {
       if (b.p.style !== "mm" && b.p.style !== "value" && Math.random() < 0.6) return null;
@@ -313,7 +315,7 @@ async function step() {
   const cands: { b: Bot; e: Ev; w: number }[] = [];
   for (const e of live) {
     const span = Number(big(e.a.resolveTs)) - t;
-    const w = e.id === REALITY_ID ? 1.2 : span < 1800 ? 3 : span < 4 * 3600 ? 2 : 1;
+    const w = e.id === REALITY_ID ? 0.5 : span < 1800 ? 3 : span < 4 * 3600 ? 2 : 1.6;
     for (const b of participants(e)) {
       if (b.p.style === "scalper" && e.id !== REALITY_ID && Math.random() < 0.7) continue;
       cands.push({ b, e, w: w * (b.p.style === "scalper" && e.id === REALITY_ID ? 3 : 1) });
