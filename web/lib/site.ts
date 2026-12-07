@@ -25,4 +25,4 @@ export const APK_CERT_SHA256 = "66fa08569761c3d65b767c168dbd1376781def7d1af13a14
 
 /** The disclosure used wherever odds, volume or impact appear. One sentence, same words everywhere. */
 export const HOUSE_MM =
-  "House market makers quote these markets from a published model. Their wallets are labelled, and you can hide them on the stats page.";
+  "House market makers quote these markets toward a published model. Their wallets are labelled, and you can hide them on the stats page.";

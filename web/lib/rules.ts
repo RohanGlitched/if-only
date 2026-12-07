@@ -75,7 +75,7 @@ export function rulesFor(ev: EventAccount, pythAccount?: string, cluster = "devn
       clauses: [
         `Resolves from the first Pyth ${feed?.pair ?? sym} print at or after ${at}: the update whose previous publish time is before ${utcClock(ev.resolveTs)} and whose publish time is at or after it.`,
         `YES if that price is ${cmp} ${money(ev.cond.threshold)}; otherwise NO. Anyone can submit the price update; the program checks it is Pyth-verified and for this feed.`,
-        "If no such update is submitted, the first price the program sampled within 5 minutes after that time is used, and after an hour the admin can resolve from the Pyth record.",
+        "If nobody submits that update, then from 5 minutes after that time the earliest price the program sampled at or after it is used. If nobody has resolved the event an hour after that time, the admin may resolve it by hand from the Pyth record.",
       ],
       links,
     };
