@@ -5,13 +5,17 @@ export const PRICE_EVENT_RESOLUTION =
 
 /** The keys row on the vault page: who can do what on devnet. */
 export const VAULT_KEYS_TEXT =
-  "On devnet one admin key resolves the Fed and CPI events, sets parameters and holds the program's upgrade authority. Price events resolve from Pyth; if nobody has resolved one an hour after its resolve time, the admin may resolve it by hand. The mainnet plan is a multisig with a timelock.";
+  "On devnet one admin key resolves the Fed and CPI events, sets parameters and holds the upgrade authority. It may also resolve a price event by hand if nobody has an hour after its resolve time. Mainnet plan: a multisig with a timelock.";
 
 /** Why short flash events cost LPs, and what changes it. Plain, neutral wording for the vault page. */
 export const VAULT_FLASH_COST = {
   title: "Why short flash events cost the vault",
   body:
     "The vault seeds each odds pool. Near the end of a short price event, once the price is clearly past the threshold, traders buy the likely side until the pool reads about 99%. The pool sold that side at the older, lower odds, so the vault pays the difference. This is loss-versus-rebalancing, the standard cost of an automated market maker quoting a price that is about to be settled.",
+  /** one line, for the page; `body` and `fixes` sit behind a disclosure */
+  short: "Near the end of a short price event, arbitrage walks the pool to about 99% and the vault pays the gap.",
+  /** the three fixes as chips */
+  chips: ["Pools sized to demand, $750 each", "Swap fee rising 30 to 90 bps", "Vault re-prices its own pools (v4)"],
   fixes: [
     "Shipped: flash events sized to their demand ($750 of vault allocation each), so a pool loses less when the odds settle.",
     "Shipped in program v3: a swap fee that rises from 30 bps at pool open toward a 90 bps cap, and swaps that stop at least 5 minutes before the end, so late, near-certain trades pay for the move they take from the pool.",

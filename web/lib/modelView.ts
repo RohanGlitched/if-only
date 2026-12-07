@@ -202,7 +202,7 @@ export function macroVerdict(model: unknown, asset?: string): MacroVerdict | nul
   const s2h = a?.slopes?.find((s) => s.window === "r2h");
   const n = s30 ? `${s30.n} ${fomc ? "FOMC" : "CPI"} days${days ? ` since ${days[3]}` : ""}` : days ? `${days[1]} ${fomc ? "FOMC" : "CPI"} days since ${days[3]}` : "";
   const ts = s30 ? `30-min t ${tTxt(s30.tRobust)}${a?.deltaBand || !s2h ? "" : `, 2-h t ${tTxt(s2h.tRobust)}`}` : "";
-  const basis = [a?.asset, n, ts].filter(Boolean).join(" · ");
+  const basis = [a?.asset, n, ts].filter(Boolean).join(", ");
   const long = h.verdict && h.verdict.startsWith("Model:") ? `${h.verdict}${h.why ? ` ${h.why}` : ""}` : (h.why ?? h.verdict ?? "");
   if (a && a.deltaBand && typeof a.delta === "number") {
     const reliable = (a.label ?? h.label) === "impact";

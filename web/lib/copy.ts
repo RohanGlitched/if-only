@@ -169,14 +169,14 @@ export function heroWorldsLine(
 
 /** Price-event resolution, exactly as resolve_oracle does it (v3: sample fallback opens 300 s after resolve_ts). */
 export const RESOLUTION_RULE =
-  "A price event resolves from the canonical Pyth update: the one whose previous publish time is before the resolve time and whose publish time is at or after it. Since program v4 it resolves at once when the program has stored that update as a sample, or when anyone passes it in. Otherwise, from 5 minutes after the resolve time, the earliest price sample the program stored at or after the resolve time is used.";
+  "A price event resolves from Pyth's canonical update: the one published at or after the resolve time whose previous publish time is before it. Since program v4 it resolves at once when the program has stored that update as a sample, or when anyone passes it in. Otherwise, from 5 minutes after the resolve time, the earliest stored sample at or after it decides.";
 
 /**
  * What actually happens on devnet today (every price event so far has path "sample" in /api/v1/events). Shown next to
  * the rule until program v4 resolves at the deadline itself.
  */
 export const RESOLUTION_PATH_NOTE =
-  "Program v4 resolves a price event at once when the program has stored Pyth's canonical update for the resolve time as a sample. Devnet's sponsored Pyth feeds are pushed every 10 to 20 seconds, so that update is often not in the feed; then, from 5 minutes after the resolve time, the earliest stored sample at or after it decides.";
+  "Program v4 resolves at once when it has stored Pyth's canonical update as a sample. Devnet's sponsored Pyth feeds push every 10 to 20 seconds, so that update is often missing; then, from 5 minutes after the resolve time, the earliest stored sample at or after it decides.";
 
 /** The same, short, for a card that already states the rule. */
 export const RESOLUTION_PATH_SHORT = "It resolves at once when the program has stored Pyth's update for that second; otherwise from the earliest stored sample, 5 minutes after.";
@@ -198,9 +198,9 @@ export function swapFeeLine(cfg?: { swapFeeBps?: number; swapFeeRampPct?: number
   const max = cfg?.swapFeeMaxBps ?? 90;
   const ramp = cfg?.swapFeeRampPct ?? 200;
   if (!ramp || !max || max <= base) return `${base} bps per odds swap`;
-  return `${base} bps per odds swap when a pool opens, rising toward a ${max} bps cap (price events stop swaps before reaching it, near 75 bps)`;
+  return `${base} bps per odds swap at pool open, rising toward a ${max} bps cap (price events stop swaps near 75 bps)`;
 }
-export const SWAP_FEE_SHORT = "0.30% on odds swaps when a pool opens, rising toward a 0.90% cap (price events stop swaps before reaching it, near 0.75%)";
+export const SWAP_FEE_SHORT = "0.30% on odds swaps at pool open, rising toward a 0.90% cap (price events stop swaps near 0.75%)";
 
 /** Click to confirmed on devnet, as measured end to end (wallet tests: 2.2–3.6 s per step through the relayer). */
 export const CONFIRM_LINE = "a trade confirms about 2.5 seconds after the click";
@@ -210,26 +210,29 @@ export const ADMIN_FALLBACK = "If nobody has resolved a price event an hour afte
 
 /** Short form for tables and one-line answers. */
 export const RESOLUTION_SHORT =
-  "Resolve from Pyth: anyone can submit the canonical Pyth update (previous publish time before the resolve time, publish time at or after it); without it, from 5 minutes after the resolve time, the earliest stored sample at or after that time. If nobody has resolved it after an hour, the admin may resolve it by hand.";
+  "Resolves from Pyth: anyone can submit the canonical update for the resolve time; without it, from 5 minutes after, the earliest stored sample at or after that time decides. If nobody has resolved it after an hour, the admin may resolve it by hand.";
 
 /** Landing: LAND_OWNER_WINDOW = 600 s. */
-export const LANDING_RULE = "For the first 10 minutes after resolution only the owner can land an account; after that anyone can run the landing crank.";
+export const LANDING_RULE = "For 10 minutes after resolution only the owner can land an account; then anyone can run the landing crank.";
 
 /** Swap cutoff: SWAP_CUTOFF_DIV 4, clamped to SWAP_CUTOFF_MIN 60 s .. SWAP_CUTOFF_MAX 2 h. */
 export const SWAP_CUTOFF_RULE =
-  "Odds swaps on a price event stop for the last quarter of the pool's life, at least 5 minutes and at most 2 hours before resolution. A week-long event stops swaps 2 hours before the end.";
+  "Odds swaps on a price event stop for the last quarter of the pool's life: at least 5 minutes and at most 2 hours before resolution, so a week-long event stops swaps 2 hours early.";
 
 /** Oracle staleness: DEFAULT_MAX_STALENESS_RISK 120 s; the Oracle PDA does keep the last price. */
 export const STALENESS_LINE =
-  "Each trade passes the newest Pyth update. Anything older than 2 minutes is refused for new risk. The program also stores the last verified price and a short history, which resolution and liquidations can read.";
+  "Each trade passes the newest Pyth update, and anything over 2 minutes old is refused for new risk. The program also keeps the last verified price and a short history for resolution and liquidations.";
 
 /** Bonds: public creators post a slashable bond; public listing is off on devnet. */
 export const BOND_LINE =
-  "On chain, a public creator posts a bond that the admin can slash for 24 hours after a bad resolution. On devnet public listing is switched off (max_alloc_public = 0), so proposals are reviewed before they go live.";
+  "A public creator posts a bond the admin can slash for 24 hours after a bad resolution. On devnet public listing is off (max_alloc_public = 0), so proposals are reviewed before they go live.";
 
 /** The team's share of fees today. */
 export const TEAM_CUT =
-  "Fees split 70% to the World Vault, 20% to the protocol and 10% to the event's creator. The team creates every event today, so the protocol's 20% and the creator's 10% both go to the team.";
+  "Fees split 70% to the World Vault, 20% to the protocol and 10% to the event's creator. The team creates every event today, so both the 20% and the 10% go to the team.";
+
+/** The team-cut fact alone, for a tooltip beside a split that already shows 70/20/10. */
+export const TEAM_CUT_SHORT = "The team creates every event today, so the protocol's 20% and the creator's 10% both go to the team.";
 
 /** Wallet counts: never "people". */
 export function walletsLabel(n: number): string {
@@ -241,44 +244,44 @@ export const WALLETS_NOTE = "Wallets other than our market-making bots. Many are
 export const ECOSYSTEM_HEADING = "Built for the Solana ecosystem";
 export const ECOSYSTEM_LINES = [
   "Solflare (integrated): an Open in Solflare link opens If Only in Solflare's in-app browser on phones.",
-  "Phoenix (live): the trade pages show Phoenix's mainnet mark next to each world's price.",
+  "Phoenix (live): trade pages show Phoenix's mainnet mark next to each world's price.",
   "Solana Actions (live): every event has a Blink at ifonlymarkets.xyz/blink/<id> that any wallet can sign, with no SOL needed.",
   "PREDICT (twins created): events 17, 18 and the macro events 8, 9 and 24 have twin markets on PREDICT's pm-AMM, awaiting liquidity from its devnet faucet (about 20 mUSDC a day).",
-  "Planned: SDK integration inside perp venues, and a World Vault that hedges its net exposure on Phoenix.",
+  "Planned: the SDK inside perp venues, and a World Vault that hedges its net exposure on Phoenix.",
 ];
 /** Kept for callers that cite Phoenix in one line. */
 export const PHOENIX_PLANNED = "Phoenix's mainnet mark is live on the trade pages; SDK integration inside perp venues such as Phoenix is next.";
 
 /** Event Impact API pricing. No prices are set. */
-export const IMPACT_API_PRICING = "Free and keyless for public data today. Paid tiers for history, streaming and SLAs are planned; no prices are set.";
+export const IMPACT_API_PRICING = "Free and keyless for public data today. Paid tiers (history, streaming, SLAs) are planned; no prices are set.";
 
 /** Where the house market makers' prices come from, with the caveat when the book is off its target. */
 export const MODEL_QUOTE_LINE =
-  "House market makers quote toward a published model. Where the traded book is still off the model, both numbers are shown side by side.";
+  "House market makers quote toward a published model. Where the book is still off the model, both numbers are shown.";
 
 /** Why short flash events cost LPs, and the fixes. */
 export const FLASH_LP_COST =
-  "Short flash events cost the vault: once the price crosses the threshold near the end, arbitrage walks the odds pool to 99% and the liquidity provider pays the difference (loss-versus-rebalancing). The fixes are pools sized to each event's demand and a swap fee that rises as resolution nears.";
+  "Short flash events cost the vault: once the price crosses the threshold near the end, arbitrage walks the odds pool to 99% and the liquidity provider pays the difference (loss-versus-rebalancing). The fixes: pools sized to each event's demand, and a swap fee that rises as resolution nears.";
 
 /** Account rent, from chain. `sol` comes from /api/facts world_account.rent_lamports. */
 export function rentLine(sol: number | null, usd: number | null, relayerPays: boolean): string {
   const amt = sol === null ? "a small rent deposit" : `about ${sol.toFixed(4)} SOL of rent${usd !== null ? ` (about $${usd.toFixed(2)})` : ""}`;
   return relayerPays
-    ? `Opening a trader account in an event needs ${amt}. The relayer pays it and gets it back when the account closes, so a trader needs no SOL.`
-    : `Opening a trader account in an event needs ${amt}, refunded when the account closes. The faucet tops up rent for practice wallets while its hourly budget lasts.`;
+    ? `A trader account in an event needs ${amt}. The relayer pays it and gets it back on close, so a trader needs no SOL.`
+    : `A trader account in an event needs ${amt}, refunded on close. The faucet tops up rent for practice wallets while its hourly budget lasts.`;
 }
 
 /** The devnet-SOL answer, which depends on whether the program has sponsored rent (open_account_v2). */
 export function devnetSolAnswer(relayerPays: boolean): string {
   return relayerPays
-    ? "No. The relayer pays network fees and the rent for your trader accounts, for the practice wallet and for wallets such as Solflare, Phantom and Backpack. The rent goes back to the relayer when an account closes."
-    : "Not for fees: the relayer pays network fees for the practice wallet and for wallets such as Solflare, Phantom and Backpack. Opening a trader account in an event needs a small rent deposit, refunded when the account closes. The faucet tops that up for practice wallets while its hourly budget lasts; past it, a wallet needs a little devnet SOL.";
+    ? "No. The relayer pays network fees and trader-account rent, for the practice wallet and for Solflare, Phantom or Backpack. The rent returns to the relayer when an account closes."
+    : "Not for fees: the relayer pays them for the practice wallet and for Solflare, Phantom or Backpack. A trader account needs a small rent deposit, refunded on close; the faucet tops it up for practice wallets while its hourly budget lasts, and past that a wallet needs a little devnet SOL.";
 }
 
 /** Relayed fee, from chain. */
 export function relayedFeeLine(lamports: number | null, usd: string | null): string {
   if (lamports === null) return "A relayed trade carries two signatures: the relayer pays the fee and the owner signs.";
-  return `A relayed trade carries two signatures (relayer and owner): ${lamports.toLocaleString("en-US")} lamports${usd ? `, about ${usd}` : ""}. The relayer pays it.`;
+  return `A relayed trade carries two signatures (relayer and owner): ${lamports.toLocaleString("en-US")} lamports${usd ? `, about ${usd}` : ""}, paid by the relayer.`;
 }
 
 /** Perp-implied odds wording when shown, and why it is hidden otherwise. */
@@ -288,22 +291,22 @@ export const PERP_ODDS_HIDDEN = "Odds from perps are hidden while they sit more 
 export const COMPARE_FAQ: { q: string; a: string }[] = [
   {
     q: "How is this different from vaults that only activate at resolution?",
-    a: "Some designs take one deposit now and only turn it into a long or a short after the event. Here both worlds are live markets before the event: you can trade, take profit or close in either world any time, and each world's price is public. When the event resolves, the winning world's positions land in the real market at their entry price and keep running.",
+    a: "Some designs take one deposit now and only turn it into a long or a short after the event. Here both worlds are live markets before it: trade, take profit or close in either world any time, at public prices. At resolution the winning world's positions land in the real market at their entry price and keep running.",
   },
   {
     q: "Why not a prediction-market YES plus a perp on Phoenix?",
-    a: "Two venues need two deposits: $100 for the YES shares and $100 of margin for the perp, and if NO happens the perp is still open. Here one dollar backs both worlds, so $100 margins a trade in each, and the world that doesn't happen is void and its stake comes back. Swap the NO dollars for YES dollars and each dollar becomes about 1/p dollars of margin in the YES world (p is the odds of YES), because that margin is only needed if YES happens.",
+    a: "Two venues need two deposits: $100 for the YES shares and $100 of perp margin, and if NO happens the perp is still open. Here one dollar backs both worlds, so $100 margins a trade in each, and the void world's stake comes back. Swap NO dollars for YES dollars and each becomes about 1/p dollars of YES-world margin (p is the odds of YES), since that margin is only needed if YES happens.",
   },
   {
     q: "How is this different from Drift BET or Hyperliquid HIP-4?",
-    a: "They trade the odds of an event. If Only trades the asset inside an outcome: a leveraged SOL perp that exists only in the world where the Fed hikes, priced by its own book, next to the odds pool.",
+    a: "They trade an event's odds. If Only trades the asset inside an outcome: a leveraged SOL perp that exists only in the world where the Fed hikes, priced by its own book, next to the odds pool.",
   },
   {
     q: "Is this a capped option?",
-    a: "No. It is a linear perp with ordinary margin and liquidation that exists only in one world. If that world happens it lands in the normal market at its entry price and keeps running. If it doesn't, it is void and the stake comes back.",
+    a: "No. It is a linear perp with ordinary margin and liquidation, inside one world. If that world happens it lands in the normal market at its entry price and keeps running; if not, it is void and the stake comes back.",
   },
   {
     q: "How does it relate to World and other Solana prediction markets?",
-    a: "Prediction markets such as World price the odds of an outcome. If Only adds what happens to prices inside each outcome, so the two fit together: the house model already checks its odds against Kalshi and Polymarket, and a Solana market such as World could be read the same way.",
+    a: "Prediction markets such as World price the odds of an outcome. If Only adds the prices inside each outcome, so the two fit together: the house model already checks its odds against Kalshi and Polymarket, and a Solana market such as World could be read the same way.",
   },
 ];
