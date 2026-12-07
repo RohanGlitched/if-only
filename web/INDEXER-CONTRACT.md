@@ -45,6 +45,8 @@ Each document holds the response JSON as a string in a `json` field, plus `n` (t
 | `iff_stats/summary` | `{ uniqueWallets, uniqueBots, uniquePeople, activeWallets24h, activePeople24h }` (also as plain fields) | merged into `stats` |
 | `iff_model/{eventId}` | one event's fair-value model (below); plain fields `kind`, `pFair`, `updatedAt` | `model?event=` |
 | `iff_model/all` | `{ rows }`, a summary row per open event | `model` with no `event` |
+| `iff_predict/{eventId}` | one PREDICT pm-AMM twin market (below); plain fields `price`, `status`, `updatedAt` | `predict?event=` |
+| `iff_predict/all` | `{ program, authority, authoritySol, authorityUsdc, faucetClaims, arbSpentTodayUsdc, rows }` | `predict` with no `event` |
 | `iff_meta/indexer` | (plain fields) `updatedAt`, `processed`, `lastSig`, `lastSlot`, `lastSlotAt`, `events`, `activity`. Written at least once a minute. `lastSlot` is the newest program slot seen, keeper samples included. | `/api/health`: reachable, `updatedAt` within 5 min, `lastSlot` within ~750 slots of the RPC |
 
 The per-row `iff_*/{…}_{t}` collections named under each endpoint below were the original plan. They are **not** written; the documents in this table replace them.
@@ -240,6 +242,30 @@ The fair-value model the market-making bots quote toward (`keeper/src/model`, wr
 | `live.pAmm`, `live.gapPts` | current pool odds and `(pAmm − pFair)·100` |
 
 **What to show (suggested):** on each event page a "Model" panel: model odds next to pool odds, the inputs that produced them (spot vs threshold, σ, time left, ρ for oracle events; venue odds with links and fetch time for macro events; `n` and dates per outcome for the historical moves), and `cYes`/`cNo`/impact per market labelled "model". Label bot-made activity as such; the bots trade toward this model.
+
+### `GET /predict?event={id}` (added)
+
+The event's twin market on PREDICT's deployed pm-AMM program (`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`, devnet, mock USDC `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`), written every 90 s by `ifonly-predict` (`keeper/src/predict.ts`). Always read from Firestore (the HTTP indexer does not serve it). With `event`, returns `{ "twin": <row> | null }` (`null` for events without a twin). Without `event`, returns the `iff_predict/all` summary with one row per twin. Twins: `deployments/devnet.json` `predictTwins`.
+
+| Field | Meaning |
+|---|---|
+| `eventId`, `market`, `marketId` | If Only event id; the twin's Market PDA and numeric market id (`7700000000000 + eventId`) |
+| `yesMint`, `noMint`, `authority`, `program` | the twin's outcome mints, its market authority (the key that resolves it) and PREDICT's program id |
+| `name`, `endTs` | the twin's question (the event's) and end time (the event's `closeTs`) |
+| `status` | `awaiting liquidity` (no deposit yet: `price` is null), `open`, `closed` (past `endTs`, not resolved yet), `resolved`, or `missing` |
+| `price` | YES price in [0, 1] now: reserves rescaled to the decayed `L_eff = L₀·√(T−t)` as the program does (PREDICT's `marketState`); 1 or 0 once resolved |
+| `winner` | `yes`, `no` or null |
+| `reserves.yes`, `reserves.no`, `lEff` | curve reserves (mUSDC) and effective liquidity (raw units) at now |
+| `poolValueUsdc`, `lpDepositedUsdc` | pool value `L_eff·φ(Φ⁻¹(P))` and the keeper's deposited liquidity, mUSDC |
+| `initialPriceBps` | seed price (the model's fair odds at creation, inside 100..9900) |
+| `volumeUsdc`, `trades`, `outsideTrades`, `lastTradeTs` | USDC leg of every swap on the twin since creation; trades by wallets other than the keeper's authority |
+| `modelFair`, `ifOnlyOdds`, `gapPts` | the model's `pFair`, If Only's pool odds (`iff_model` `live.pAmm`), and `(price − modelFair)·100` |
+| `lastArbSig`, `lastArbTs` | the keeper's last swap toward the model (only when the gap is over PREDICT's 2% fee; at most 40 mUSDC a swap, 300 a day) |
+| `resolveSig` | the twin's resolution transaction, sent once the If Only event resolves, with the same outcome |
+| `appUrl`, `explorerUrl` | the market on PREDICT's reference app (`/market/<marketId>`) and on Solana Explorer |
+| `updatedAt` | unix seconds of the write |
+
+**What to show (suggested):** "PREDICT pm-AMM: X%" next to the pool and model odds, linked to `explorerUrl`; hide it while `price` is null.
 
 ## Which program events feed what
 

@@ -1,19 +1,20 @@
 /**
- * Browser-facing indexer (/api/indexer/premium, /activity, /candles, /stats, /event-stats, /leaderboard, /bots, /model).
+ * Browser-facing indexer (/api/indexer/premium, /activity, /candles, /stats, /event-stats, /leaderboard, /bots, /model, /predict).
  * Live: forwards to IFONLY_INDEXER_URL when set; otherwise reads the keeper's pre-aggregated Firestore
  * documents (lib/data/indexerFirestore.ts). Preview mode: answers from the preview simulator and says so
- * in the x-ifonly-data header.
+ * in the x-ifonly-data header. /predict (the PREDICT pm-AMM twin markets) is always read from Firestore.
  */
 import { dataMode } from "@/lib/data/source";
 import { mockActivity, mockCandles, mockEventStats, mockPremiumSeries, mockStats } from "@/lib/data/mock";
 import { indexerUrl } from "@/lib/data/serverIndexer";
 import { firestoreIndexer, firestoreIndexerOn } from "@/lib/data/indexerFirestore";
+import { predictTwins } from "@/lib/data/predictFirestore";
 import { clientIp, json } from "@/lib/server/env";
 import { allow } from "@/lib/server/rateLimit";
 
 export const dynamic = "force-dynamic";
 
-const ROUTES = new Set(["premium", "activity", "candles", "stats", "event-stats", "leaderboard", "bots", "model"]);
+const ROUTES = new Set(["premium", "activity", "candles", "stats", "event-stats", "leaderboard", "bots", "model", "predict"]);
 const MAX_SPAN = 31 * 86400;
 
 function int(v: string | null, d: number): number {
@@ -24,11 +25,22 @@ function int(v: string | null, d: number): number {
 export async function GET(req: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
   const route = (path ?? []).join("/");
-  if (!ROUTES.has(route)) return json({ error: "Unknown indexer route. Use premium, activity, candles, stats, event-stats, leaderboard, bots or model." }, 404);
+  if (!ROUTES.has(route)) return json({ error: "Unknown indexer route. Use premium, activity, candles, stats, event-stats, leaderboard, bots, model or predict." }, 404);
   if (!allow(`idx:${clientIp(req)}`, 60, 4)) return json({ error: "Too many requests. Wait a few seconds." }, 429);
   const url = new URL(req.url);
   const q = url.searchParams;
   const base = indexerUrl();
+
+  if (route === "predict") {
+    // PREDICT pm-AMM twins: written by keeper/src/predict.ts, read straight from Firestore in every live setup
+    if (dataMode() !== "chain" || !firestoreIndexerOn()) return json(q.get("event") ? { twin: null } : { rows: [] }, 200, { "cache-control": "no-store" });
+    try {
+      return json(await predictTwins(q, req), 200, { "cache-control": "public, s-maxage=15, stale-while-revalidate=60", "x-ifonly-data": "live" });
+    } catch (e) {
+      console.error("indexer predict", e instanceof Error ? e.message : e);
+      return json({ error: "The PREDICT twin is not available right now." }, 503, { "cache-control": "no-store" });
+    }
+  }
 
   if (dataMode() === "chain" && base) {
     try {
