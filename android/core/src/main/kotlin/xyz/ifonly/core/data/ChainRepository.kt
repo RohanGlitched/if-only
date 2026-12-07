@@ -1,0 +1,178 @@
+package xyz.ifonly.core.data
+
+import xyz.ifonly.core.math.PmAmm
+import xyz.ifonly.core.model.Asset
+import xyz.ifonly.core.model.DataSource
+import xyz.ifonly.core.model.Event
+import xyz.ifonly.core.model.Snapshot
+import xyz.ifonly.core.model.UserFacingException
+import xyz.ifonly.core.model.World
+import xyz.ifonly.core.program.IfOnlyProgram
+import xyz.ifonly.core.program.ProgramErrors
+import xyz.ifonly.core.solana.Anchor
+import xyz.ifonly.core.solana.Base58
+import xyz.ifonly.core.solana.Instruction
+import xyz.ifonly.core.solana.Pubkey
+import xyz.ifonly.core.util.Fmt
+
+/**
+ * Reads the If Only program on devnet and sends its instructions through the actor's [TxSender].
+ */
+class ChainRepository(
+    private val rpc: Rpc,
+    private val api: Api,
+    programId: String = IfOnlyProgram.DEVNET_ID,
+    private val clock: () -> Long = { System.currentTimeMillis() / 1000 },
+) : Repository {
+    override val source = DataSource.Devnet
+    val program = IfOnlyProgram(Pubkey(programId))
+
+    private var cachedConfig: IfOnlyProgram.ConfigAccount? = null
+    private val escrows = HashMap<Long, Pubkey>()
+    private val pythAccounts = HashMap<Asset, Pubkey>()
+    private var lastEvents: List<Event> = emptyList()
+
+    private suspend fun config(): IfOnlyProgram.ConfigAccount =
+        cachedConfig ?: (rpc.account(program.config.toBase58())?.data?.let { program.decodeConfig(it) }
+            ?: throw UserFacingException("The If Only program isn't set up on devnet yet. Switch to simulated markets in Settings."))
+            .also { cachedConfig = it }
+
+    override suspend fun snapshot(owner: String?): Snapshot {
+        val cfg = config()
+        val now = clock()
+        val oracleKeys = Asset.entries.map { program.oracle(it.id).toBase58() }
+        val oracleInfos = rpc.accounts(oracleKeys)
+        val oracles = Asset.entries.mapNotNull { a ->
+            val o = oracleInfos[a.id]?.data?.let { runCatching { program.decodeOracle(it) }.getOrNull() } ?: return@mapNotNull null
+            pythAccounts[a] = o.pythAccount
+            a to o
+        }.toMap()
+
+        // Fresh Pyth reads beat the oracle cache when no keeper has sampled recently.
+        val pyth = rpc.accounts(Asset.entries.map { (pythAccounts[it] ?: IfOnlyProgram.PYTH_DEVNET[it]!!).toBase58() })
+        val oracleModels = Asset.entries.mapNotNull { a ->
+            val cached = oracles[a]?.let { program.toOracle(it) }
+            val live = pyth[a.id]?.data?.let { IfOnlyProgram.parsePyth(it) }
+            when {
+                cached == null && live == null -> null
+                cached == null -> a to xyz.ifonly.core.model.Oracle(a, live!!.first, live.second, live.third, emptyList())
+                live != null && live.third > cached.publishTs -> a to cached.copy(price = live.first, conf = live.second, publishTs = live.third)
+                else -> a to cached
+            }
+        }.toMap()
+
+        val events = rpc.programAccounts(program.id.toBase58(), listOf(0 to Base58.encode(Anchor.accountDiscriminator("Event"))))
+            .mapNotNull { (addr, data) -> runCatching { program.decodeEvent(addr, data) }.getOrNull() }
+            .onEach { escrows[it.model.id] = it.escrow }
+            .map { it.model }
+            .sortedWith(compareBy<Event> { if (it.isReality) 0 else 1 }.thenBy { if (it.isOpen) 0 else 1 }.thenBy { it.resolveTs })
+        lastEvents = events
+
+        var accounts = emptyMap<Long, xyz.ifonly.core.model.WorldAccount>()
+        var usdc = 0L
+        var lamports = 0L
+        if (owner != null) {
+            accounts = rpc.programAccounts(
+                program.id.toBase58(),
+                listOf(0 to Base58.encode(Anchor.accountDiscriminator("WorldAccount")), 10 to owner),
+            ).mapNotNull { (_, d) -> runCatching { program.decodeWorldAccount(d).model }.getOrNull() }.associateBy { it.eventId }
+            usdc = rpc.tokenBalance(Pubkey.ata(Pubkey(owner), cfg.usdcMint, cfg.tokenProgram).toBase58())
+            lamports = rpc.balance(owner)
+        }
+        return Snapshot(now, cfg.params, oracleModels, events, accounts, usdc, lamports, source)
+    }
+
+    // ------------------------------------------------------------------ writes
+
+    private fun pyth(a: Asset) = pythAccounts[a] ?: IfOnlyProgram.PYTH_DEVNET[a]!!
+
+    private suspend fun event(id: Long): Event =
+        lastEvents.firstOrNull { it.id == id }
+            ?: rpc.account(program.event(id).toBase58())?.data?.let { program.decodeEvent(program.event(id).toBase58(), it).also { e -> escrows[id] = e.escrow }.model }
+            ?: throw UserFacingException("That event isn't on devnet.")
+
+    private suspend fun hasAccount(eventId: Long, owner: Pubkey) = rpc.account(program.acct(eventId, owner).toBase58()) != null
+
+    private suspend fun send(actor: Actor, label: String, ixs: List<Instruction>): String {
+        val sender = actor.sender ?: throw UserFacingException("Connect a wallet first.")
+        return try {
+            sender.send(label, listOf(IfOnlyProgram.computeUnitLimit(400_000)) + ixs)
+        } catch (e: RpcException) {
+            throw UserFacingException(explain(e))
+        }
+    }
+
+    /** Turns "custom program error: 0x1772" into the program's own message. */
+    fun explain(e: RpcException): String {
+        val hex = Regex("custom program error: 0x([0-9a-fA-F]+)").find(e.message + " " + e.logs.joinToString(" "))?.groupValues?.get(1)
+        val code = hex?.toInt(16) ?: Regex("\"Custom\":(\\d+)").find(e.message ?: "")?.groupValues?.get(1)?.toInt()
+        val msg = code?.let { ProgramErrors.message(it) }
+        return msg?.let { "$it." } ?: (e.message ?: "The transaction failed.")
+    }
+
+    override suspend fun faucet(actor: Actor): TxResult {
+        val sig = api.faucet(actor.owner)
+        return TxResult("Added test USDC to your wallet", sig)
+    }
+
+    private suspend fun usdcIxs(owner: Pubkey): Pair<Pubkey, List<Instruction>> {
+        val cfg = config()
+        val (ata, ix) = IfOnlyProgram.createAtaIdempotent(owner, owner, cfg.usdcMint, cfg.tokenProgram)
+        return ata to listOf(ix)
+    }
+
+    private suspend fun escrow(id: Long): Pubkey = escrows[id] ?: run { event(id); escrows[id] ?: program.escrow(id) }
+
+    private suspend fun openIfNeeded(eventId: Long, owner: Pubkey): List<Instruction> =
+        if (hasAccount(eventId, owner)) emptyList() else listOf(program.openAccount(owner, eventId))
+
+    override suspend fun split(actor: Actor, eventId: Long, usdc: Long): TxResult {
+        val owner = Pubkey(actor.owner)
+        val cfg = config()
+        val (ata, pre) = usdcIxs(owner)
+        val ixs = pre + openIfNeeded(eventId, owner) +
+            program.split(owner, eventId, escrow(eventId), ata, cfg.usdcMint, cfg.tokenProgram, usdc)
+        val sig = send(actor, "Split", ixs)
+        val e = event(eventId)
+        return TxResult(if (e.isOpen && !e.isReality) "Split ${Fmt.usd(usdc)} into YES$ and NO$" else "Deposited ${Fmt.usd(usdc)}", sig)
+    }
+
+    override suspend fun merge(actor: Actor, eventId: Long, usdc: Long): TxResult {
+        val owner = Pubkey(actor.owner)
+        val cfg = config()
+        val e = event(eventId)
+        val (ata, pre) = usdcIxs(owner)
+        val sig = send(
+            actor, "Merge",
+            pre + program.merge(owner, eventId, escrow(eventId), ata, cfg.usdcMint, cfg.tokenProgram, usdc, program.priceAccounts(e.markets, ::pyth)),
+        )
+        return TxResult(if (e.isOpen && !e.isReality) "Merged ${Fmt.usd(usdc)} back into dollars" else "Withdrew ${Fmt.usd(usdc)}", sig)
+    }
+
+    override suspend fun swap(actor: Actor, eventId: Long, dir: PmAmm.Dir, amountIn: Long, minOut: Long): TxResult {
+        val owner = Pubkey(actor.owner)
+        val e = event(eventId)
+        val sig = send(actor, "Buy odds", openIfNeeded(eventId, owner) + program.swap(owner, eventId, dir, amountIn, minOut, program.priceAccounts(e.markets, ::pyth)))
+        val (inW, outW) = if (dir == PmAmm.Dir.BuyYes) World.No to World.Yes else World.Yes to World.No
+        return TxResult("Swapped ${Fmt.usd(amountIn)} ${inW.dollar} for ${outW.dollar}", sig)
+    }
+
+    override suspend fun trade(actor: Actor, eventId: Long, world: World, marketIdx: Int, sizeDelta: Long, maxSlippageBps: Int): TxResult {
+        val owner = Pubkey(actor.owner)
+        val e = event(eventId)
+        val sig = send(
+            actor, "Trade",
+            openIfNeeded(eventId, owner) + program.trade(owner, eventId, world, marketIdx, sizeDelta, maxSlippageBps, program.priceAccounts(e.markets, ::pyth)),
+        )
+        val side = if (sizeDelta > 0) "long" else "short"
+        val where = if (e.isReality) "" else " in the ${world.label} world"
+        return TxResult("Opened $side ${Fmt.size(kotlin.math.abs(sizeDelta), e.markets[marketIdx].asset)}$where", sig)
+    }
+
+    override suspend fun land(actor: Actor, eventId: Long): TxResult {
+        val owner = Pubkey(actor.owner)
+        val cfg = config()
+        val sig = send(actor, "Land", listOf(program.land(owner, owner, eventId, escrow(eventId), escrow(0), cfg.usdcMint, cfg.tokenProgram)))
+        return TxResult("Landed your winning world in Reality", sig)
+    }
+}

@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+keys/*
+!keys/README.md
+*.keystore
+*.jks
+keystore.env
+.idea/
+*.iml
+captures/
+.kotlin/
