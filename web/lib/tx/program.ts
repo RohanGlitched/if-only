@@ -9,10 +9,11 @@ import { Connection, Keypair, PublicKey, type AccountMeta } from "@solana/web3.j
 import idl from "@/lib/idl/if_only.json";
 import { PROGRAM_ID, PYTH_DEVNET } from "./programInfo";
 
+/** u64 little-endian without Buffer.writeBigUInt64LE (missing from the browser Buffer polyfill). */
 const u64le = (v: number | bigint) => {
-  const b = Buffer.alloc(8);
-  b.writeBigUInt64LE(BigInt(v));
-  return b;
+  const out = new Uint8Array(8);
+  new DataView(out.buffer).setBigUint64(0, BigInt(v), true);
+  return Buffer.from(out);
 };
 const pda = (seeds: (Buffer | Uint8Array)[]) => PublicKey.findProgramAddressSync(seeds, PROGRAM_ID)[0];
 

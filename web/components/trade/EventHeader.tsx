@@ -87,9 +87,13 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
           <Fact
             label={<Term tip="The YES-world price minus the NO-world price: what the market thinks this event is worth to the asset.">Event impact</Term>}
             value={
-              <span className="text-ink">
-                {signedUsd(m?.impact)} <span className="text-ink-2">{signedPct(m?.impactPct, 2)}</span>
-              </span>
+              m && Math.abs(m.impactPct) >= 0.0005 ? (
+                <span className="text-ink">
+                  {signedUsd(m.impact)} {m.symbol} <span className="text-ink-2">{signedPct(m.impactPct, 2)}</span>
+                </span>
+              ) : (
+                <span className="font-normal text-ink-3">Not priced yet</span>
+              )
             }
           />
         </dl>

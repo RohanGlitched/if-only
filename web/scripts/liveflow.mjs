@@ -21,9 +21,12 @@ const sigs = [];
 const shot = (n) => page.screenshot({ path: join(out, `live-${n}.png`) });
 
 /** Wait for a success toast matching `done` (or an error toast), and record its explorer signature. */
+async function clearToasts() {
+  for (const b of await page.getByRole("button", { name: "Dismiss" }).all()) await b.click().catch(() => {});
+}
 async function settle(label, done) {
-  const ok = page.locator('[role="status"]', { hasText: done }).last();
-  const bad = page.locator('[role="alert"]').last();
+  const ok = page.locator('[data-tone="success"]', { hasText: done }).last();
+  const bad = page.locator('[data-tone="error"]').last();
   const which = await Promise.race([
     ok.waitFor({ timeout: 90000 }).then(() => "ok"),
     bad.waitFor({ timeout: 90000 }).then(() => "err"),
@@ -40,6 +43,7 @@ async function settle(label, done) {
 }
 
 async function step(name, fn) {
+  await clearToasts();
   try {
     await fn();
     console.log("ok  ", name, sigs.at(-1)?.step === name ? sigs.at(-1).sig : "");

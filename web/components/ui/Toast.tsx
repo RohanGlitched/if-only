@@ -81,6 +81,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={t.id}
             role={t.tone === "error" ? "alert" : "status"}
+            data-tone={t.tone ?? "info"}
             className="sheet-enter pointer-events-auto w-full rounded-[10px] border border-line bg-surface p-3.5 shadow-[var(--popover-shadow)]"
           >
             <div className="flex items-start gap-3">
