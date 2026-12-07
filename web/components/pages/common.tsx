@@ -48,7 +48,7 @@ export function PageHeader({ title, lede, aside }: { title: ReactNode; lede?: Re
     <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
       <div className="max-w-[680px]">
         <h1 className="display text-[25px] leading-[1.2] text-ink md:text-[31px]">{title}</h1>
-        {lede && <p className="mt-3 text-base text-ink-2 md:text-[17px] md:leading-[28px]">{lede}</p>}
+        {lede && <p className="mt-3 text-base text-ink-2 md:text-lg md:leading-[30px]">{lede}</p>}
       </div>
       {aside && <div className="shrink-0">{aside}</div>}
     </div>

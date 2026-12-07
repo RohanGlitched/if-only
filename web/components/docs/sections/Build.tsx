@@ -7,7 +7,7 @@ import { REPO_URL, SDK_PATH } from "@/lib/site";
 function Endpoint({ path, children }: { path: string; children?: React.ReactNode }) {
   return (
     <div className="mt-8 mb-3 flex flex-wrap items-center gap-2.5">
-      <span className="rounded-[6px] bg-up/15 px-2 py-0.5 text-xs font-semibold text-up">GET</span>
+      <span className="rounded-[8px] bg-up/15 px-2 py-0.5 text-xs font-semibold text-up">GET</span>
       <code className="font-mono text-[14px] break-all text-ink">{path}</code>
       {children}
     </div>
@@ -363,13 +363,13 @@ export function FaqSection() {
       <div className="max-w-[760px] overflow-hidden rounded-[10px] border border-line bg-surface">
         {FAQ.map((f) => (
           <details key={f.q} className="group border-b border-line last:border-b-0">
-            <summary className="flex min-h-[52px] cursor-pointer items-center justify-between gap-4 px-4 py-3 text-[15px] font-medium text-ink hover:bg-raised focus-visible:bg-raised">
+            <summary className="flex min-h-[52px] cursor-pointer items-center justify-between gap-4 px-4 py-3 text-sm font-medium text-ink hover:bg-raised focus-visible:bg-raised">
               {f.q}
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" className="shrink-0 text-ink-3 transition-transform group-open:rotate-45">
                 <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
               </svg>
             </summary>
-            <div className="max-w-[68ch] px-4 pb-4 text-[15px] leading-[1.6] text-ink/85">{f.a}</div>
+            <div className="max-w-[68ch] px-4 pb-4 text-sm leading-[1.6] text-ink/85">{f.a}</div>
           </details>
         ))}
       </div>

@@ -13,7 +13,7 @@ export function Wordmark({ className = "" }: { className?: string }) {
   return (
     <span className={`inline-flex items-center gap-2 ${className}`}>
       <LogoMark />
-      <span className="display text-[17px] leading-none tracking-[-0.01em] whitespace-nowrap">If Only</span>
+      <span className="display text-base leading-none tracking-[-0.01em] whitespace-nowrap">If Only</span>
     </span>
   );
 }

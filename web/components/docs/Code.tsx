@@ -55,7 +55,7 @@ export function CodeBlock({ code, lang = "ts", title, className = "" }: { code: 
               setTimeout(() => setCopied(false), 1600);
             } catch {}
           }}
-          className="rounded-[6px] px-2 py-1 text-xs text-ink-2 transition-colors hover:bg-raised hover:text-ink"
+          className="rounded-[8px] px-2 py-1 text-xs text-ink-2 transition-colors hover:bg-raised hover:text-ink"
           aria-label={copied ? "Copied" : "Copy code"}
         >
           {copied ? "Copied" : "Copy"}
@@ -70,5 +70,5 @@ export function CodeBlock({ code, lang = "ts", title, className = "" }: { code: 
 
 /** Inline code: mono, quiet chip. */
 export function C({ children }: { children: ReactNode }) {
-  return <code className="rounded-[5px] border border-line bg-raised px-1.5 py-[1px] font-mono text-[0.86em] text-ink">{children}</code>;
+  return <code className="rounded-[8px] border border-line bg-raised px-1.5 py-[1px] font-mono text-[0.86em] text-ink">{children}</code>;
 }

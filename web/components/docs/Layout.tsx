@@ -45,7 +45,7 @@ export function LI({ children }: { children: ReactNode }) {
 export function Note({ children, tone }: { children: ReactNode; tone?: "yes" | "no" }) {
   const bar = tone === "yes" ? "bg-yes" : tone === "no" ? "bg-no" : "bg-line-2";
   return (
-    <div className="relative my-6 max-w-[68ch] overflow-hidden rounded-[10px] border border-line bg-surface py-3.5 pr-4 pl-5 text-[15px] leading-[1.6] text-ink/85">
+    <div className="relative my-6 max-w-[68ch] overflow-hidden rounded-[10px] border border-line bg-surface py-3.5 pr-4 pl-5 text-sm leading-[1.6] text-ink/85">
       <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-[3px] ${bar}`} />
       {children}
     </div>
@@ -88,10 +88,10 @@ export function FieldTable({
             key={f.name}
             className="grid gap-1 border-b border-line px-4 py-3 last:border-b-0 md:grid-cols-[minmax(150px,1.1fr)_minmax(90px,0.8fr)_2.4fr] md:gap-4"
           >
-            <span role="cell" className={`min-w-0 break-words text-ink ${code ? "font-mono text-[13px]" : "text-sm font-medium"}`}>
+            <span role="cell" className={`min-w-0 break-words text-ink ${code ? "font-mono text-xs" : "text-sm font-medium"}`}>
               {f.name}
             </span>
-            <span role="cell" className={`min-w-0 break-words text-ink-2 ${code === true ? "font-mono text-[12.5px]" : "text-sm"}`}>
+            <span role="cell" className={`min-w-0 break-words text-ink-2 ${code === true ? "font-mono text-xs" : "text-sm"}`}>
               {f.type ?? ""}
             </span>
             <span role="cell" className="min-w-0 leading-[1.55] text-ink/85">

@@ -55,7 +55,7 @@ export function FeesLegend() {
     <ul className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-ink-2" aria-label="Legend">
       {SERIES.map((s) => (
         <li key={s.key} className="flex items-center gap-2">
-          <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: s.color }} aria-hidden="true" />
+          <span className="h-2.5 w-2.5 rounded-full" style={{ background: s.color }} aria-hidden="true" />
           {s.label}
         </li>
       ))}
@@ -107,7 +107,7 @@ export function FeesChart({ points, bucket, height = 280 }: { points: StatsPoint
           {ticks.map((t) => (
             <g key={t}>
               <line x1={padL} x2={w - padR} y1={Math.round(y(t)) + 0.5} y2={Math.round(y(t)) + 0.5} stroke="var(--line)" strokeWidth={1} />
-              <text x={padL - 10} y={y(t)} dy="0.32em" textAnchor="end" className="num fill-[color:var(--ink-3)] text-[11px]">
+              <text x={padL - 10} y={y(t)} dy="0.32em" textAnchor="end" className="num fill-[color:var(--ink-3)] text-xs">
                 {axisLabel(t)}
               </text>
             </g>
@@ -141,7 +141,7 @@ export function FeesChart({ points, bucket, height = 280 }: { points: StatsPoint
           })}
           {points.map((p, i) =>
             i % labelEvery === 0 ? (
-              <text key={`l${p.t}`} x={padL + band * (i + 0.5)} y={height - 8} textAnchor="middle" className="num fill-[color:var(--ink-3)] text-[11px]">
+              <text key={`l${p.t}`} x={padL + band * (i + 0.5)} y={height - 8} textAnchor="middle" className="num fill-[color:var(--ink-3)] text-xs">
                 {bucketLabel(p.t, bucket)}
               </text>
             ) : null,
@@ -160,7 +160,7 @@ export function FeesChart({ points, bucket, height = 280 }: { points: StatsPoint
             {[...SERIES].reverse().map((s) => (
               <div key={s.key} className="flex items-center justify-between gap-3">
                 <dt className="flex items-center gap-2 text-ink-2">
-                  <span className="h-2 w-2 rounded-[2px]" style={{ background: s.color }} aria-hidden="true" />
+                  <span className="h-2 w-2 rounded-full" style={{ background: s.color }} aria-hidden="true" />
                   {s.label}
                 </dt>
                 <dd className="text-ink">{usd(hp[s.key], 2)}</dd>
@@ -217,7 +217,7 @@ export function VolumeChart({ points, bucket, height = 220 }: { points: StatsPoi
           {ticks.map((t) => (
             <g key={t}>
               <line x1={padL} x2={w - padR} y1={Math.round(y(t)) + 0.5} y2={Math.round(y(t)) + 0.5} stroke="var(--line)" strokeWidth={1} />
-              <text x={padL - 10} y={y(t)} dy="0.32em" textAnchor="end" className="num fill-[color:var(--ink-3)] text-[11px]">
+              <text x={padL - 10} y={y(t)} dy="0.32em" textAnchor="end" className="num fill-[color:var(--ink-3)] text-xs">
                 {axisLabel(t)}
               </text>
             </g>
@@ -226,7 +226,7 @@ export function VolumeChart({ points, bucket, height = 220 }: { points: StatsPoi
           <path d={line} fill="none" stroke="var(--ink)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
           {points.map((p, i) =>
             i % labelEvery === 0 && x(i) < w - padR - 24 ? (
-              <text key={p.t} x={x(i)} y={height - 8} textAnchor={i === 0 ? "start" : "middle"} className="num fill-[color:var(--ink-3)] text-[11px]">
+              <text key={p.t} x={x(i)} y={height - 8} textAnchor={i === 0 ? "start" : "middle"} className="num fill-[color:var(--ink-3)] text-xs">
                 {bucketLabel(p.t, bucket)}
               </text>
             ) : null,

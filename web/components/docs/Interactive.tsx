@@ -188,7 +188,7 @@ export function TryRequest({ path }: { path: string }) {
         >
           {busy ? "Requesting…" : "Send this request"}
         </button>
-        <code className="font-mono text-[13px] break-all text-ink-2">GET {path}</code>
+        <code className="font-mono text-xs break-all text-ink-2">GET {path}</code>
         {state && (
           <span className={`text-xs ${state.status && state.status < 400 ? "text-up" : "text-down"}`}>
             {state.status ? `Status ${state.status}` : "No response"}

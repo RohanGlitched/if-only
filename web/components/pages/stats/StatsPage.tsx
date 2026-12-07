@@ -287,7 +287,7 @@ function WhyWeighted() {
         <p>
           Before an event resolves, the honest estimate of what the business earns is the probability-weighted sum. The odds pool supplies that probability live, so the number updates with every trade.
         </p>
-        <p className="rounded-[10px] border border-line bg-surface px-4 py-3 font-mono text-[13px] text-ink">expected = p × fees_yes + (1 − p) × fees_no</p>
+        <p className="rounded-[10px] border border-line bg-surface px-4 py-3 font-mono text-xs text-ink">expected = p × fees_yes + (1 − p) × fees_no</p>
         <p>
           Volume in both worlds grows the expected number either way: the business earns whichever world happens.
         </p>
