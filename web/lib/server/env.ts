@@ -49,7 +49,9 @@ export function keypairFromEnv(name: string): Keypair | null {
  */
 export const RELAYER_POLICY = {
   faucetReserveSol: 0.1,
+  /** upper bound of one top-up; the faucet sends exactly the rent for `rentAccounts` world accounts, less what the wallet holds */
   rentTopUpSol: 0.012,
+  rentAccounts: 6,
   rentFloorSol: 0.004,
   relayReserveSol: 0.05,
 } as const;

@@ -2,7 +2,12 @@
  * Practice USDC faucet: mints 1,000 test USDC (6 decimals) to the owner's associated token account.
  * Mint authority: FAUCET_SECRET_KEY, a key that only holds the test-USDC mint authority (no program role).
  * Fees, ATA rent and the practice-wallet SOL top-up: the relayer (falls back to the faucet key).
- * SOL policy: RELAYER_POLICY in lib/server/env.ts.
+ *
+ * Limits are shared across server instances in Firestore (lib/server/limits.ts):
+ * - each wallet: once per 30 minutes;
+ * - each network (IP): 10 per hour, generous because judges in one room share an IP;
+ * - everyone: 300 mints and 20 SOL top-ups per hour.
+ * The SOL top-up is the exact rent for RELAYER_POLICY.rentAccounts world accounts, once per wallet ever.
  */
 import { LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import {
@@ -13,19 +18,37 @@ import {
   TOKEN_PROGRAM_ID,
 } from "@solana/spl-token";
 import { clientIp, connection, faucetKeypair, json, relayerKeypair, usdcMint, RELAYER_LOW_MESSAGE, RELAYER_POLICY, RENT_SKIPPED_NOTICE } from "@/lib/server/env";
-import { allow, cooldown, release } from "@/lib/server/rateLimit";
+import { allow } from "@/lib/server/rateLimit";
+import { checkLimits, claimOnce, refund, type Limit } from "@/lib/server/limits";
+import idl from "@/lib/idl/if_only.json";
 
 export const dynamic = "force-dynamic";
 
 const AMOUNT = BigInt(1_000) * BigInt(1_000_000);
-const OWNER_WINDOW_SEC = 600;
-/** Rent for the owner's world accounts (open_account is paid by the owner). Sent only when the wallet is nearly empty. */
-const RENT_TOPUP_LAMPORTS = Math.round(RELAYER_POLICY.rentTopUpSol * LAMPORTS_PER_SOL);
-const RENT_FLOOR_LAMPORTS = Math.round(RELAYER_POLICY.rentFloorSol * LAMPORTS_PER_SOL);
+const WALLET_WINDOW_SEC = 1800;
 /** Keep this much SOL on the relayer for fees after any top-up. */
 const RELAYER_RESERVE_LAMPORTS = Math.round(RELAYER_POLICY.faucetReserveSol * LAMPORTS_PER_SOL);
 /** Below this the relayer cannot be trusted to pay the mint's fee and ATA rent. */
 const RELAYER_MIN_LAMPORTS = Math.round(RELAYER_POLICY.relayReserveSol * LAMPORTS_PER_SOL);
+const MAX_TOPUP_LAMPORTS = Math.round(RELAYER_POLICY.rentTopUpSol * LAMPORTS_PER_SOL);
+
+/** On-chain size of a WorldAccount, from the bundled IDL (8-byte discriminator plus fixed-size fields). */
+function worldAccountSpace(): number {
+  type T = string | { array?: [T, number]; defined?: { name: string } | string };
+  const types = new Map((idl as { types: { name: string; type: { kind: string; fields?: { type: T }[] } }[] }).types.map((t) => [t.name, t]));
+  const prim: Record<string, number> = { u8: 1, i8: 1, bool: 1, u16: 2, i16: 2, u32: 4, i32: 4, u64: 8, i64: 8, f64: 8, u128: 16, i128: 16, pubkey: 32 };
+  const size = (t: T): number => {
+    if (typeof t === "string") return prim[t] ?? NaN;
+    if (t.array) return size(t.array[0]) * t.array[1];
+    const name = typeof t.defined === "string" ? t.defined : t.defined?.name;
+    const d = name ? types.get(name) : undefined;
+    return d?.type.kind === "struct" ? (d.type.fields ?? []).reduce((a, f) => a + size(f.type), 0) : NaN;
+  };
+  const n = 8 + size({ defined: { name: "WorldAccount" } });
+  return Number.isFinite(n) ? n : 259;
+}
+let rentNeed: number | null = null;
+const RENT_ONCE = (w: string): Limit => ({ key: `rent-w:${w}`, max: 1, windowSec: 365 * 86400 });
 
 export async function POST(req: Request) {
   const authority = faucetKeypair();
@@ -42,11 +65,29 @@ export async function POST(req: Request) {
   }
 
   const ip = clientIp(req);
-  if (!allow(`faucet-ip:${ip}`, 4, 1 / 300)) return json({ error: "This network has used the faucet a lot. Try again in a few minutes." }, 429);
-  const wait = cooldown(`faucet:${owner.toBase58()}`, OWNER_WINDOW_SEC);
-  if (wait > 0) return json({ error: `This wallet got practice USDC recently. Try again in ${Math.ceil(wait / 60)} min.` }, 429);
+  if (!allow(`faucet-burst:${ip}`, 6, 0.2)) return json({ error: "Too many faucet requests at once. Wait a few seconds and try again.", retryAfter: 10 }, 429);
+  const w = owner.toBase58();
+  const limits: Limit[] = [
+    { key: `faucet-w:${w}`, max: 1, windowSec: WALLET_WINDOW_SEC },
+    { key: `faucet-ip:${ip}`, max: 10, windowSec: 3600 },
+    { key: "faucet-all", max: 300, windowSec: 3600 },
+  ];
+  const over = await checkLimits(limits, req);
+  if (over) {
+    const now = Math.floor(Date.now() / 1000);
+    const wait = over.windowSec - (now % over.windowSec);
+    const mins = Math.max(1, Math.ceil(wait / 60));
+    const error =
+      over.key.startsWith("faucet-w:")
+        ? `This wallet got practice USDC in the last 30 minutes. You can ask again in ${mins} min.`
+        : over.key.startsWith("faucet-ip:")
+          ? `This network has used the faucet 10 times this hour. It resets in ${mins} min.`
+          : `The faucet has sent its hourly budget. It resets in ${mins} min.`;
+    return json({ error, retryAfter: wait }, 429);
+  }
 
   const conn = connection();
+  let topUpClaimed = false;
   try {
     const mintInfo = await conn.getAccountInfo(mint, "confirmed");
     if (!mintInfo) throw new Error("The practice USDC mint was not found on this cluster.");
@@ -56,27 +97,52 @@ export async function POST(req: Request) {
       conn.getLatestBlockhash("confirmed"),
       conn.getBalance(owner, "confirmed"),
       conn.getBalance(payer.publicKey, "confirmed"),
+      rentNeed === null ? conn.getMinimumBalanceForRentExemption(worldAccountSpace()).then((r) => (rentNeed = r * RELAYER_POLICY.rentAccounts)) : null,
     ]);
     if (payerLamports < RELAYER_MIN_LAMPORTS) {
-      release(`faucet:${owner.toBase58()}`);
+      await refund(limits, req);
       return json({ error: RELAYER_LOW_MESSAGE, relayerLow: true }, 503);
     }
     const tx = new Transaction({ feePayer: payer.publicKey, blockhash, lastValidBlockHeight }).add(
       createAssociatedTokenAccountIdempotentInstruction(payer.publicKey, ata, owner, mint, tokenProgram),
       createMintToInstruction(mint, ata, authority.publicKey, AMOUNT, [], tokenProgram),
     );
-    // A practice wallet holds no SOL; give it enough rent to open its world accounts.
-    const needsRent = ownerLamports < RENT_FLOOR_LAMPORTS;
-    const topUp = needsRent && payerLamports >= RELAYER_RESERVE_LAMPORTS + RENT_TOPUP_LAMPORTS;
-    if (topUp) tx.add(SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: owner, lamports: RENT_TOPUP_LAMPORTS - ownerLamports }));
+    // A practice wallet holds no SOL: send exactly the rent for its world accounts, once per wallet.
+    const need = Math.min(MAX_TOPUP_LAMPORTS, (rentNeed ?? 0) - ownerLamports);
+    const needsRent = need > 0;
+    let topUp = false;
+    let notice: string | undefined;
+    if (needsRent && payerLamports >= RELAYER_RESERVE_LAMPORTS + need) {
+      const first = await claimOnce(`rent-w:${w}`, req);
+      const budget = first ? await checkLimits([{ key: `rent-ip:${ip}`, max: 6, windowSec: 3600 }, { key: "rent-all", max: 20, windowSec: 3600 }], req) : null;
+      topUp = first && !budget;
+      if (first && budget) await refund([RENT_ONCE(w)], req);
+      if (!first) notice = "This wallet already got devnet SOL for account rent once, so this time it got USDC only.";
+      else if (budget) notice = "Devnet SOL for account rent is at its hourly limit, so this wallet got USDC only. Ask again later for the rent.";
+    } else if (needsRent) notice = RENT_SKIPPED_NOTICE;
+    topUpClaimed = topUp;
+    if (topUp) tx.add(SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: owner, lamports: need }));
     const signers = payer.publicKey.equals(authority.publicKey) ? [payer] : [payer, authority];
     tx.sign(...signers);
     const signature = await conn.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
     const conf = await conn.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
     if (conf.value.err) throw new Error("The mint transaction failed on devnet.");
-    return json({ signature, amount: 1000, ata: ata.toBase58(), rentTopUp: topUp, ...(needsRent && !topUp ? { notice: RENT_SKIPPED_NOTICE } : {}) });
+    const usdc = await conn
+      .getTokenAccountBalance(ata, "confirmed")
+      .then((b) => Number(b.value.uiAmount ?? 0))
+      .catch(() => null);
+    return json({
+      signature,
+      amount: 1000,
+      usdc,
+      ata: ata.toBase58(),
+      rentTopUp: topUp,
+      rentLamports: topUp ? need : 0,
+      ...(notice ? { notice } : {}),
+    });
   } catch (e) {
-    release(`faucet:${owner.toBase58()}`);
+    console.error("faucet failed", e instanceof Error ? e.message : e);
+    await refund(topUpClaimed ? [...limits, RENT_ONCE(owner.toBase58())] : limits, req);
     const msg = e instanceof Error && /^The /.test(e.message) ? e.message : "The faucet could not send practice USDC right now. Try again in a minute.";
     return json({ error: msg }, 502);
   }

@@ -1,21 +1,22 @@
 /**
  * Fee relayer. The browser builds a transaction with the relayer as fee payer, signs it as the owner,
- * and posts it here. We check that it only touches our program and the token programs, simulate it to
- * bound what it can cost the relayer, co-sign as fee payer, send, and wait for confirmation.
+ * and posts it here. The policy (lib/server/relayPolicy.ts) allowlists what may be in it; then we simulate,
+ * check the relayer's balance change is no more than the fee plus allowed account rent, co-sign, send and confirm.
  */
-import { ComputeBudgetProgram, PublicKey, Transaction } from "@solana/web3.js";
-import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
-import { clientIp, connection, json, programId, relayerKeypair, RELAYER_LOW_MESSAGE, RELAYER_POLICY } from "@/lib/server/env";
+import { PublicKey, Transaction } from "@solana/web3.js";
+import { clientIp, connection, json, programId, relayerKeypair, usdcMint, RELAYER_LOW_MESSAGE, RELAYER_POLICY } from "@/lib/server/env";
 import { allow } from "@/lib/server/rateLimit";
+import { checkLimits, claimOnce } from "@/lib/server/limits";
+import { checkRelayPolicy } from "@/lib/server/relayPolicy";
 import { loadIdl } from "@/lib/server/idl";
 
 export const dynamic = "force-dynamic";
 
 const NOT_CONFIGURED = "The fee relayer is not configured on this server yet.";
 const MAX_TX_BYTES = 1232;
-const MAX_IXS = 12;
-/** Most a single relayed transaction may cost the relayer: fee plus rent for new accounts. */
-const MAX_RELAYER_SPEND_LAMPORTS = 15_000_000; // 0.015 SOL
+/** Rent for one Token-2022 associated token account (165 bytes + account type + ImmutableOwner), the only rent the relayer pays. */
+const ATA_SPACE = 170;
+let ataRent: number | null = null;
 /** Stop relaying below this reserve (RELAYER_POLICY.relayReserveSol). */
 const RESERVE_LAMPORTS = Math.round(RELAYER_POLICY.relayReserveSol * 1e9);
 
@@ -64,31 +65,10 @@ export async function POST(req: Request) {
     return json({ error: "Could not read that transaction. Only legacy transactions are relayed." }, 400);
   }
 
-  // 1. Fee payer must be us, and we only appear where it is safe.
-  if (!tx.feePayer || !tx.feePayer.equals(relayer.publicKey)) return json({ error: "The fee payer must be the relayer returned by GET /api/relay." }, 400);
-  if (!tx.recentBlockhash) return json({ error: "The transaction has no recent blockhash." }, 400);
-  if (tx.instructions.length === 0 || tx.instructions.length > MAX_IXS) return json({ error: `Send between 1 and ${MAX_IXS} instructions.` }, 400);
-
-  const allowed = new Set([pid.toBase58(), TOKEN_PROGRAM_ID.toBase58(), TOKEN_2022_PROGRAM_ID.toBase58(), ASSOCIATED_TOKEN_PROGRAM_ID.toBase58(), ComputeBudgetProgram.programId.toBase58()]);
-  const owners = new Set<string>();
-  let misuse = false;
-  for (const ix of tx.instructions) {
-    const prog = ix.programId.toBase58();
-    if (!allowed.has(prog)) return json({ error: "This transaction calls a program the relayer does not pay for." }, 400);
-    const isOurs = prog === pid.toBase58();
-    const isAta = prog === ASSOCIATED_TOKEN_PROGRAM_ID.toBase58();
-    ix.keys.forEach((k, i) => {
-      if (k.isSigner && !k.pubkey.equals(relayer.publicKey)) owners.add(k.pubkey.toBase58());
-      if (k.pubkey.equals(relayer.publicKey)) {
-        // The relayer may only fund rent: as payer of our program's inits or as ATA payer (index 0).
-        const ok = isOurs || (isAta && i === 0);
-        if (!ok) misuse = true;
-      }
-    });
-  }
-  if (misuse) return json({ error: "The relayer can only pay fees and rent; it cannot be used as an account in this transaction." }, 400);
-  if (owners.size === 0) return json({ error: "The transaction must be signed by the wallet that owns the accounts." }, 400);
-  for (const o of owners) if (!allow(`relay-owner:${o}`, 12, 0.2)) return json({ error: "Too many transactions from this wallet. Wait a few seconds." }, 429);
+  // 1. Only allowlisted instructions, and the relayer only as fee payer or as payer of the signer's own USDC account.
+  const policy = checkRelayPolicy(tx, relayer.publicKey, pid, usdcMint());
+  if (!policy.ok) return json({ error: policy.error }, 400);
+  for (const o of policy.owners) if (!allow(`relay-owner:${o}`, 12, 0.2)) return json({ error: "Too many transactions from this wallet. Wait a few seconds." }, 429);
 
   // 2. Owner signatures must already be present and valid.
   tx.partialSign(relayer);
@@ -96,18 +76,59 @@ export async function POST(req: Request) {
 
   const conn = connection();
   try {
-    // 3. Bound the relayer's cost, and stop optional traffic below the reserve.
-    const pre = await conn.getBalance(relayer.publicKey, "confirmed");
+    // 3. Shared budgets (Firestore), the reserve, and a simulation that bounds what the relayer spends.
+    const msg = tx.compileMessage();
+    const [over, pre, feeRes, sim] = await Promise.all([
+      checkLimits(
+        [
+          ...policy.owners.map((o) => ({ key: `relay-w:${o}`, max: 150, windowSec: 3600 })),
+          { key: `relay-ip:${ip}`, max: 600, windowSec: 3600 },
+          { key: "relay-all", max: 6000, windowSec: 3600 },
+        ],
+        req,
+      ),
+      conn.getBalance(relayer.publicKey, "confirmed"),
+      conn.getFeeForMessage(msg, "confirmed"),
+      conn.simulateTransaction(tx, undefined, [relayer.publicKey]),
+    ]);
+    if (over) return json({ error: over.key === "relay-all" ? "The fee relayer is at its hourly budget. Try again in a few minutes." : "This wallet or network has sent a lot of transactions this hour. Try again later." }, 429);
     if (pre < RESERVE_LAMPORTS) return json({ error: RELAYER_LOW_MESSAGE, relayerLow: true }, 503);
-    const sim = await conn.simulateTransaction(tx, undefined, [relayer.publicKey]);
     if (sim.value.err) return json({ error: await explain(sim.value.logs, sim.value.err), logs: sim.value.logs?.slice(-8) }, 400);
-    const post = sim.value.accounts?.[0]?.lamports;
-    if (typeof post === "number" && pre - post > MAX_RELAYER_SPEND_LAMPORTS) return json({ error: "This transaction would cost the relayer more than it pays for." }, 400);
+    const fee = feeRes.value ?? 0;
+    if (!feeRes.value) return json({ error: "The transaction expired before it was sent. Try again." }, 400);
+
+    // Rent the relayer may pay: one USDC account per wallet, ever, and only when it does not exist yet.
+    let allowedRent = 0;
+    if (policy.ataCreates.length) {
+      const infos = await conn.getMultipleAccountsInfo(
+        policy.ataCreates.map((a) => new PublicKey(a.ata)),
+        "confirmed",
+      );
+      const missing = policy.ataCreates.filter((_, i) => !infos[i]);
+      if (missing.length) {
+        ataRent ??= await conn.getMinimumBalanceForRentExemption(ATA_SPACE);
+        for (const m of missing) {
+          if (!(await claimOnce(`relay-ata:${m.owner}`, req))) return json({ error: "The relayer already paid for this wallet's USDC account once. Pay its rent from the wallet this time." }, 400);
+        }
+        allowedRent = missing.length * ataRent;
+      }
+    }
+    let post = sim.value.accounts?.[0]?.lamports;
+    if (typeof post !== "number") return json({ error: "Devnet did not return the simulation result. Try again." }, 503);
+    let spend = pre - post;
+    if (spend > fee + allowedRent) {
+      // Another relayed transaction may have landed between the two reads: measure once more, back to back.
+      const pre2 = await conn.getBalance(relayer.publicKey, "confirmed");
+      const sim2 = await conn.simulateTransaction(tx, undefined, [relayer.publicKey]);
+      post = sim2.value.accounts?.[0]?.lamports ?? 0;
+      spend = sim2.value.err ? Infinity : pre2 - post;
+    }
+    if (spend > fee + allowedRent) return json({ error: "This transaction would cost the relayer more than the network fee." }, 400);
 
     // 4. Send and confirm.
     const signature = await conn.sendRawTransaction(tx.serialize(), { skipPreflight: true, maxRetries: 3 });
     const bh = await conn.getLatestBlockhash("confirmed");
-    const conf = await conn.confirmTransaction({ signature, blockhash: tx.recentBlockhash, lastValidBlockHeight: bh.lastValidBlockHeight }, "confirmed");
+    const conf = await conn.confirmTransaction({ signature, blockhash: tx.recentBlockhash!, lastValidBlockHeight: bh.lastValidBlockHeight }, "confirmed");
     if (conf.value.err) {
       const t = await conn.getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }).catch(() => null);
       return json({ error: await explain(t?.meta?.logMessages, conf.value.err), signature }, 400);

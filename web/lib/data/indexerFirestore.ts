@@ -158,7 +158,7 @@ const STATS_CHUNK = 30 * 86400;
 
 type Pt = { t: number };
 
-/** Answers one indexer route (premium, activity, candles, stats, event-stats, leaderboard, bots) from Firestore. */
+/** Answers one indexer route (premium, activity, candles, stats, event-stats, leaderboard, bots, model) from Firestore. */
 export async function firestoreIndexer(route: string, q: URLSearchParams, req?: Request): Promise<unknown> {
   const now = Math.floor(Date.now() / 1000);
   const to = Math.min(int(q.get("to"), now), now + 60);
@@ -198,10 +198,14 @@ export async function firestoreIndexer(route: string, q: URLSearchParams, req?: 
       const bucket = q.get("bucket") === "1h" ? "1h" : "1d";
       const from = Math.max(int(q.get("from"), to - 60 * 86400), to - 400 * 86400);
       const ids = bucket === "1d" ? ["iff_stats/daily"] : chunks(from, to, STATS_CHUNK, 16).map((c) => `iff_stats/hourly_${c}`);
-      const docs = await readJsonDocs<{ points: Pt[] }>(ids, req);
+      const [docs, [summary]] = await Promise.all([
+        readJsonDocs<{ points: Pt[] }>(ids, req),
+        readJsonDocs<{ uniqueWallets: number; uniqueBots: number; uniquePeople: number; activeWallets24h?: number; activePeople24h?: number }>(["iff_stats/summary"], req),
+      ]);
       const points = docs.flatMap((d) => d?.points ?? []).filter((p) => p.t >= from - 86400 && p.t <= to);
       points.sort((a, b) => a.t - b.t);
-      return { points };
+      // lifetime distinct wallets (each counted once); per-bucket `wallets` must not be summed
+      return { points, ...(summary ? { uniqueWallets: summary.uniqueWallets, uniqueBots: summary.uniqueBots, uniquePeople: summary.uniquePeople, activeWallets24h: summary.activeWallets24h ?? null, activePeople24h: summary.activePeople24h ?? null } : {}) };
     }
     case "event-stats": {
       const [d] = await readJsonDocs<{ rows: unknown[] }>(["iff_event_stats/all"], req);
@@ -216,6 +220,23 @@ export async function firestoreIndexer(route: string, q: URLSearchParams, req?: 
       const [d] = await readJsonDocs<{ rows: unknown[] }>(["iff_bots/all"], req);
       return { rows: d?.rows ?? [] };
     }
+    case "model": {
+      // the bots' fair-value model per event (keeper/src/model): ?event=ID for one, none for the summary of open events
+      const evRaw = q.get("event");
+      if (evRaw === null || evRaw === "") {
+        const [d] = await readJsonDocs<{ rows: unknown[] }>(["iff_model/all"], req);
+        return { rows: d?.rows ?? [] };
+      }
+      const [d] = await readJsonDocs<Record<string, unknown>>([`iff_model/${int(evRaw, -1)}`], req);
+      return { model: d ?? null };
+    }
   }
   throw new Error("Unknown indexer route.");
+}
+
+/** Shared with server-side writers (rate limits): an access token and the documents root. */
+export const firestoreToken = (req?: Request) => gtoken(req);
+export const FIRESTORE_DOCS = { api: API, root: ROOT, project: PROJECT } as const;
+export function firestoreTokenReset() {
+  token = null;
 }

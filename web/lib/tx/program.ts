@@ -41,7 +41,7 @@ let prog: Program | null = null;
 export function rpcConnection(): Connection {
   if (!conn) {
     const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
-    conn = new Connection(`${origin}/api/rpc`, { commitment: "confirmed" });
+    conn = new Connection(`${origin}/api/rpc/devnet`, { commitment: "confirmed" });
   }
   return conn;
 }

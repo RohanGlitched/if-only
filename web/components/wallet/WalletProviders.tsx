@@ -64,8 +64,8 @@ export function usePractice(): PracticeCtx {
 
 export function WalletProviders({ children }: { children: React.ReactNode }) {
   const endpoint = useMemo(() => {
-    if (typeof window === "undefined") return "http://localhost/api/rpc";
-    return `${window.location.origin}/api/rpc`;
+    if (typeof window === "undefined") return "http://localhost/api/rpc/devnet";
+    return `${window.location.origin}/api/rpc/devnet`;
   }, []);
   // Wallet Standard wallets (Solflare, Phantom, Backpack) register themselves; no adapters needed.
   const wallets = useMemo(() => [], []);

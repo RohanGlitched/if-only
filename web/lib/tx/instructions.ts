@@ -63,13 +63,12 @@ export async function buildInstructions(a: Action, ownerStr: string): Promise<Tr
   };
 
   if (a.kind === "land") {
-    // Permissionless crank run for the owner. The relayer cranks (and pays rent if the owner's
-    // Reality account is new); the owner is added as a signer so the landing is clearly theirs.
-    const relayer = await relayerPubkey();
+    // Permissionless crank run by the owner: the owner pays rent if its Reality account is new.
+    // The relayer only pays the fee; it is never an account in our instructions.
     const ix: TransactionInstruction = await methods()
       .land()
       .accountsPartial({
-        cranker: relayer,
+        cranker: owner,
         config: configPda(),
         event: eventPda(eventId),
         acct,
@@ -83,7 +82,6 @@ export async function buildInstructions(a: Action, ownerStr: string): Promise<Tr
         systemProgram: SystemProgram.programId,
       })
       .instruction();
-    ix.keys.push({ pubkey: owner, isSigner: true, isWritable: false });
     return [cu(300_000), ix];
   }
 
