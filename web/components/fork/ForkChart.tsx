@@ -939,13 +939,34 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(
         ctx.font = `600 12px ${c.font}`;
         const tw = Math.min(g.x1 - g.x0 - 8, Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width, line3 ? ctx.measureText(line3).width : 0) + 24);
         const ph = line3 ? 58 : 44;
-        const bx = Math.max(g.x0 + 4, Math.min(g.x1 - tw - 4, cx - tw / 2));
-        // the readout sits at the top or the bottom of the plot, whichever is clear of both branches here
-        const yA = branchYAt(g, 0, x);
-        const yB = branchYAt(g, 1, x);
-        const cands = [g.y0 + 4, g.y1 - ph - 4, cy + R + 6, cy - R - ph - 6].filter((t) => t >= g.y0 + 2 && t + ph <= g.y1 - 2);
-        const clear = (t: number) => Math.min(...[yA, yB].map((yy) => (yy < t ? t - yy : yy > t + ph ? yy - (t + ph) : -1)));
-        const by = cands.length ? cands.reduce((a, b) => (clear(b) > clear(a) ? b : a)) : g.y0 + 4;
+        // the readout goes where it covers neither branch nor the lens: try the top and bottom of the future region,
+        // left, centred on the lens and right, and next to the lens; keep the spot with the most room
+        const clampX = (v: number) => Math.max(g.x0 + 4, Math.min(g.x1 - tw - 4, v));
+        const xs = [clampX(cx - tw / 2), clampX(g.xNow + 8), clampX(g.x1 - tw - 4)];
+        const ys = [g.y0 + 4, g.y1 - ph - 4, cy + R + 6, cy - R - ph - 6].filter((t) => t >= g.y0 + 2 && t + ph <= g.y1 - 2);
+        const room = (bx0: number, by0: number) => {
+          let best = Infinity;
+          for (const f of [0, 0.25, 0.5, 0.75, 1]) {
+            const sx = Math.max(g.xNow, Math.min(g.x1, bx0 + tw * f));
+            for (const yy of [branchYAt(g, 0, sx), branchYAt(g, 1, sx)]) best = Math.min(best, yy < by0 ? by0 - yy : yy > by0 + ph ? yy - (by0 + ph) : -40);
+          }
+          // the lens itself: distance from its centre to the box, minus its radius
+          const dx = Math.max(bx0 - cx, 0, cx - (bx0 + tw));
+          const dy = Math.max(by0 - cy, 0, cy - (by0 + ph));
+          return Math.min(best, Math.hypot(dx, dy) - R);
+        };
+        let bx = xs[0];
+        let by = ys[0] ?? g.y0 + 4;
+        let bestRoom = -Infinity;
+        for (const yy of ys)
+          for (const xx of xs) {
+            const r = room(xx, yy);
+            if (r > bestRoom + 0.5) {
+              bestRoom = r;
+              bx = xx;
+              by = yy;
+            }
+          }
         ctx.globalAlpha = L.r > 0.85 ? 1 : Math.max(0, (L.r - 0.6) / 0.25);
         ctx.fillStyle = c.light ? "#ffffff" : c.surface;
         ctx.strokeStyle = rgba(col, 0.6);
