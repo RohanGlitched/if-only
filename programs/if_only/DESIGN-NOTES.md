@@ -47,14 +47,14 @@ The tests check all of this after every step of a seeded 240-step fuzz. They als
 - Oracles may be passed read-only. The program then uses the newer of the cache and the Pyth account without writing, so trades do not have to write-lock the shared Oracle PDAs.
 - **Staleness on devnet is set to 600 s.** The sponsored devnet PriceUpdateV2 accounts lag: ETH was 3–5 minutes old in repeated checks and BTC up to ~90 s. At 120 s, ETH trades would fail most of the time. The keeper can push fresher Full-verified updates into its own Pyth price-feed shard and point oracles at them with `set_oracle`. After that, `set_params` can set `max_staleness` back to 120.
 - **Resolution (v2).** `resolve_oracle` takes an optional remaining account: any Full-verified PriceUpdateV2 for the condition feed, owned by the Pyth receiver, with `prev_publish_time < resolve_ts ≤ publish_time`. Only one Pyth update meets that rule (the first at or after `resolve_ts`), so nobody can choose the resolution price. Posting it needs that update from Hermes, and Hermes now requires an API key.
-- Without that account, it falls back to the oracle history: the earliest sample with `resolve_ts ≤ ts ≤ resolve_ts + 300`. The keeper calls `sample` every ~10 s. This fallback still leaves whoever samples first a few seconds of choice, so it is the weaker path.
+- Without that account, it falls back to the oracle history: the earliest sample with `resolve_ts ≤ ts ≤ resolve_ts + 300`. **v3:** this fallback opens only at `resolve_ts + 300` (`RESOLVE_FALLBACK_DELAY`), so for five minutes only the canonical update resolves and it always wins the race. The fallback is deterministic once open (the earliest sample, whoever cranks). The keeper has no Hermes key, so it resolves through the fallback at +300 s; the residual choice is which Pyth update is recorded first after `resolve_ts` (the keeper samples every ~10 s), and anyone holding the canonical update overrides it inside the window.
 - If no sample exists, the admin may `resolve_manual` an oracle event, but only once `resolve_ts + 3600` has passed.
 - With 5 s minimum spacing and a 10 s keeper, the 128-sample ring covers about 20 minutes, so resolve promptly.
 
 **Margin**
 - Reality uses its own margins, `im_bps_reality` = 500 and `mm_bps_reality` = 250 (20x), in line with "20x after landing". Event worlds use `im_bps` = 1000 and `mm_bps` = 500 (10x).
 - The IM check and the vault guard apply only to trades that are not risk-reducing. A trade is risk-reducing when `|new| ≤ |old|` and the sign does not change.
-- The premium cap rejects a trade only if `|new skew|` is above the cap and larger than `|old skew|`, so trades that reduce imbalance always pass. Liquidations ignore the cap.
+- The premium cap rejects a trade only if `|new skew|` is above the cap and larger than `|old skew|`, so trades that reduce imbalance always pass. **v3:** risk-reducing trades and liquidations are never blocked by the cap, so a minority position can always exit.
 - **Margin (v2).** Positions are valued two ways:
   - exit: the fill price for closing the full size now, `fill(S, skew, −size)`;
   - oracle: `S`, with the closing impact `Σ notional·|size|/(2·skew_scale)`.
@@ -86,7 +86,7 @@ The tests check all of this after every step of a seeded 240-step fuzz. They als
 - `p0` is 6dp (500_000 = 50%) and must be within 1%–99%. `l0` is in USD 6dp. The seeded reserves must fit inside `alloc`.
 
 **Liquidation**
-- Every position in the world is closed at fill prices (skew premium included). A close that would push |skew| past the premium cap is cut to what fits (a partial liquidation), unless the account's oracle equity is already negative. If nothing fits, the call fails with `LiquidationCapped`.
+- **v3:** every position in the world is closed in full at the oracle price (no skew premium, no premium cap). v2 closed at fill prices and cut closes to the cap, which locked minority positions and let a push before the liquidation set its fill. See "Program v3" below for the choice.
 - A liquidator account that has already landed gets no reward, and its share stays with the world vault.
 - The penalty is `liq_penalty_bps` × the notional closed, capped at the account's remaining balance.
 - `liq_caller_pct` (20%) of the penalty goes to the caller as conditional dollars of the same world in the caller's own `WorldAccount` for that event. The rest goes to the world vault.
@@ -148,6 +148,36 @@ The tests check all of this after every step of a seeded 240-step fuzz. They als
 - `set_guards` (v2) sets the fields carved out of Config's padding: `max_staleness_risk`, `max_conf_bps`, `max_alloc_keeper` and `resolver_allow`. Zero means the default.
 - v2 kept every account size: new fields use the old `padding` bytes, and zero means "old behaviour or default". New error codes are appended after `WrongTokenProgram`.
 - Admin powers have no timelock: `set_params`, `set_oracle`, the admin fallback resolutions and `slash_bond`. This is a trust assumption of the devnet deployment.
+
+## Program v3 (pass after judging round 2)
+
+Account sizes are unchanged again: new fields use padding (`WorldAccount.rent_payer`; `Event.last_risk_slot`, `last_liq_slot`; `Config.min_free_bps`, `swap_fee_ramp_pct`, `swap_fee_max_bps`, `swap_cutoff_min`), zero means the old behaviour, error codes 6082–6088 are appended, and emitted events only gain trailing fields. Every v2 instruction keeps its accounts and arguments except `close_account` (an optional remaining account) and `set_guards` (four more fields).
+
+**Sponsored rent (R2-security fix 1).**
+- `open_account_v2` has a separate `payer` signer (the fee relayer), recorded in `rent_payer`. `land_v2` does the same for the owner's Reality account; plain `land` records the cranker (the keeper after the owner window). `open_account` records the owner.
+- `close_account` refunds the rent only to `rent_payer` (remaining account 0 when it is not the owner), so a Sybil wallet cannot open sponsored accounts and pull the rent out. `reclaim_rent` lets the payer close an empty or landed account it paid for, so rent left in abandoned accounts is not lost.
+- The web relay allows the relayer only as the `payer` of these two instructions, counts the rent in its spend bound, and caps it per wallet (12/h), per IP (40/h) and globally (400/h). The faucet sends no SOL to v3 clients. A wallet with 0 SOL can open, split, swap, trade, merge and land.
+
+**Liquidation (R2-risk fix 1, security fix 2).** Two designs were considered:
+- Transfer the position to the liquidator at oracle ∓ a discount (skew unchanged). Safest for the LP, but the liquidator must post margin in that world and then manage the position, and the keeper's liquidator holds no balance in event worlds. Too much new keeper risk for this pass.
+- **Chosen:** close in full at the oracle price minus the penalty, Synthetix-style. The fill cannot be moved by trading, the cap cannot block it, and the trigger (oracle equity < MM + impact) and the close use the same price, so a liquidatable account is closed at the equity the trigger saw. The world vault takes the skew change.
+- Same-slot guards: a liquidation fails (`LiquidationSameSlot`) in a slot where any risk-increasing trade touched one of its markets, and no trade in a market may follow a liquidation there in the same slot (`TradeAfterLiquidation`). A push, liquidate and unwind cannot share a transaction or a bundle.
+- Residual: an attacker can still push the skew in one slot, liquidate in the next and unwind in a third, taking about `Q·S·V/ss` from the world vault (V the liquidated size, Q the push, Q + V within the cap). Between the slots the pushed premium is open to every other trader, and the attacker carries the oracle risk. The position-transfer design removes this and is the next step.
+- A minority position can also choose liquidation over a normal close to skip the exit premium, but only after losing its margin down to MM plus impact, and it pays the penalty.
+
+**Slippage (R2-risk fix 2).** `trade_v2(world, market, size, worst_price)` bounds the fill by the worst acceptable price (highest for a buy, lowest for a sell). The web app computes it from the program's fill at signing plus the user's tolerance (75 bps on the ticket, 100 bps for closes), with `perp.worstPrice` in the SDK. `trade` (bps from the pre-trade mark) stays for old clients and is still sandwichable; the web uses `trade_v2` only.
+
+**Resolution (fix 4).** See Prices above: fallback only from `resolve_ts + 300`, earliest sample.
+
+**Landing (fixes 5 and 6).**
+- An account with no positions and a balance under $1 (`LAND_DUST`), whose owner has no Reality account yet, lands without one: the dust goes to the event vault ledger (`Landed.dust_swept`). The cranker never pays rent for dust, and sponsored rent always goes back to its payer.
+- Creator-funded events: at landing, positions are cash-settled at the oracle inside the event, against the creator's ledger (`Landed.settled_n`, `settled_pnl`), and only cash lands. Reality's LP vault never inherits their pnl, and the landing guard no longer counts a creator-funded vault ledger as Reality backing. Remaining accounts for such a land are the event's own price accounts. `max_alloc_public` stays 0.
+
+**Extras.**
+- Risk-increasing trades require fresh prices for every market with a position in that world, not just the traded one.
+- `Liquidated.haircut` and `Landed.haircut` (with `Traded.haircut`) show profit the vault could not pay.
+- `min_free_bps` (devnet: 10%): vault-funded allocations (`create_event` by admin or keeper, `vault_allocate`) must leave `free_usdc ≥ min_free_bps × book`. The keeper tops the vault up to the floor before creating an event.
+- Swap fee ramp (R2-business fix 1, devnet: base 30 bps, `swap_fee_ramp_pct` 200, max 90 bps): `fee = base·(1 + ramp/100 · elapsed/life)`, capped. `swap_cutoff_min` (devnet: 300 s) is the shortest lead between the oracle-event swap cut-off and `resolve_ts`. The SDK mirrors both (`swapFeeAt`, `swapCutoff(event, minLead)`); quotes must pass `swapFeeAt(...)` as the fee.
 
 ## Build and test
 
