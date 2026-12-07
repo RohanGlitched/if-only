@@ -8,7 +8,11 @@
  * - each network (IP): 10 per hour, generous because judges in one room share an IP;
  * - everyone: 300 mints and 20 SOL top-ups per hour.
  * The SOL top-up is the exact rent for RELAYER_POLICY.rentAccounts world accounts, once per wallet ever.
+ * After a mint, the wallet's network is recorded as a keyed hash (never the IP) in Firestore iff_wallet_meta/{wallet},
+ * so the indexer can tell the team's own test wallets from people (iff_config/teamIpHashes).
  */
+import { createHmac } from "crypto";
+import { after } from "next/server";
 import { LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import {
   createAssociatedTokenAccountIdempotentInstruction,
@@ -20,6 +24,7 @@ import {
 import { clientIp, connection, faucetKeypair, json, relayerKeypair, usdcMint, RELAYER_LOW_MESSAGE, RELAYER_POLICY, RENT_SKIPPED_NOTICE } from "@/lib/server/env";
 import { allow } from "@/lib/server/rateLimit";
 import { checkLimits, claimOnce, refund, type Limit } from "@/lib/server/limits";
+import { FIRESTORE_DOCS, firestoreIndexerOn, firestoreToken } from "@/lib/data/indexerFirestore";
 import idl from "@/lib/idl/if_only.json";
 
 export const dynamic = "force-dynamic";
@@ -49,6 +54,35 @@ function worldAccountSpace(): number {
 }
 let rentNeed: number | null = null;
 const RENT_ONCE = (w: string): Limit => ({ key: `rent-w:${w}`, max: 1, windowSec: 365 * 86400 });
+
+/** HMAC-SHA256 of the client IP keyed with the faucet key's secret: comparable to iff_config/teamIpHashes, not reversible. */
+const ipHash = (ip: string, key: Uint8Array) => createHmac("sha256", Buffer.from(key)).update(ip).digest("hex").slice(0, 32);
+
+/** Adds the IP hash to iff_wallet_meta/{wallet} (array union). Best effort: never fails the faucet. */
+async function recordWallet(wallet: string, hash: string, req: Request) {
+  if (!firestoreIndexerOn()) return;
+  const name = `${FIRESTORE_DOCS.root}/iff_wallet_meta/${wallet}`;
+  const now = String(Math.floor(Date.now() / 1000));
+  await fetch(`${FIRESTORE_DOCS.api}/${FIRESTORE_DOCS.root}:commit`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${await firestoreToken(req)}`, "content-type": "application/json", "x-goog-user-project": FIRESTORE_DOCS.project },
+    body: JSON.stringify({
+      writes: [
+        {
+          update: { name, fields: { wallet: { stringValue: wallet }, source: { stringValue: "faucet" }, lastAt: { integerValue: now } } },
+          updateMask: { fieldPaths: ["wallet", "source", "lastAt"] },
+          updateTransforms: [
+            { fieldPath: "ipHashes", appendMissingElements: { values: [{ stringValue: hash }] } },
+            { fieldPath: "firstAt", minimum: { integerValue: now } },
+            { fieldPath: "claims", increment: { integerValue: "1" } },
+          ],
+        },
+      ],
+    }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(4000),
+  }).catch(() => null);
+}
 
 export async function POST(req: Request) {
   const authority = faucetKeypair();
@@ -84,7 +118,7 @@ export async function POST(req: Request) {
       over.key.startsWith("faucet-w:")
         ? `This wallet got practice USDC in the last 30 minutes. You can ask again in ${mins} min.`
         : over.key.startsWith("faucet-ip:")
-          ? `This network has used the faucet 10 times this hour. It resets in ${mins} min.`
+          ? `This network has used the faucet ${over.max} times this hour. It resets in ${mins} min.`
           : `The faucet has sent its hourly budget. It resets in ${mins} min.`;
     return json({ error, retryAfter: wait }, 429);
   }
@@ -130,6 +164,8 @@ export async function POST(req: Request) {
     const signature = await conn.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
     const conf = await conn.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
     if (conf.value.err) throw new Error("The mint transaction failed on devnet.");
+    const hash = ipHash(ip, authority.secretKey);
+    after(() => recordWallet(w, hash, req).catch(() => {}));
     const usdc = await conn
       .getTokenAccountBalance(ata, "confirmed")
       .then((b) => Number(b.value.uiAmount ?? 0))

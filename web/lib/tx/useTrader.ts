@@ -140,6 +140,59 @@ export class CancelledError extends Error {
   }
 }
 
+/** Thrown when the faucet's hourly or per-wallet limit is used up: a wait, not a failure. */
+export class RateLimitedError extends Error {
+  constructor(
+    message: string,
+    public retryAfterS: number,
+  ) {
+    super(message);
+    this.name = "RateLimitedError";
+  }
+}
+
+/** When the faucet answers again for this browser (ms since epoch), shared by every faucet button on the page. */
+const faucetWait = {
+  until: 0,
+  listeners: new Set<() => void>(),
+  set(untilMs: number) {
+    this.until = untilMs;
+    try {
+      sessionStorage.setItem("ifonly:faucet-until", String(untilMs));
+    } catch {}
+    this.listeners.forEach((l) => l());
+  },
+  load() {
+    try {
+      const v = Number(sessionStorage.getItem("ifonly:faucet-until") ?? 0);
+      if (v > this.until) this.until = v;
+    } catch {}
+    return this.until;
+  },
+};
+
+/** Seconds until the faucet can be asked again (0 when it can), ticking once a second. */
+export function useFaucetCooldown(): number {
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    const tick = () => setLeft(Math.max(0, Math.ceil((faucetWait.load() - Date.now()) / 1000)));
+    tick();
+    faucetWait.listeners.add(tick);
+    const id = setInterval(tick, 1000);
+    return () => {
+      faucetWait.listeners.delete(tick);
+      clearInterval(id);
+    };
+  }, []);
+  return left;
+}
+
+/** "23:00" for a faucet countdown. */
+export function waitClock(s: number): string {
+  const m = Math.floor(s / 60);
+  return `${m}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+}
+
 /** Runs actions for the active account with toasts. Returns the signature or null. */
 export function useTrader() {
   const { mode, snapshot } = useData();
@@ -196,6 +249,13 @@ export function useTrader() {
       } catch (e) {
         if (e instanceof CancelledError || (e instanceof Error && e.name === "CancelledError")) {
           update(id, { tone: "info", title: `Cancelled in ${acct.label}`, body: "Nothing was sent." });
+          return null;
+        }
+        if (e instanceof RateLimitedError || (e instanceof Error && e.name === "RateLimitedError")) {
+          const wait = (e as RateLimitedError).retryAfterS ?? 0;
+          if (wait > 0) faucetWait.set(Date.now() + wait * 1000);
+          const mins = Math.max(1, Math.ceil(wait / 60));
+          update(id, { tone: "info", title: wait > 0 ? `Practice USDC resets in ${mins} min` : "Practice USDC is resting", body: e.message, duration: 10_000 });
           return null;
         }
         const msg = e instanceof Error ? e.message : "Something went wrong. Try again.";
