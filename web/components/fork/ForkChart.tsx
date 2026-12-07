@@ -944,16 +944,24 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(
         const clampX = (v: number) => Math.max(g.x0 + 4, Math.min(g.x1 - tw - 4, v));
         const xs = [clampX(cx - tw / 2), clampX(g.xNow + 8), clampX(g.x1 - tw - 4)];
         const ys = [g.y0 + 4, g.y1 - ph - 4, cy + R + 6, cy - R - ph - 6].filter((t) => t >= g.y0 + 2 && t + ph <= g.y1 - 2);
+        // score: how many points along the box a branch crosses it (fewer is better), then the room left
         const room = (bx0: number, by0: number) => {
-          let best = Infinity;
-          for (const f of [0, 0.25, 0.5, 0.75, 1]) {
-            const sx = Math.max(g.xNow, Math.min(g.x1, bx0 + tw * f));
-            for (const yy of [branchYAt(g, 0, sx), branchYAt(g, 1, sx)]) best = Math.min(best, yy < by0 ? by0 - yy : yy > by0 + ph ? yy - (by0 + ph) : -40);
+          let hits = 0;
+          let gap = Infinity;
+          for (let k = 0; k <= 10; k++) {
+            const sx = Math.max(g.xNow, Math.min(g.x1, bx0 + (tw * k) / 10));
+            for (const yy of [branchYAt(g, 0, sx), branchYAt(g, 1, sx)]) {
+              const d = yy < by0 - 4 ? by0 - yy : yy > by0 + ph + 4 ? yy - (by0 + ph) : -1;
+              if (d < 0) hits++;
+              else gap = Math.min(gap, d);
+            }
           }
           // the lens itself: distance from its centre to the box, minus its radius
           const dx = Math.max(bx0 - cx, 0, cx - (bx0 + tw));
           const dy = Math.max(by0 - cy, 0, cy - (by0 + ph));
-          return Math.min(best, Math.hypot(dx, dy) - R);
+          const lensGap = Math.hypot(dx, dy) - R;
+          if (lensGap < 0) hits += 6;
+          return -hits * 1000 + Math.min(gap, 200, Math.max(0, lensGap));
         };
         let bx = xs[0];
         let by = ys[0] ?? g.y0 + 4;
