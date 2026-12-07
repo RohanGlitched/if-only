@@ -27,6 +27,7 @@ export function HeroChart({ worlds, initialHistory }: { worlds: HeroWorlds; init
       status={OPEN}
       symbol={worlds.m.symbol}
       worldLabels={{ yes: "YES", no: "NO" }}
+      endLabel={`Resolves ${new Date(worlds.resolveTs * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" })} UTC`}
       revealMs={900}
       heroRevealDelayMs={performance.now() < 1500 * slowmo() ? Math.max(0, 300 - performance.now() / slowmo()) : 0}
       ariaLabel={`${worlds.question} ${worlds.m.symbol} is ${usd(worlds.m.spot)} today. If YES, ${usd(worlds.m.cYes)}; if NO, ${usd(worlds.m.cNo)}. Odds of YES ${odds(worlds.p)}.`}

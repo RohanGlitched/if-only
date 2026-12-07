@@ -62,7 +62,7 @@ export function JustResolved({ initial }: { initial: Snapshot | null }) {
           <span className="text-ink">Just resolved</span>
           <span className="num">{ago(Math.max(1, nowSec - at))}</span>
         </div>
-        <p className="min-w-0 flex-1 text-sm text-ink-2 md:truncate">
+        <p className="min-w-0 flex-1 text-sm text-pretty text-ink-2 md:line-clamp-2">
           <span className="text-ink">{ev.question}</span>{" "}
           <span className={w === 0 ? "text-yes-ink" : "text-no-ink"}>{w === 0 ? "YES" : "NO"} happened</span>
           {ev.resolvedPrice ? <span className="num">, {happened.split(" ")[0]} settled at {usd(ev.resolvedPrice)}</span> : null}
@@ -71,7 +71,7 @@ export function JustResolved({ initial }: { initial: Snapshot | null }) {
         <div className="flex shrink-0 items-center gap-4">
           <div className="relative h-7 w-[220px] max-md:flex-1">
             <Collapse key={playKey ?? "idle"} p={pBefore ?? 0.5} winner={w} playKey={playKey} className="h-full w-full" rounded={999} />
-            <span className="pointer-events-none absolute inset-0 flex items-center justify-between px-3 text-[11px] font-semibold" aria-hidden="true">
+            <span className="pointer-events-none absolute inset-0 flex items-center justify-between px-3 text-xs font-semibold" aria-hidden="true">
               <span className="text-yes-ink">YES</span>
               <span className="text-no-ink">NO</span>
             </span>

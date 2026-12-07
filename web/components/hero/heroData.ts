@@ -1,9 +1,7 @@
 /** Pure helpers that turn a snapshot into what the split hero shows. Shared by the server render and the client. */
 import type { EventView, MarketView } from "@/lib/data/derive";
-import { heroMarket } from "@/lib/hero";
+import { heroMarket, rankHero } from "@/lib/hero";
 import { worldPhrases } from "@/lib/copy";
-
-const MIN_RUNWAY = 6 * 3600;
 
 export interface HeroWorlds {
   eventId: number;
@@ -20,16 +18,9 @@ export interface HeroWorlds {
   resolveTs: number;
 }
 
-/** Open events the hero can feature, best first: at least six hours to run, flagship events first. */
+/** Open events the hero can feature, best first (see rankHero: believable world gaps first). */
 export function heroCandidates(views: EventView[], now: number, flagship: number[] = []): EventView[] {
-  const flag = new Set(flagship);
-  const open = views.filter((v) => v.event.id !== 0 && v.event.status === "open" && v.tradable && v.pAmm != null);
-  const runway = open.filter((v) => v.event.resolveTs - now > MIN_RUNWAY);
-  const pool = runway.length ? runway : open;
-  return pool
-    .map((v) => ({ v, ...heroMarket(v) }))
-    .sort((a, b) => b.impact - a.impact || Number(flag.has(b.v.event.id)) - Number(flag.has(a.v.event.id)) || b.v.volume - a.v.volume)
-    .map((x) => x.v);
+  return rankHero(views, now, flagship);
 }
 
 export function heroWorlds(v: EventView, now: number): HeroWorlds | null {

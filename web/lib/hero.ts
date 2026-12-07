@@ -1,9 +1,15 @@
 /** Which event the landing hero features. Pure, so the server and the browser pick the same one. */
 import type { EventView } from "@/lib/data/derive";
-import { heroHeadline } from "@/lib/copy";
+import { heroHeadline, worldsTraded } from "@/lib/copy";
 
-/** The hero never features an event that resolves within six hours (no flash events). */
+/** The hero prefers events with at least six hours to run (no flash events). */
 const MIN_RUNWAY = 6 * 3600;
+/** If nothing believable has six hours, an event with an hour to run will do. */
+const SHORT_RUNWAY = 3600;
+/** A world gap larger than this (fraction of spot) reads as implausible on a first look. */
+export const PLAUSIBLE_MAX = 0.08;
+/** Below this the two worlds look the same, which shows nothing. */
+const VISIBLE_MIN = 0.002;
 
 export interface HeroPick {
   eventId: number;
@@ -12,13 +18,16 @@ export interface HeroPick {
   back: string;
 }
 
-/** Index of the market with the largest |impact|, skipping the event's own condition asset. */
+/**
+ * Index of the market with the largest |impact|, skipping the event's own condition asset. A market where one world
+ * is untraded counts as no impact (the public API's rule): its gap is one world's premium, not the event's.
+ */
 export function heroMarket(v: EventView): { idx: number; impact: number } {
   let idx = -1;
   let best = -1;
   v.markets.forEach((m, i) => {
     if (v.event.cond && m.assetId === v.event.cond.assetId) return;
-    const a = Math.abs(m.impactPct);
+    const a = worldsTraded(m) ? Math.abs(m.impactPct) : 0;
     if (a > best) {
       best = a;
       idx = i;
@@ -28,18 +37,42 @@ export function heroMarket(v: EventView): { idx: number; impact: number } {
 }
 
 /**
- * Among open events with at least six hours to run (else the flagship events), the one whose worlds disagree most
- * (largest |impact|), with the headline sentence that matches its chart.
+ * Open events the hero can feature, best first. A believable world gap (visible, under about 8% of spot) comes
+ * first, largest first: with six hours to run, then with an hour. After those, every other event with six hours
+ * to run, largest gap first; if none is left, the rest of the open events.
  */
-export function pickHero(views: EventView[], now: number, flagship: number[] = []): HeroPick | null {
+export function rankHero(views: EventView[], now: number, flagship: number[] = []): EventView[] {
   const flag = new Set(flagship);
-  const open = views.filter((v) => v.event.id !== 0 && v.event.status === "open");
-  const runway = open.filter((v) => v.tradable && v.event.resolveTs - now > MIN_RUNWAY);
-  const pool = runway.length ? runway : open.filter((v) => flag.has(v.event.id));
-  if (!pool.length) return null;
-  const best = pool
-    .map((v) => ({ v, ...heroMarket(v) }))
-    .sort((a, b) => b.impact - a.impact || Number(flag.has(b.v.event.id)) - Number(flag.has(a.v.event.id)) || b.v.volume - a.v.volume)[0];
-  const h = heroHeadline(best.v.event, best.v.markets[best.idx] ?? null, now);
-  return { eventId: best.v.event.id, marketIdx: best.idx, ...h };
+  const open = views.filter((v) => v.event.id !== 0 && v.event.status === "open" && v.tradable && v.pAmm != null);
+  const scored = open.map((v) => ({ v, ...heroMarket(v), left: v.event.resolveTs - now }));
+  // believable: both worlds priced, a visible gap under about 8%, and two-sided odds (a 1% world shows nothing)
+  const plausible = (x: (typeof scored)[number]) => x.impact >= VISIBLE_MIN && x.impact <= PLAUSIBLE_MAX && x.v.pAmm! >= 0.1 && x.v.pAmm! <= 0.9;
+  const byImpact = (a: (typeof scored)[number], b: (typeof scored)[number]) =>
+    b.impact - a.impact || Number(flag.has(b.v.event.id)) - Number(flag.has(a.v.event.id)) || b.v.volume - a.v.volume;
+  const tiers = [
+    scored.filter((x) => plausible(x) && x.left > MIN_RUNWAY),
+    scored.filter((x) => plausible(x) && x.left > SHORT_RUNWAY && x.left <= MIN_RUNWAY),
+    // then the rest with six hours to run: two-sided odds first, larger gaps first
+    scored.filter((x) => !plausible(x) && x.left > MIN_RUNWAY && x.v.pAmm! >= 0.1 && x.v.pAmm! <= 0.9),
+    scored.filter((x) => !plausible(x) && x.left > MIN_RUNWAY),
+  ];
+  const seen = new Set<number>();
+  const out: EventView[] = [];
+  for (const t of tiers)
+    for (const x of t.sort(byImpact))
+      if (!seen.has(x.v.event.id)) {
+        seen.add(x.v.event.id);
+        out.push(x.v);
+      }
+  if (!out.length) return scored.sort(byImpact).map((x) => x.v);
+  return out;
+}
+
+/** The featured event and market, with the headline sentence that matches its chart. */
+export function pickHero(views: EventView[], now: number, flagship: number[] = []): HeroPick | null {
+  const best = rankHero(views, now, flagship)[0];
+  if (!best) return null;
+  const { idx } = heroMarket(best);
+  const h = heroHeadline(best.event, best.markets[idx] ?? null, now);
+  return { eventId: best.event.id, marketIdx: idx, ...h };
 }
