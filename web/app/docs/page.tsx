@@ -30,7 +30,7 @@ const TOC: TocItem[] = [
 
 export default function DocsPage() {
   return (
-    <div className="mx-auto w-full max-w-[1240px] px-4 md:px-6">
+    <div className="mx-auto w-full max-w-[1280px] px-4 md:px-6">
       <header className="max-w-[760px] pt-12 pb-10 md:pt-16 md:pb-14">
         <h1 className="display text-[31px] text-ink md:text-[39px]">If Only documentation</h1>
         <p className="mt-4 text-base text-ink-2 md:text-lg md:leading-[30px]">

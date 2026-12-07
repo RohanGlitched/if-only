@@ -1,6 +1,7 @@
 import { DocSection, FieldTable, H3, P, UL, LI, Note } from "../Layout";
 import { LiveParams } from "../LiveParams";
 import { C } from "../Code";
+import { Staleness } from "../Live";
 
 const explorer = (a: string) => `https://explorer.solana.com/address/${a}?cluster=devnet`;
 
@@ -34,8 +35,8 @@ export function FeesSection() {
         world that does not happen are void at resolution. That is why the stats page reports expected revenue, <C>p · fees_yes + (1 − p) · fees_no</C>, alongside fees booked.
       </P>
       <P>
-        Anyone can list an event by posting a bond in USDC and naming a resolution source. The bond is returned when the event resolves cleanly, and the creator earns 10% of the event&apos;s fees: this is how the catalogue grows across
-        crypto, macro, sports and elections.
+        Event creators earn 10% of the event&apos;s fees. On chain, a public creator funds their own pool rather than the World Vault and posts a bond in USDC that can be slashed if the event is resolved against its source. During the beta,
+        this site lists events by curation; anyone can propose one on the events page.
       </P>
       <LiveParams />
     </DocSection>
@@ -130,13 +131,22 @@ export function InstructionsSection() {
           { name: "split", type: "Owner", desc: "USDC in, one YES$ and one NO$ out per dollar. On a resolved event or Reality, only the winning world is credited." },
           { name: "merge", type: "Owner", desc: "One of each back to one USDC. Checks margin in each world after the withdrawal." },
           { name: "swap", type: "Owner", desc: "YES$ for NO$ or back through the pm-AMM, with min_out. Stops at close_ts. Checks margin in the paying world." },
-          { name: "trade", type: "Owner", desc: "Opens, adds, reduces or flips a branch perp. Checks oracle freshness (a config value: 120 s in the spec, 600 s on devnet while the sponsored feeds lag), the premium cap, max slippage, initial margin and the vault solvency guard." },
+          {
+            name: "trade",
+            type: "Owner",
+            desc: (
+              <>
+                Opens, adds, reduces or flips a branch perp. Checks oracle freshness (<Staleness />
+                ), the premium cap, max slippage, initial margin and the vault solvency guard.
+              </>
+            ),
+          },
           { name: "liquidate", type: "Anyone", desc: "Closes a world's positions when its equity is below maintenance. Pays the penalty to the vault and a fifth of it to the caller." },
           { name: "resolve_oracle", type: "Anyone", desc: "After resolve_ts: reads the first history sample in [resolve_ts, resolve_ts + 300] and compares it to the threshold." },
           { name: "resolve_manual", type: "Resolver", desc: "After resolve_ts, by the resolver named at creation." },
           { name: "land", type: "Anyone", desc: "Moves an owner's winning-world balance (minus 2 bps) and positions into their Reality account at entry prices." },
           { name: "land_vault", type: "Anyone", desc: "Once every account has landed: moves the vault, protocol and creator balances and the escrow remainder to Reality." },
-          { name: "create_event", type: "Anyone", desc: "Lists an event with markets, a pool seeded at p0 and a vault allocation. Non-admins post the bond." },
+          { name: "create_event", type: "Anyone", desc: "Lists an event with markets and a pool seeded at p0. The admin and keeper may fund it from the vault; a public creator funds the pool and posts a slashable bond." },
           { name: "open_account", type: "Owner", desc: "Creates the trader's WorldAccount for an event." },
           { name: "vault_deposit, vault_withdraw", type: "LP", desc: "Mint or burn vault shares. Withdrawals draw only on free USDC." },
           { name: "claim_fees, claim_bond", type: "Protocol, creator", desc: "Withdraw fee balances from Reality ledgers, and the creator's bond after a clean resolution." },
@@ -147,7 +157,8 @@ export function InstructionsSection() {
         ]}
       />
       <Note>
-        Every instruction that needs a price receives the Pyth account and reads it fresh, so there is no stored price to go stale between trades. If the update is older than the configured limit (600 seconds on devnet, where the sponsored feeds update slowly), the instruction stops instead of using it.
+        Every instruction that needs a price receives the Pyth account and reads it fresh, so there is no stored price to go stale between trades. If the update is older than the configured limit (<Staleness />), the instruction stops
+        instead of using it.
       </Note>
     </DocSection>
   );
@@ -180,7 +191,9 @@ export function OracleSection() {
           The accounts are <C>PriceUpdateV2</C> accounts owned by the Pyth receiver <C>rec5EKMG…LtFJ</C>. The program parses them by hand, requires full Wormhole verification, checks the owner and the feed id, and converts the price to 6
           decimals using the exponent.
         </LI>
-        <LI>A price older than the configured limit (600 seconds on devnet) is rejected.</LI>
+        <LI>
+          A price older than the configured limit is rejected: <Staleness />.
+        </LI>
         <LI>
           Each oracle keeps a ring buffer of the last 128 samples. A new sample is added when the publish time is more than 5 seconds after the last one, during any instruction that reads the price and through the permissionless{" "}
           <C>sample</C> crank.

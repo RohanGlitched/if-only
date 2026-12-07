@@ -1,6 +1,8 @@
 import { DocSection, FieldTable, H3, P, UL, LI, Note } from "../Layout";
 import { C, CodeBlock } from "../Code";
 import { TryRequest } from "../Interactive";
+import { AdminKey, Origin, OriginCode, Staleness, UpgradeAuthority } from "../Live";
+import { REPO_URL, SDK_PATH } from "@/lib/site";
 
 function Endpoint({ path, children }: { path: string; children?: React.ReactNode }) {
   return (
@@ -19,8 +21,8 @@ const IMPACT_EXAMPLE = `{
   "count": 1,
   "impact": [
     {
-      "event_id": 2,
-      "question": "Will the Federal Reserve cut its policy rate at the next FOMC meeting?",
+      "event_id": 8,
+      "question": "Will the Fed raise rates at its December 8–9 meeting?",
       "status": "open",
       "resolve_ts": 1765996200,
       "symbol": "SOL",
@@ -32,7 +34,8 @@ const IMPACT_EXAMPLE = `{
       "p_amm": 0.62,
       "p_perp": 0.586842,
       "gap": -0.033158,
-      "summary": "The market prices YES at +11.40 USD on SOL versus NO."
+      "summary": "The market prices YES at +11.40 USD on SOL versus NO.",
+      "liquidity": "house market makers"
     }
   ]
 }`;
@@ -41,8 +44,8 @@ const EVENT_EXAMPLE = `{
   "generated_at": 1765102800,
   "slot": 401234567,
   "event": {
-    "id": 2,
-    "question": "Will the Federal Reserve cut its policy rate at the next FOMC meeting?",
+    "id": 8,
+    "question": "Will the Fed raise rates at its December 8–9 meeting?",
     "kind": "manual",
     "status": "open",
     "outcome": null,
@@ -77,12 +80,18 @@ export function ImpactApiSection() {
       lede="What is an event worth to an asset? The branch markets answer that in dollars, every second, and the API serves it as data."
     >
       <P>
-        The gap between the YES-world price and the NO-world price is a conditional spread: the market&apos;s estimate of how far the asset moves because of the event. Desks can hedge with it, newsrooms can quote it (for example: the
-        market prices a rate cut at a set number of dollars on SOL), and agents can read it to size trades. Each figure comes with the two implied probabilities, so readers see the odds and the effect side by side.
+        The gap between the YES-world price and the NO-world price is a conditional spread: an estimate of how far the asset moves because of the event. Desks can hedge with it, newsrooms can quote it (for example: SOL is priced
+        a set number of dollars lower if the Fed hikes), and agents can read it to size trades. Each figure comes with the odds, so readers see the chance and the effect side by side.
       </P>
       <UL>
         <LI>
-          <strong className="font-medium text-ink">Impact</strong>: <C>c_yes − c_no</C> in dollars, and as a percent of spot.
+          <strong className="font-medium text-ink">Impact</strong>: <C>c_yes − c_no</C> in dollars, and as a percent of spot. <C>c_yes</C> is the asset&apos;s mark price inside the YES world, <C>mark = spot × (1 + skew / skew_scale)</C>, and{" "}
+          <C>c_no</C> the same in the NO world.
+        </LI>
+        <LI>
+          <strong className="font-medium text-ink">Where the numbers come from today</strong>: on devnet the branch prices and the odds are quoted by house market makers toward a published fair-value model (reference odds from Kalshi
+          and Polymarket for macro events, a lognormal model on Binance volatility for price events). The model for any event is at <C>/api/indexer/model?event=ID</C>. Read the impact as that model, carried by real on-chain trades,
+          until other traders move it.
         </LI>
         <LI>
           <strong className="font-medium text-ink">Odds two ways</strong>: <C>p_amm</C> from the pool and <C>p_perp</C> from the branch prices, with the <C>gap</C> between them.
@@ -92,7 +101,7 @@ export function ImpactApiSection() {
         </LI>
       </UL>
       <Endpoint path="/api/v1/impact" />
-      <P className="mt-0">One row per open event and market. Pass <C>?event=2</C> to get every market of one event, including resolved ones.</P>
+      <P className="mt-0">One row per open event and market. Pass <C>?event=8</C> to get every market of one event, including resolved ones. Markets whose worlds are priced the same return no impact.</P>
       <TryRequest path="/api/v1/impact" />
       <CodeBlock code={IMPACT_EXAMPLE} lang="json" title="Example response (values are illustrative)" />
     </DocSection>
@@ -103,7 +112,9 @@ export function ApiSection() {
   return (
     <DocSection id="api" title="API reference" lede="Public JSON over HTTPS. No key, open CORS, GET only.">
       <UL>
-        <LI>Base URL: the site you are on, for example <C>https://ifonlymarkets.xyz</C>.</LI>
+        <LI>
+          Base URL: the site you are on, <Origin />.
+        </LI>
         <LI>Numbers are plain JSON numbers rounded to 6 decimals: dollars for prices and amounts, 0 to 1 for probabilities, percent for <C>impact_pct</C>. Times are unix seconds.</LI>
         <LI>Responses may be served from a cache for a few seconds. Each one carries <C>generated_at</C> and, when live, the <C>slot</C>.</LI>
         <LI>Errors return a status code and a one-sentence <C>error</C> field that says what to change. Bursts are paced per client and answer 429 with a short wait.</LI>
@@ -117,12 +128,12 @@ export function ApiSection() {
 
       <Endpoint path="/api/v1/events/{id}" />
       <P className="mt-0">One event.</P>
-      <TryRequest path="/api/v1/events/1" />
+      <TryRequest path="/api/v1/events/8" />
       <CodeBlock code={EVENT_EXAMPLE} lang="json" title="Example response (values are illustrative)" />
       <FieldTable
         caption="Event fields"
         fields={[
-          { name: "id", type: "number", desc: "Event id. 0 is Reality." },
+          { name: "id", type: "number", desc: "Event id. 0 is Reality, which has no close time and no impact." },
           { name: "kind", type: "string", desc: "oracle, manual or reality." },
           { name: "status, outcome", type: "string", desc: "open, resolved or landed; outcome is yes, no or null." },
           { name: "close_ts, resolve_ts", type: "number", desc: "When trading in the worlds stops, and when resolution opens." },
@@ -141,28 +152,25 @@ export function ApiSection() {
       />
 
       <H3 id="api-curl">From a terminal</H3>
-      <CodeBlock
-        lang="bash"
-        code={`curl -s https://ifonlymarkets.xyz/api/v1/impact | jq '.impact[] | {symbol, impact_usd, p_amm}'`}
-      />
+      <OriginCode lang="bash" code={`curl -s {origin}/api/v1/impact | jq '.impact[] | {symbol, impact_usd, p_amm}'`} />
     </DocSection>
   );
 }
 
 const SDK_READ = `import { Connection } from "@solana/web3.js";
-import { IfOnlyClient, impliedOdds, eventImpact } from "@ifonly/sdk";
+import { IfOnlyClient, impliedOdds, eventImpact } from "./sdk/src"; // the sdk/ folder of the repo
 
 const connection = new Connection(process.env.SOLANA_RPC_URL!, "confirmed");
 const client = IfOnlyClient.connect(connection); // read-only without a wallet
 
-const event = await client.event(2);
+const event = await client.event(8);
 const odds = impliedOdds(event, 0); // { pAmm, pPerp, gap }
 
 const sol = await client.oracle(0); // asset 0 = SOL, prices in 6 decimals
 const impact = eventImpact(event, 0, BigInt(sol.price.toString()));
 // impact.usd = C_yes - C_no (6 decimals), impact.pct = (C_yes - C_no) / S`;
 
-const SDK_QUOTE = `import { quoteSwap, accountPda, eventPda } from "@ifonly/sdk";
+const SDK_QUOTE = `import { quoteSwap, accountPda, eventPda } from "./sdk/src";
 
 // Exactly what the program's swap computes at this second.
 // dir 0 pays NO$ and receives YES$ (a bet on YES); amounts in 6 decimals.
@@ -171,8 +179,8 @@ const q = quoteSwap(event, 0, 100_000_000n, 30, now);
 // q.amountOut, q.fee, q.pYesBefore, q.pYesAfter, q.avgPrice
 
 // PDAs, if you build instructions yourself
-const eventAddress = eventPda(2);
-const worldAccount = accountPda(2, owner);`;
+const eventAddress = eventPda(8);
+const worldAccount = accountPda(8, owner);`;
 
 const SDK_TRADE = `// A venue adds a conditional world to its existing SOL perp.
 const ixs = [
@@ -195,7 +203,15 @@ export function SdkSection() {
       lede="A TypeScript SDK for reading worlds, quoting trades and building instructions. It lets an existing Solana perp venue offer conditional worlds on its own markets."
     >
       <P>
-        The SDK lives in <C>iff/sdk</C> as <C>@ifonly/sdk</C>. It ships the program IDL, PDA helpers, account decoders, instruction builders, and off-chain copies of the pm-AMM and perp math that match the program&apos;s results.
+        The SDK lives in the{" "}
+        <a href={SDK_PATH} target="_blank" rel="noreferrer" className="link">
+          sdk/ folder of the repo
+        </a>{" "}
+        (it is not on npm yet): clone{" "}
+        <a href={REPO_URL} target="_blank" rel="noreferrer" className="link">
+          the repo
+        </a>{" "}
+        and import from <C>./sdk/src</C>. It ships the program IDL, PDA helpers, account decoders, instruction builders, and off-chain copies of the pm-AMM and perp math that match the program&apos;s results.
       </P>
       <H3 id="sdk-read">Read odds and impact</H3>
       <CodeBlock code={SDK_READ} title="read.ts" />
@@ -267,8 +283,40 @@ export function RisksSection() {
           { name: "Leverage", type: "Trading", desc: "Positions can be liquidated per world when equity falls below 5% maintenance. Up to 10x before an event and 20x after landing." },
           { name: "Landing", type: "Trading", desc: "Landed positions are marked to spot at once. A winning-world position already under maintenance can be liquidated as it lands." },
           { name: "Losing world", type: "Trading", desc: "Balances and positions in the world that does not happen are void. The refund comes from the dollars you kept in the other world." },
-          { name: "Oracle", type: "Prices", desc: "Prices come from Pyth with a 120-second freshness limit. If no fresh price is available, trades wait for one instead of using an old price." },
-          { name: "Manual resolution", type: "Events", desc: "Manual events rely on the resolver named at creation and the source it lists. Oracle events resolve from stored Pyth samples, with no resolver." },
+          {
+            name: "Oracle",
+            type: "Prices",
+            desc: (
+              <>
+                Prices come from Pyth. The program rejects prices older than <Staleness />. If no fresh price is available, the action waits for one instead of using an old price.
+              </>
+            ),
+          },
+          { name: "Price events", type: "Events", desc: "Resolve from Pyth with no resolver: after the resolve time anyone can call resolution, and the program reads the price at that time." },
+          {
+            name: "Macro events",
+            type: "Events",
+            desc: (
+              <>
+                The Fed and CPI events are resolved from their public source by the If Only admin key <AdminKey />. Listings are curated during the beta, and public creators fund their own pools with a slashable bond.
+              </>
+            ),
+          },
+          {
+            name: "Keys",
+            type: "Trust",
+            desc: (
+              <>
+                On devnet the admin key <AdminKey /> sets parameters, resolves macro events, can allow manual price posts and can move vault allocations. The program&apos;s upgrade authority is <UpgradeAuthority />. For mainnet: a
+                multisig with a timelock, and an external audit.
+              </>
+            ),
+          },
+          {
+            name: "House market makers",
+            type: "Liquidity",
+            desc: "On devnet, house market makers quote every market from a published model so there is always a price. Their wallets are labelled on the stats page, and their volume is included in every figure.",
+          },
           { name: "World Vault", type: "Liquidity", desc: "The vault takes the other side of trades in both worlds. Its per-world solvency guard pauses new risk when traders' profits approach its balance." },
           { name: "pm-AMM liquidity", type: "Odds", desc: "Pool depth shrinks toward resolution, so the same trade moves the odds more late in an event. Quotes show the price impact first." },
         ]}
@@ -292,15 +340,15 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "Where do the odds come from?",
-    a: "From two places: the pm-AMM pool that trades YES$ against NO$, and the branch perp prices. Both are shown, with the gap between them.",
+    a: "The headline odds come from the pm-AMM pool that trades YES$ against NO$. The branch perp prices give a second reading, shown as odds from perps once both worlds are priced. On devnet, house market makers quote both from a published model.",
   },
   {
     q: "Who resolves events?",
-    a: "Oracle events resolve themselves from Pyth price history after their resolution time; anyone can submit the call. Manual events are resolved by the resolver named when the event was listed.",
+    a: "Price events resolve themselves from Pyth after their resolution time; anyone can submit the call. The Fed and CPI events are resolved from their public source by the If Only admin key, which is named in Risks and limits.",
   },
   {
     q: "Can I list my own event?",
-    a: "Yes. Post the bond, name a resolution source or an oracle condition, and choose the markets. You earn 10% of the event's fees, and the bond returns after a clean resolution.",
+    a: "You can propose one on the events page. Listings are curated during the beta. On chain, a public creator funds their own pool and posts a bond that can be slashed for a bad resolution, and earns 10% of the event's fees.",
   },
   {
     q: "Do I need devnet SOL?",
