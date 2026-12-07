@@ -7,7 +7,7 @@ export PATH=$HOME/.cargo/bin:$HOME/.local/share/solana/install/active_release/bi
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 DIR="$HOME/iff-build"
 mkdir -p "$DIR/target/deploy"
-rsync -a --delete --exclude target --exclude node_modules --exclude .git --exclude .anchor "$SRC/" "$DIR/"
+rsync -a --delete --exclude target --exclude node_modules --exclude .git --exclude .anchor --exclude web --exclude android "$SRC/" "$DIR/"
 cp "$SRC/keys/if_only-keypair.json" "$DIR/target/deploy/if_only-keypair.json"
 cd "$DIR"
 anchor build "$@" 2>&1 | grep -vE "^\s*(Compiling|Checking|Downloaded|Downloading)" | grep -vE "^warning: unused|^\s*$" | tail -60
