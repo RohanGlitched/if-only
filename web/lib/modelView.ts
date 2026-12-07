@@ -39,7 +39,9 @@ export interface ModelLite {
 
 /** Unwrap `{ model }` or a bare doc; null if it is not a model doc. */
 export function asModel(j: unknown): ModelLite | null {
-  const m = j && typeof j === "object" && "model" in (j as object) ? (j as { model: unknown }).model : j;
+  // the doc itself has a string field "model" (the model's name), so unwrap only an object
+  const inner = j && typeof j === "object" ? (j as { model?: unknown }).model : undefined;
+  const m = inner && typeof inner === "object" ? inner : j;
   return m && typeof m === "object" && "outputs" in (m as object) && "inputs" in (m as object) ? (m as ModelLite) : null;
 }
 
@@ -198,13 +200,13 @@ export function macroVerdict(model: unknown, asset?: string): MacroVerdict | nul
   const days = (h.why ?? "").match(/On (\d+) (scheduled FOMC|CPI) days since (\d{4})/);
   const s30 = a?.slopes?.find((s) => s.window === "r30m");
   const s2h = a?.slopes?.find((s) => s.window === "r2h");
-  const n = days ? `${days[1]} ${fomc ? "FOMC" : "CPI"} days since ${days[3]}` : s30 ? `${s30.n} ${fomc ? "FOMC" : "CPI"} days` : "";
+  const n = s30 ? `${s30.n} ${fomc ? "FOMC" : "CPI"} days${days ? ` since ${days[3]}` : ""}` : days ? `${days[1]} ${fomc ? "FOMC" : "CPI"} days since ${days[3]}` : "";
   const ts = s30 ? `30-min t ${tTxt(s30.tRobust)}${a?.deltaBand || !s2h ? "" : `, 2-h t ${tTxt(s2h.tRobust)}`}` : "";
   const basis = [a?.asset, n, ts].filter(Boolean).join(" · ");
   const long = h.verdict && h.verdict.startsWith("Model:") ? `${h.verdict}${h.why ? ` ${h.why}` : ""}` : (h.why ?? h.verdict ?? "");
   if (a && a.deltaBand && typeof a.delta === "number") {
     const reliable = (a.label ?? h.label) === "impact";
-    const value = `${sPct(a.delta)} YES vs NO (95% band ${sPct(a.deltaBand.lo, 1)} to ${sPct(a.deltaBand.hi, 1)})${reliable ? "" : ", weak"}`;
+    const value = `${sPct(a.delta)} YES vs NO (95% band ${sPct(a.deltaBand.lo, 1)} to ${sPct(a.deltaBand.hi, 1)})${reliable ? "" : ", low confidence"}`;
     return { short: `${a.asset} ${value}`, value, basis, long, reliable };
   }
   return { short: "No measurable impact", value: "No measurable impact", basis, long, reliable: false };
