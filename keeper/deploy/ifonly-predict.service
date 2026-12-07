@@ -1,0 +1,26 @@
+# Installed by keeper/deploy/deploy-predict.sh as /etc/systemd/system/ifonly-predict.service
+[Unit]
+Description=If Only x PREDICT pm-AMM twins (prices to Firestore, gentle arbitrage, resolution with If Only, faucet funding)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rohan
+WorkingDirectory=/home/rohan/ifonly
+Environment=NODE_ENV=production
+Environment=IFONLY_ENV=/home/rohan/ifonly/.env
+EnvironmentFile=/home/rohan/ifonly/predict.env
+Environment=IFONLY_ROLE=predict
+Environment="NODE_OPTIONS=--max-old-space-size=160 --no-deprecation"
+MemoryHigh=200M
+MemoryMax=260M
+ExecStart=/usr/bin/node /home/rohan/ifonly/dist/predict.js
+Restart=always
+RestartSec=10
+TimeoutStopSec=20
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
