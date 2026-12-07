@@ -31,14 +31,14 @@
     "address": "DDumgaphzN8HCiY5RT3s5bEEk7oD5PV25RUuiSUf5KP",
     "name": "Hawk macro bot",
     "style": "macro",
-    "blurb": "Macro: expects tighter policy and thinks it hurts crypto.",
+    "blurb": "Macro: leans a few points toward YES on the odds, from the model.",
     "bot": true
   },
   {
     "address": "DEpWn9vwjtqzieX9CxT9yn3R6FkBFnCn3Tm1X92CTtye",
     "name": "Dove macro bot",
     "style": "macro",
-    "blurb": "Macro: expects easier policy and thinks it helps crypto.",
+    "blurb": "Macro: leans a few points toward NO on the odds, from the model.",
     "bot": true
   },
   {

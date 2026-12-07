@@ -7,7 +7,7 @@
 //   iff_premium/{eventId}_{utcDayStart}                     { points }
 //   iff_candles/{eventId}_{world}_{market}_{interval}_{chunkStart}   { candles }
 //   iff_stats/hourly_{chunkStart} | daily                   { points }
-//   iff_stats/summary                                       { uniqueWallets, uniqueBots, uniquePeople, … } lifetime, each wallet once
+//   iff_stats/summary                                       { uniqueWallets, uniqueBots, uniquePeople (people), uniqueNonBot, … } lifetime, each wallet once
 //   iff_event_stats/all                                     { rows }
 //   iff_leaderboard/all                                     { rows }
 //   iff_bots/all                                            { rows }
@@ -65,6 +65,8 @@ type State = {
   ev: Record<string, EvInfo>;
   lb: Record<string, Lb>;
   spot: number[];
+  /** set once the land rows of v4 cash landings (indexed as $0 before the fix) were re-read from their transactions */
+  cashLandFix?: number;
 };
 const S: State = Object.assign(
   { lastSig: null, seen: [], processed: 0, activity: [], premium: {}, candles: {}, hourly: {}, daily: {}, ev: {}, lb: {}, spot: [0, 0, 0] },
@@ -295,7 +297,9 @@ function handle(name: string, d: Record<string, any>, sig: string, ix: number, b
       break;
     }
     case "Landed": {
-      const moved = r6(d.balMoved);
+      // what the account took out of the event, net of the landing fee: moved into Reality, or (program v4 cash
+      // landing, where bal_moved is 0) paid straight to the owner's USDC account
+      const moved = round(r6(d.balMoved) + r6(d.paidToOwner ?? 0));
       const fee = r6(d.fee);
       const pnl = r6(d.realizedOnNet);
       pushActivity({ ...base, kind: "land", world: d.world, marketIdx: null, size: moved, price: null, notional: moved, fee, pnl });
@@ -601,10 +605,14 @@ function summaryDoc() {
   const body = {
     uniqueWallets: owners.length,
     uniqueBots: bots,
-    uniquePeople: owners.length - bots,
+    // one definition of "people" everywhere: neither a labelled house bot nor a team test wallet (= people.wallets).
+    // Every wallet except the bots is uniqueNonBot / otherWallets.
+    uniquePeople: people.length,
+    uniqueNonBot: owners.length - bots,
     otherWallets: owners.length - bots,
     activeWallets24h: active24h.length,
-    activePeople24h: active24h.filter((o) => !BOTS.has(o)).length,
+    activePeople24h: active24h.filter(isPerson).length,
+    activeNonBot24h: active24h.filter((o) => !BOTS.has(o)).length,
     // people = neither a labelled house bot nor a team test wallet (iff_team/all)
     people: {
       wallets: people.length,
@@ -616,7 +624,7 @@ function summaryDoc() {
     teamWallets: team.length,
     teamVolumeUsd: sum(team, (l) => l.volume),
     teamTaggedAt: teamAt || null,
-    peopleNote: `People exclude the ${bots} labelled house bots and ${team.length} team test wallets (judge agents, live-flow runs, local dev): wallets whose practice USDC came from a team network, by a keyed IP hash the faucet records${teamSince ? ` since ${new Date(teamSince * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}, plus the team's own keys. A team wallet funded before then, or never from the faucet, still counts as a person. uniquePeople and otherWallets keep their old meaning: every wallet except the bots.`,
+    peopleNote: `People exclude the ${bots} labelled house bots and ${team.length} team test wallets (judge agents, live-flow runs, local dev): wallets whose practice USDC came from a team network, by a keyed IP hash the faucet records${teamSince ? ` since ${new Date(teamSince * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}, plus the team's own keys. Team wallets funded before then are listed by address in iff_config/teamWallets. uniquePeople and activePeople24h are people by this definition; uniqueNonBot, otherWallets and activeNonBot24h count every wallet except the bots.`,
     houseShare: {
       volume: share(volHouse, vol),
       fees: share(feesHouse, fees),
@@ -665,6 +673,56 @@ function saveState() {
 
 // ------------------------------------------------------------------ main
 
+/**
+ * One-time backfill: before the fix above, a v4 cash landing (bal_moved 0, paid_to_owner > 0) was indexed as a $0
+ * land row, so the house bots' result on those events read as a loss of everything they split in. Re-reads each $0
+ * land row's transaction and sets the paid amount. Recorded in iff_meta/cash_land_fix (the bots service re-books its
+ * sweeps from it).
+ */
+async function fixCashLandRows() {
+  if (S.cashLandFix) return;
+  const rows = S.activity.filter((r) => r.kind === "land" && !(r.size > 0));
+  const sigs = [...new Set(rows.map((r) => r.sig))];
+  let fixed = 0;
+  let usd = 0;
+  const events = new Set<number>();
+  for (let i = 0; i < sigs.length; i += 10) {
+    const txs = await Promise.all(sigs.slice(i, i + 10).map((sig) => conn.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }).catch(() => null)));
+    txs.forEach((tx, j) => {
+      const sig = sigs[i + j];
+      if (!tx?.meta) return;
+      for (const e of sdk.parseEvents(tx.meta.logMessages ?? [])) {
+        if (!/^landed$/i.test(e.name)) continue;
+        const paid = r6(e.data.paidToOwner ?? 0);
+        if (!(paid > 0)) continue;
+        const owner = (e.data.owner as PublicKey).toBase58();
+        const id = Number(e.data.eventId.toString());
+        for (const r of rows) {
+          if (r.sig !== sig || r.owner !== owner || r.eventId !== id) continue;
+          r.size = round(r6(e.data.balMoved) + paid);
+          r.notional = r.size;
+          fixed++;
+          usd += paid;
+          events.add(id);
+          dirty.add(`activity:event_${id}`);
+          dirty.add(`activity:owner_${owner}`);
+        }
+      }
+    });
+  }
+  dirty.add("activity:all");
+  S.cashLandFix = nowS();
+  const evList = [...events].sort((a, b) => a - b);
+  log(`cash-landing backfill: ${fixed} land rows set to their paid amount ($${usd.toFixed(2)}) on events ${evList.join(",") || "none"}`);
+  await commit([
+    {
+      col: "iff_meta",
+      id: "cash_land_fix",
+      data: { json: JSON.stringify({ rows: fixed, usd: round(usd, 2), events: evList, checkedRows: rows.length, at: S.cashLandFix }), done: true, rows: fixed, at: S.cashLandFix },
+    },
+  ]).catch((err) => log("cash_land_fix doc", errMsg(err)));
+}
+
 async function main() {
   log(`indexer ${PID.toBase58()} state=${S.lastSig ? "resume" : "genesis"} processed=${S.processed}`);
   // live first, so nothing is missed while catching up
@@ -693,6 +751,7 @@ async function main() {
   dirty.add("activity:all");
   await commit([{ col: "iff_bots", id: "all", data: { json: JSON.stringify({ rows: botsList }), n: (botsList as any[]).length, updatedAt: nowS() } }]).catch((e) => log("bots doc", errMsg(e)));
   log(`caught up: ${S.processed} txs, ${Object.keys(S.ev).length} events, ${S.activity.length} activity rows`);
+  await fixCashLandRows().catch((e) => log("cash-landing backfill", errMsg(e)));
 
   await teamRefresh().catch((e) => log("team wallets", errMsg(e)));
   setInterval(() => teamRefresh().then(() => dirty.add("leaderboard")).catch((e) => log("team wallets", errMsg(e))), 5 * 60_000);

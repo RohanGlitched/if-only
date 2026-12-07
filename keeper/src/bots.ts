@@ -34,7 +34,8 @@
 //      BOT_FAIR_BAND (0.006), BOT_FAIR_URGENT (0.04), BOT_FAIR_MAX_USD (60000), BOT_MODEL_WRITE_S (60),
 //      BOT_MODEL_DRY=1 (no Firestore writes), BOT_MODEL_ONCE=1 (print the models and exit),
 //      BOT_ARB_S (10), BOT_ARB_BAND (0.0015), BOT_ARB_MAX_USD (40000), BOT_SWEEP_S (3600), BOT_SWEEP_DRY=1,
-//      BOT_FLASH_S (5), BOT_WORST_BPS (20), BOT_REPRICE_BAND (0.002), IFONLY_V4=1.
+//      BOT_FLASH_S (5), BOT_WORST_BPS (20), BOT_REPRICE_BAND (0.003), BOT_REPRICE_BAND_FLASH (0.002),
+//      BOT_REPRICE_NO_PAUSE_S (300), BOT_REPRICE_MAX_60S (0.05), BOT_REPRICE_MIN_MOVE (0.001), IFONLY_SITE, IFONLY_V4=1.
 import * as fs from "fs";
 import * as path from "path";
 import { Keypair, PublicKey, TransactionInstruction } from "@solana/web3.js";
@@ -84,8 +85,11 @@ const WORST_BPS = Number(process.env.BOT_WORST_BPS ?? 20);
 const V4 = process.env.IFONLY_V4 === "1" && typeof (sdk as any).repricePoolIx === "function";
 /** |p_pool − p_fair| above which the keeper re-centres a pool with reprice_pool (v4; no fee, so tighter than FAIR_BAND). */
 const REPRICE_BAND = Number(process.env.BOT_REPRICE_BAND ?? 0.003);
-/** Flash pools move with every tick of spot: a wider band and a per-event pause keep the keeper's fees small. */
-const REPRICE_BAND_FLASH = Number(process.env.BOT_REPRICE_BAND_FLASH ?? 0.008);
+/** Flash pools move with every tick of spot. A tight band keeps the pool on the model so the arbitrage bot finds no
+ *  gap to take from the vault (R4: the house bots won what the vault lost); each reprice is a 5,000-lamport fee. */
+const REPRICE_BAND_FLASH = Number(process.env.BOT_REPRICE_BAND_FLASH ?? 0.002);
+/** In the last minutes before a flash pool's swap cut-off the per-event pause is dropped (the move-per-minute cap stays). */
+const REPRICE_NO_PAUSE_S = Number(process.env.BOT_REPRICE_NO_PAUSE_S ?? 300);
 const REPRICE_MIN_S = Number(process.env.BOT_REPRICE_MIN_S ?? 60);
 const REPRICE_MIN_S_FLASH = Number(process.env.BOT_REPRICE_MIN_S_FLASH ?? 20);
 const lastReprice = new Map<string, number>();
@@ -477,7 +481,8 @@ async function repriceOnce(live: Ev[], max = 3): Promise<number> {
     // a gap past 4 points is fixed at once; smaller ones wait out the per-event pause
     const since = t - (lastReprice.get(String(e.id)) ?? 0);
     if (Math.abs(gap) < (flash ? REPRICE_BAND_FLASH : REPRICE_BAND)) continue;
-    if (Math.abs(gap) < 0.04 && since < (flash ? REPRICE_MIN_S_FLASH : REPRICE_MIN_S)) continue;
+    const endgame = flash && swapStop(e.a) - t <= REPRICE_NO_PAUSE_S;
+    if (Math.abs(gap) < 0.04 && !endgame && since < (flash ? REPRICE_MIN_S_FLASH : REPRICE_MIN_S)) continue;
     cands.push({ e, target: md.target.pPool, gap });
   }
   cands.sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
@@ -666,13 +671,22 @@ async function mergeAct(b: Bot, e: Ev, a: WorldAccount): Promise<Act | null> {
 
 type SweepRow = { t: number; bot: string; name: string; usd: number; events: number[]; sig: string | null; method: string; withdrawSig?: string; shares?: number; sharePriceBefore?: number; sharePriceAfter?: number };
 type EventNet = { eventId: number; question: string; landedAt: number | null; complete: boolean; byBot: Record<string, number>; houseNet: number };
-type SweepState = { done: number[]; events: EventNet[]; rows: SweepRow[]; totalUsd: number; pendingUsd: Record<string, number> };
+type SweepState = {
+  done: number[];
+  events: EventNet[];
+  rows: SweepRow[];
+  totalUsd: number;
+  pendingUsd: Record<string, number>;
+  /** when the events booked before the cash-landing fix were re-booked (iff_meta/cash_land_fix), and what changed */
+  rebookedAt?: number;
+  rebook?: { eventId: number; before: number; after: number }[];
+};
 
 const BOT_BY_ADDR = () => new Map(bots.map((b) => [b.kp.publicKey.toBase58(), b]));
 
 /**
  * The house bots' cash result on a landed event, from the indexer's per-event activity (iff_activity/event_{id}):
- * merged out + landed into Reality (net of the landing fee) − split in. Positions carried into Reality are
+ * merged out + landed (into Reality, or paid out in a v4 cash landing; net of the landing fee) − split in. Positions carried into Reality are
  * counted at their landed balance only. Returns null while the activity is not available.
  */
 async function houseNetOf(id: number): Promise<EventNet | null> {
@@ -693,7 +707,9 @@ async function houseNetOf(id: number): Promise<EventNet | null> {
     const size = Number(r.size) || 0;
     if (r.kind === "split") byBot[k] = (byBot[k] ?? 0) - size;
     else if (r.kind === "merge") byBot[k] = (byBot[k] ?? 0) + size;
-    else if (r.kind === "land") byBot[k] = (byBot[k] ?? 0) + size - (Number(r.fee) || 0);
+    // a land row's size is what the account took out, already net of the landing fee (moved into Reality, or paid to
+    // the owner in a v4 cash landing), so the fee is not taken off again
+    else if (r.kind === "land") byBot[k] = (byBot[k] ?? 0) + size;
   }
   for (const k of Object.keys(byBot)) byBot[k] = Math.round(byBot[k] * 1e6) / 1e6;
   const houseNet = Math.round(Object.values(byBot).reduce((s, v) => s + v, 0) * 100) / 100;
@@ -789,7 +805,12 @@ async function vaultStats(st?: SweepState, force = false) {
     spHist!.push({ t: nowS(), sharePrice: Math.round(v.sharePrice * 1e8) / 1e8, book: Math.round(v.book * 100) / 100, shares: Math.round(v.shares * 100) / 100, donatedUsd: donatedTotal });
     spHist = spHist!.slice(-2000);
     const houseNet = Math.round(s.events.filter((n) => n.complete).reduce((a, n) => a + n.houseNet, 0) * 100) / 100;
+    const perThousand = await vaultPerThousand().catch((err) => {
+      log("vault per $1k", errMsg(err));
+      return null;
+    });
     const body = {
+      perThousand,
       sharePrice: v.sharePrice,
       bookUsd: Math.round(v.book * 100) / 100,
       totalShares: Math.round(v.shares * 100) / 100,
@@ -811,12 +832,99 @@ async function vaultStats(st?: SweepState, force = false) {
   }
 }
 
+/**
+ * Once, after the indexer's cash-landing backfill (iff_meta/cash_land_fix): events already swept were booked with v4
+ * cash landings counted as $0, so the bots' result there read as a loss and netted against their later gains, and
+ * the donations to the vault came out short. Re-reads every booked event, adds the difference per bot to what it
+ * owes (the sweep then donates it), and returns the corrected events so their iff_sweeps/event_{id} docs are rewritten.
+ */
+async function rebookAfterCashFix(st: SweepState): Promise<EventNet[]> {
+  if (st.rebookedAt) return [];
+  const fix = await getDoc("iff_meta", "cash_land_fix").catch(() => null);
+  const at = Number(fix?.at ?? 0);
+  // the indexer flushes the corrected activity docs within seconds; give it two minutes
+  if (!fix?.done || !at || nowS() - at < 120) return [];
+  const out: EventNet[] = [];
+  const notes: { eventId: number; before: number; after: number }[] = [];
+  st.pendingUsd = { ...(st.pendingUsd ?? {}) };
+  for (let i = 0; i < st.events.length; i++) {
+    const old = st.events[i];
+    if (!old.complete) continue;
+    const now = await houseNetOf(old.eventId);
+    if (!now || !now.complete) continue;
+    let moved = false;
+    for (const k of new Set([...Object.keys(old.byBot), ...Object.keys(now.byBot)])) {
+      const d = (now.byBot[k] ?? 0) - (old.byBot[k] ?? 0);
+      if (Math.abs(d) < 0.005) continue;
+      st.pendingUsd[k] = Math.round(((st.pendingUsd[k] ?? 0) + d) * 1e6) / 1e6;
+      moved = true;
+    }
+    if (!moved) continue;
+    notes.push({ eventId: old.eventId, before: old.houseNet, after: now.houseNet });
+    st.events[i] = { ...now, landedAt: now.landedAt ?? old.landedAt };
+    out.push(st.events[i]);
+  }
+  st.rebookedAt = nowS();
+  st.rebook = notes;
+  const delta = notes.reduce((a, n) => a + (n.after - n.before), 0);
+  log(`rebook after the cash-landing fix: ${notes.length} events changed, house net ${delta >= 0 ? "+" : ""}$${delta.toFixed(2)} (owed to the vault now $${Object.values(st.pendingUsd).filter((x) => x > 0).reduce((a, x) => a + x, 0).toFixed(2)})`);
+  return out;
+}
+
+/** The program v4 upgrade (slot 530,465,618): events created after it are "post-v4". */
+const V4_SLOT = 530_465_618;
+let v4Ts: number | null = null;
+const SITE = process.env.IFONLY_SITE ?? "https://ifonlymarkets.xyz";
+
+/**
+ * Vault result per $1,000 allocated, for landed keeper events before and after program v4 (re-pricing in the vault's
+ * books, vault_donate), from the site's own per-event vault breakdown (/api/vault/breakdown: what land_vault returned
+ * minus the allocation, and the house bots' result there).
+ */
+async function vaultPerThousand() {
+  v4Ts ??= await conn.getBlockTime(V4_SLOT);
+  if (!v4Ts) return null;
+  const r = await fetch(`${SITE}/api/vault/breakdown`, { signal: AbortSignal.timeout(20_000) });
+  if (!r.ok) return null;
+  const rows = ((await r.json()) as { rows?: any[] }).rows ?? [];
+  const created = new Map(evs.map((e) => [Number(e.id), Number(big(e.a.createdTs))]));
+  const era = (pre: boolean) => {
+    const xs = rows.filter((x) => Number(x.allocated) > 0 && Number.isFinite(Number(x.vaultResult)) && created.has(Number(x.eventId)) && (created.get(Number(x.eventId))! < v4Ts!) === pre);
+    const alloc = xs.reduce((a, x) => a + Number(x.allocated), 0);
+    const vault = xs.reduce((a, x) => a + Number(x.vaultResult), 0);
+    const bots = xs.reduce((a, x) => a + (Number(x.houseBotsResult) || 0), 0);
+    const per = (v: number) => (alloc > 0 ? Math.round((v / alloc) * 1000 * 100) / 100 : null);
+    const byType: Record<string, { events: number; allocatedUsd: number; vaultPer1k: number | null }> = {};
+    for (const t of [...new Set(xs.map((x) => String(x.type)))]) {
+      const ys = xs.filter((x) => String(x.type) === t);
+      const al = ys.reduce((a, x) => a + Number(x.allocated), 0);
+      byType[t] = { events: ys.length, allocatedUsd: Math.round(al * 100) / 100, vaultPer1k: al > 0 ? Math.round((ys.reduce((a, x) => a + Number(x.vaultResult), 0) / al) * 1000 * 100) / 100 : null };
+    }
+    return {
+      events: xs.length,
+      allocatedUsd: Math.round(alloc * 100) / 100,
+      vaultResultUsd: Math.round(vault * 100) / 100,
+      houseBotsResultUsd: Math.round(bots * 100) / 100,
+      vaultPer1k: per(vault),
+      houseNetPer1k: per(vault + bots),
+      byType,
+    };
+  };
+  return {
+    v4UpgradeTs: v4Ts,
+    preV4: era(true),
+    postV4: era(false),
+    method: "Landed keeper events in the vault breakdown, split by creation before or after the program v4 upgrade (slot 530,465,618). vaultPer1k = (returned by land_vault − allocated) per $1,000 allocated; houseNetPer1k adds the house bots' result on the same events (which they return with vault_donate).",
+  };
+}
+
 let sweepBusy = false;
 async function sweepOnce() {
   if (sweepBusy || !cfg) return;
   sweepBusy = true;
   try {
     const st = await loadSweepState();
+    const rebooked = await rebookAfterCashFix(st);
     const done = new Set(st.done);
     const landed = evs.filter((e) => e.id !== REALITY_ID && e.a.status === STATUS.LANDED && !done.has(Number(e.id)) && !DELISTED.has(Number(e.id)));
     const fresh: EventNet[] = [];
@@ -873,6 +981,8 @@ async function sweepOnce() {
       rows: [...st.rows, ...rows].slice(-500),
       totalUsd: Math.round((st.totalUsd + rows.reduce((s, r) => s + r.usd, 0)) * 100) / 100,
       pendingUsd: owed,
+      rebookedAt: st.rebookedAt,
+      rebook: st.rebook,
     };
     const houseNetTotal = Math.round(next.events.filter((n) => n.complete).reduce((s, n) => s + n.houseNet, 0) * 100) / 100;
     const summary = {
@@ -895,7 +1005,7 @@ async function sweepOnce() {
       { col: "iff_sweeps", id: "all", data: { json: JSON.stringify(summary), totalUsd: summary.totalUsd, sweeps: summary.sweeps, updatedAt: nowS() } },
       ...rows.map((r) => ({ col: "iff_sweeps", id: `sweep_${r.t}_${r.bot.slice(0, 8)}_${r.method.slice(0, 12)}`, data: { kind: "sweep", t: r.t, bot: r.bot, name: r.name, usd: r.usd, sig: r.sig, method: r.method, events: r.events, sharePriceBefore: r.sharePriceBefore ?? null, sharePriceAfter: r.sharePriceAfter ?? null } })),
       // one document per landed event: the house bots' cash result there (what the vault page reconciles against)
-      ...fresh
+      ...[...fresh, ...rebooked]
         .filter((n) => n.complete)
         .map((n) => ({
           col: "iff_sweeps",

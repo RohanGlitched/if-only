@@ -390,7 +390,9 @@ function ResolvedFacts({ view }: { view: EventView }) {
         <Fact label={`Resolved ${sym ?? ""} price`.replace("  ", " ")} value={px ? <span className="text-ink">{usd(px)}</span> : <span className="font-normal text-ink-3">Looking it up</span>} />
       )}
       <Fact
-        label={ev.kind === "oracle" ? "Price time" : "Resolution time"}
+        // the price's own publish time comes from the program's Resolved log; until it is known (or for an old event
+        // whose log has none) the row says what it shows, the resolution time
+        label={ev.kind === "oracle" && sample ? "Price time" : "Resolution time"}
         value={sample ? <When ts={sample} className="text-ink" /> : <When ts={ev.resolveTs} className="text-ink" />}
       />
       {/* reserved from the first paint, so the rows do not grow under a viewer who just scrolled to the strip */}

@@ -48,8 +48,15 @@ export interface Resolution {
   publishTime: number | null;
   /** when the resolution transaction ran, unix seconds */
   resolvedTs: number | null;
-  /** "pyth_update" when the canonical Pyth update was passed, "sample" for the stored-sample fallback, "manual" by hand */
-  path: "pyth_update" | "sample" | "manual" | null;
+  /**
+   * How the program decided it, from its own Resolved log (program v4 `path`): "pyth_update" (0, the canonical Pyth
+   * update passed in), "canonical_sample" (1, the stored first update after the time), "sample" (2, the fallback from
+   * the stored history 5 minutes after), "manual" (3, the resolver). Before v4 the log has no path, so it is read
+   * from the instruction (a fourth account is the Pyth update).
+   */
+  path: "pyth_update" | "canonical_sample" | "sample" | "manual" | null;
+  /** the program's Resolved.path code (0-3), when the log carries it (program v4) */
+  pathCode?: number | null;
   /** the odds-pool reserve handed to the vault in the winning world at resolution, dollars */
   poolToVault?: number | null;
 }
@@ -70,6 +77,10 @@ export async function eventParser(): Promise<EventParser | null> {
 }
 
 const n = (v: unknown) => (v === null || v === undefined ? 0 : typeof v === "number" ? v : Number(String(v)));
+/** Resolved.path (program v4) → the API's path name */
+const PATH_NAMES: Record<number, Resolution["path"]> = { 0: "pyth_update", 1: "canonical_sample", 2: "sample", 3: "manual" };
+/** Anchor discriminator of resolve_oracle */
+const RESOLVE_ORACLE_DISC = Buffer.from([88, 89, 32, 52, 205, 171, 184, 249]);
 
 async function findResolution(ev: EventAccount): Promise<void> {
   const conn = connection();
@@ -87,7 +98,7 @@ async function findResolution(ev: EventAccount): Promise<void> {
       if (hit >= 0) sig = ok[hit].signature;
     } catch {}
   }
-  const out: Resolution = { sig, price: ev.resolvedPrice ?? null, publishTime: null, resolvedTs: ev.resolvedTs || null, path: ev.kind === "manual" ? "manual" : null };
+  const out: Resolution = { sig, price: ev.resolvedPrice ?? null, publishTime: null, resolvedTs: ev.resolvedTs || null, path: ev.kind === "manual" ? "manual" : null, pathCode: null };
   if (sig) {
     try {
       const tx = await conn.getTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
@@ -104,19 +115,26 @@ async function findResolution(ev: EventAccount): Promise<void> {
           if (ptv !== undefined) out.poolToVault = n(ptv) / 1e6;
           if (sample > 0) out.publishTime = sample;
           out.resolvedTs = n(d.ts) || out.resolvedTs;
+          // program v4: the path the program itself took
+          const code = d.path;
+          if (code !== undefined && code !== null && Number.isFinite(n(code))) {
+            out.pathCode = n(code);
+            out.path = PATH_NAMES[n(code)] ?? out.path;
+          }
         }
       }
-      if (logs.some((l) => /Instruction: ResolveManual/.test(l))) out.path = "manual";
-      else if (logs.some((l) => /Instruction: ResolveOracle/.test(l))) {
-        // resolve_oracle takes event, oracle and vault; the canonical path adds the Pyth PriceUpdateV2 as a fourth account
-        const pid = programId();
-        const msg = tx?.transaction.message;
-        if (msg && pid) {
-          const keys = msg.getAccountKeys({ accountKeysFromLookups: tx?.meta?.loadedAddresses });
-          // the resolve instruction is the one with 3 or 4 accounts that touches the event
-          const evIdx = keys.staticAccountKeys.findIndex((k) => k.toBase58() === ev.address);
-          const rix = msg.compiledInstructions.find((ix) => keys.get(ix.programIdIndex)?.equals(pid) && ix.accountKeyIndexes[0] === evIdx && ix.accountKeyIndexes.length <= 4);
-          if (rix) out.path = rix.accountKeyIndexes.length >= 4 ? "pyth_update" : "sample";
+      if (out.pathCode === null || out.pathCode === undefined) {
+        if (logs.some((l) => /Instruction: ResolveManual/.test(l))) out.path = "manual";
+        else if (logs.some((l) => /Instruction: ResolveOracle/.test(l))) {
+          // before v4: resolve_oracle takes event, oracle and vault; the canonical path adds the Pyth update as a
+          // fourth account. The instruction is found by its discriminator.
+          const pid = programId();
+          const msg = tx?.transaction.message;
+          if (msg && pid) {
+            const keys = msg.getAccountKeys({ accountKeysFromLookups: tx?.meta?.loadedAddresses });
+            const rix = msg.compiledInstructions.find((ix) => keys.get(ix.programIdIndex)?.equals(pid) && Buffer.from(ix.data.subarray(0, 8)).equals(RESOLVE_ORACLE_DISC));
+            if (rix) out.path = rix.accountKeyIndexes.length >= 4 ? "pyth_update" : "sample";
+          }
         }
       }
     } catch {}

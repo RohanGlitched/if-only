@@ -10,7 +10,9 @@
  */
 import { checkLimits, refund, LIMITS_DOWN, LIMITS_DOWN_MESSAGE, type Limit } from "@/lib/server/limits";
 import { grantAta, grantWorldRent } from "@/lib/server/grants";
-import { clientIp } from "@/lib/server/env";
+import { after } from "next/server";
+import { clientIp, faucetKeypair } from "@/lib/server/env";
+import { ipHash, recordWallet } from "@/lib/server/walletMeta";
 import { allow } from "@/lib/server/rateLimit";
 import { chainSnapshot } from "@/lib/data/chain";
 import { deriveEvent } from "@/lib/data/derive";
@@ -152,6 +154,12 @@ export async function POST(req: Request) {
       if (world && !world.ok) {
         await Promise.all([refund(counted, req), ata?.ok ? ata.undo() : null]);
         return world.error;
+      }
+      // a Blink that mints is a faucet claim: record its network hash, as the faucet does
+      const auth = needs.mint ? faucetKeypair() : null;
+      if (auth) {
+        const h = ipHash(ip, auth.secretKey);
+        after(() => recordWallet(account, h, "blink", req).catch(() => {}));
       }
       return null;
     });

@@ -596,7 +596,9 @@ function chooseLevel(t: number, sol: number) {
 // Dec 7): flash events trade $0–$870 outside the house (most $0), hourly events a few hundred to a few thousand,
 // and the daily pool's depth only paid arbitrage (event 1's $300k pool lost $39k in the odds pool). A pm-AMM pool's
 // loss to arbitrage scales with its depth L0, so depth follows demand: flash $500, hourly $1,500, daily $25,000.
-const FLASH_ALLOC = BigInt(process.env.KEEPER_FLASH_ALLOC_USDC ?? 500) * USD;
+// R4: flash pools still paid the arbitrage bot what the vault lost; keeper events can only be vault-funded (a
+// creator-funded event refuses reprice_pool), so the flash pool is halved to $250.
+const FLASH_ALLOC = BigInt(process.env.KEEPER_FLASH_ALLOC_USDC ?? 250) * USD;
 const HOURLY_ALLOC = BigInt(process.env.KEEPER_HOURLY_ALLOC_USDC ?? 1_500) * USD;
 const DAILY_ALLOC = BigInt(process.env.KEEPER_DAILY_ALLOC_USDC ?? 25_000) * USD;
 /** Free USDC the vault keeps after any allocation, as a share of its book value (LPs can always withdraw this much). */

@@ -75,6 +75,8 @@ export function impactJson(v: EventView, snap: Snapshot, x: ApiExtra = {}) {
           resolved_at: x.resolution?.resolvedTs ?? (e.resolvedTs || null),
           resolve_sig: x.resolution?.sig ?? null,
           path: x.resolution?.path ?? null,
+          // the program's Resolved.path (v4): 0 Pyth update passed in, 1 stored first update, 2 fallback from history, 3 resolver
+          path_code: x.resolution?.pathCode ?? null,
         },
     markets: v.markets.map((m, i) => {
       if (reality) return { symbol: m.symbol, spot: r6(m.spot), mark: r6(m.cYes) };
