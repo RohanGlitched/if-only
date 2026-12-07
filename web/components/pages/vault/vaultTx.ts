@@ -62,10 +62,22 @@ async function build(kind: "deposit" | "withdraw", owner: PublicKey, amount: num
   ];
 }
 
+/** Ask the server to send exactly the LP account rent when the wallet cannot pay it (once per wallet). */
+export async function ensureVaultRent(owner: string): Promise<void> {
+  const r = await fetch("/api/rent/vault", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ owner }) });
+  if (r.ok) return;
+  const body = (await r.json().catch(() => ({}))) as { error?: string };
+  // A wallet that already has SOL or an LP account is fine; only surface real blockers.
+  if (r.status === 429 && /already got/.test(body.error ?? "")) return;
+  throw new Error(body.error ?? "Could not prepare the vault deposit. Try again in a minute.");
+}
+
 /** Deposit USDC (dollars) or withdraw shares; returns the signature. Errors are one plain sentence. */
 export async function vaultAction(kind: "deposit" | "withdraw", amount: number, acct: ActiveAccount): Promise<string> {
   if (!acct.address) throw new Error("Connect a wallet first.");
   try {
+    // vault_deposit makes the depositor pay rent for the LP position account; a practice wallet holds no SOL.
+    if (kind === "deposit") await ensureVaultRent(acct.address);
     const ixs = await build(kind, new PublicKey(acct.address), amount);
     return await sendViaRelay(ixs, acct);
   } catch (e) {

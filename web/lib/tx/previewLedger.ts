@@ -106,7 +106,7 @@ export function previewMerge(owner: string, snap: Snapshot, eventId: number, usd
 export function previewSwap(owner: string, snap: Snapshot, eventId: number, dir: "noToYes" | "yesToNo", amountIn: number) {
   const ev = getEvent(snap, eventId);
   if (!ev.pool || ev.status !== "open") throw new LedgerError("Odds trading has closed for this event.");
-  if (snap.now >= ev.closeTs) throw new LedgerError("Odds trading closed 15 minutes before resolution.");
+  if (snap.now >= ev.closeTs) throw new LedgerError("Trading in this event has closed.");
   const l = loadLedger(owner);
   const a = l.accounts[eventId];
   const wIn: World = dir === "noToYes" ? 1 : 0;
