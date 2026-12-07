@@ -29,6 +29,7 @@ function load(eventId: number): Promise<Model | null> {
 export function useModel(eventId: number): Model | null {
   const [m, setM] = useState<Model | null>(null);
   useEffect(() => {
+    if (eventId < 0) return;
     let stop = false;
     const run = () => load(eventId).then((x) => !stop && setM(x));
     run();

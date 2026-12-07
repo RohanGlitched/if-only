@@ -7,6 +7,9 @@ import { ButtonLink, Segmented, Skeleton, Term } from "@/components/ui/primitive
 import { usd } from "@/lib/format";
 import { LABEL, TIP, useProof } from "@/lib/proof";
 import { useFacts } from "./WhySolana";
+import { TEAM_CUT, PHOENIX_PLANNED, rentLine } from "@/lib/copy";
+import { rentUsd } from "@/lib/economics";
+import { WhyNowDemand } from "./WhyNowDemand";
 
 const SIZES = [100, 1_000, 10_000] as const;
 const fmt = (v: number) => (Math.abs(v) < 0.01 && v !== 0 ? `$${v.toFixed(4)}` : usd(v, 2));
@@ -34,7 +37,7 @@ const PLAN = [
   },
   {
     title: "Go to market",
-    body: "Scheduled macro events first (FOMC, CPI, payrolls), with 20-minute price events for daily use. Distribution through Solflare in-wallet browsing, Event Impact embeds for media and agents that link back, and SDK pilots with Solana perp venues such as Phoenix.",
+    body: "Scheduled macro events first (FOMC, CPI, payrolls), with 20-minute price events for daily use. Distribution through Solflare in-wallet browsing, Event Impact embeds for media and agents that link back, and, as a next step, the SDK inside other venues. " + PHOENIX_PLANNED,
   },
   {
     title: "Next 90 days",
@@ -54,7 +57,9 @@ export function Business() {
   const [size, setSize] = useState<(typeof SIZES)[number]>(1_000);
 
   const fee = (size * taker) / 10_000;
-  const lamports = facts?.by_kind.Trade?.fee_lamports ?? facts?.fee_lamports_median ?? null;
+  const relayed = facts?.relayed_trade ?? null;
+  const lamports = relayed?.fee_lamports ?? facts?.by_kind.Trade?.fee_lamports ?? facts?.fee_lamports_median ?? null;
+  const rent = rentUsd(facts?.world_account?.rent_lamports, sol);
   const net = lamports != null && sol ? (lamports / 1e9) * sol : null;
   const protocol = (fee * split.protocol) / 100;
 
@@ -88,14 +93,25 @@ export function Business() {
             <Line k={`Event creator, ${split.creator}%`} v={fmt((fee * split.creator) / 100)} />
             <Line
               k="Network cost, paid by the relayer"
-              sub={lamports != null ? `${lamports.toLocaleString("en-US")} lamports, median of our recent trades${sol ? `, at SOL $${sol.toFixed(2)}` : ""}` : "Measured from our recent transactions"}
+              sub={
+                lamports != null
+                  ? `${lamports.toLocaleString("en-US")} lamports, ${relayed ? `median of the last ${relayed.n} relayed user trades (${relayed.signatures} signatures)` : "median of our recent trades"}${sol ? `, at SOL $${sol.toFixed(2)}` : ""}`
+                  : "Measured from our recent transactions"
+              }
               v={net != null ? fmt(net) : "—"}
             />
             <Line k="Protocol keeps, after network cost" v={net != null ? `$${(protocol - net).toFixed(4)}` : fmt(protocol)} strong />
+            {rent && (
+              <Line
+                k="First trade in an event: account rent"
+                sub={`${facts?.world_account?.bytes ?? ""} byte trader account, rent read from chain; refunded when the account closes`}
+                v={`${rent.sol.toFixed(4)} SOL${rent.usd !== null ? ` (${fmt(rent.usd)})` : ""}`}
+              />
+            )}
           </dl>
           <p className="mt-4 text-xs leading-[18px] text-ink-3">
             A {usd(size, 0)} odds swap pays {fmt((size * swap) / 10_000)} ({swap} bps), split the same way. A fee is booked in the world where it is paid and becomes USDC only if that world happens, which is why live revenue is
-            counted odds-weighted.
+            counted odds-weighted. {TEAM_CUT} {rentLine(rent?.sol ?? null, rent?.usd ?? null)}
           </p>
         </div>
 
@@ -141,6 +157,7 @@ export function Business() {
           <div key={c.title} className="min-w-0">
             <h3 className="text-base font-semibold text-ink">{c.title}</h3>
             <p className="mt-2 text-sm leading-[22px] text-ink-2">{c.body}</p>
+            {c.title === "Why now" && <WhyNowDemand />}
           </div>
         ))}
       </div>

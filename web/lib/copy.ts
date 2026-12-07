@@ -115,7 +115,7 @@ export function impactCaption(e: EvLike, symbol: string): string {
   return `If ${worldPhrases(e).yesBare}, ${symbol} is priced`;
 }
 
-export const HERO_FALLBACK = { lead: "Long SOL only if the Fed hikes.", back: "If it doesn't, your dollar comes back." };
+export const HERO_FALLBACK = { lead: "Bet SOL rises only if the Fed hikes.", back: "If it doesn't, your dollar comes back." };
 
 /**
  * The hero sentence for an event and market: long in the world where the asset is priced higher, so the words
@@ -126,5 +126,124 @@ export function heroHeadline(e: EvLike, m: Pick<MarketView, "symbol" | "cYes" | 
   const w = worldPhrases(e, now);
   if (w.yesLong === "it happens") return HERO_FALLBACK;
   const cond = m.cYes >= m.cNo ? w.yesLong : w.noLong;
-  return { lead: `Long ${m.symbol} only if ${cond}.`, back: `${w.ifNot}, your dollar comes back.` };
+  return { lead: `Bet ${m.symbol} rises only if ${cond}.`, back: `${w.ifNot}, your dollar comes back.` };
 }
+
+const fmtK = (v: number) => (v >= 10_000 ? `$${(v / 1000).toFixed(1)}k` : money(v));
+const fmtPx = (v: number) => `$${v.toLocaleString("en-US", { minimumFractionDigits: v >= 1000 ? 0 : 2, maximumFractionDigits: v >= 1000 ? 0 : 2 })}`;
+
+/**
+ * The hero's believability line: what each world implies for the condition asset itself, then the traded asset.
+ * "If BTC ends the week above $48,080 (that world averages about $54.7k), SOL is priced at $69.45; if not, $55.85."
+ * `expect` comes from lib/modelView conditionExpectations; null drops the parenthesis.
+ */
+export function heroWorldsLine(
+  e: EvLike,
+  m: Pick<MarketView, "symbol" | "cYes" | "cNo">,
+  expect: { asset: string; yes: number; no: number } | null,
+  now = Math.floor(Date.now() / 1000),
+): string | null {
+  if (e.kind !== "oracle" || !e.cond) return null;
+  const sym = ["SOL", "BTC", "ETH"][e.cond.assetId] ?? "Price";
+  const left = e.resolveTs - now;
+  const horizon = left > 3 * 86400 ? "ends the week" : left > 20 * 3600 ? "ends the period" : "is";
+  const k = money(e.cond.threshold);
+  const yesSide = e.cond.cmp === "gte" ? `above ${k}` : `below ${k}`;
+  const avg = expect && expect.asset === sym ? ` (that world averages about ${fmtK(expect.yes)})` : "";
+  return `If ${sym} ${horizon} ${yesSide}${avg}, ${m.symbol} is priced at ${fmtPx(m.cYes)}; if not, ${fmtPx(m.cNo)}.`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Facts and rules in words. One place, so the landing, docs, events, vault, README and the redesign say the same.
+// Each mirrors programs/if_only/src (state.rs constants and DESIGN-NOTES.md). Update here when the program changes.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Price-event resolution, exactly as resolve_oracle does it (v3: sample fallback opens 300 s after resolve_ts). */
+export const RESOLUTION_RULE =
+  "A price event resolves from the canonical Pyth update: the one whose previous publish time is before the resolve time and whose publish time is at or after it. If nobody submits that update, then from 5 minutes after the resolve time the earliest price sample the program stored at or after the resolve time is used.";
+
+/** The admin's fallback on price events. Disclose it wherever price events are said to need no resolver. */
+export const ADMIN_FALLBACK = "If nobody has resolved a price event an hour after its resolve time, the admin key may resolve it by hand.";
+
+/** Short form for tables and one-line answers. */
+export const RESOLUTION_SHORT =
+  "Resolve from Pyth: anyone can submit the canonical Pyth update (previous publish time before the resolve time, publish time at or after it); without it, from 5 minutes after the resolve time, the earliest stored sample at or after that time. If nobody has resolved it after an hour, the admin may resolve it by hand.";
+
+/** Landing: LAND_OWNER_WINDOW = 600 s. */
+export const LANDING_RULE = "For the first 10 minutes after resolution only the owner can land an account; after that anyone can run the landing crank.";
+
+/** Swap cutoff: SWAP_CUTOFF_DIV 4, clamped to SWAP_CUTOFF_MIN 60 s .. SWAP_CUTOFF_MAX 2 h. */
+export const SWAP_CUTOFF_RULE =
+  "Odds swaps on a price event stop for the last quarter of the pool's life, at least 1 minute and at most 2 hours before resolution. A week-long event stops swaps 2 hours before the end.";
+
+/** Oracle staleness: DEFAULT_MAX_STALENESS_RISK 120 s; the Oracle PDA does keep the last price. */
+export const STALENESS_LINE =
+  "Each trade passes the newest Pyth update. Anything older than 2 minutes is refused for new risk. The program also stores the last verified price and a short history, which resolution and liquidations can read.";
+
+/** Bonds: public creators post a slashable bond; public listing is off on devnet. */
+export const BOND_LINE =
+  "On chain, a public creator posts a bond that the admin can slash for 24 hours after a bad resolution. On devnet public listing is switched off (max_alloc_public = 0), so proposals are reviewed before they go live.";
+
+/** The team's share of fees today. */
+export const TEAM_CUT =
+  "Fees split 70% to the World Vault, 20% to the protocol and 10% to the event's creator. The team creates every event today, so the protocol's 20% and the creator's 10% both go to the team.";
+
+/** Wallet counts: never "people". */
+export function walletsLabel(n: number): string {
+  return `${n.toLocaleString("en-US")} other wallet${n === 1 ? "" : "s"}`;
+}
+export const WALLETS_NOTE = "Wallets other than our market-making bots. Many are our own test runs.";
+
+/** Ecosystem wording: no implied partnerships. */
+export const ECOSYSTEM_HEADING = "Built for the Solana ecosystem";
+export const ECOSYSTEM_LINES = [
+  "Solflare (integrated): an Open in Solflare link opens If Only in Solflare's in-app browser on phones.",
+  "Planned: SDK integration with perp venues such as Phoenix, and a World Vault that hedges its net exposure there.",
+];
+export const PHOENIX_PLANNED = "Planned: SDK integration with perp venues such as Phoenix.";
+
+/** Event Impact API pricing. No prices are set. */
+export const IMPACT_API_PRICING = "Free and keyless for public data today. Paid tiers for history, streaming and SLAs are planned; no prices are set.";
+
+/** Where the house market makers' prices come from, with the caveat when the book is off its target. */
+export const MODEL_QUOTE_LINE =
+  "House market makers quote toward a published model. Where the traded book is still off the model, both numbers are shown side by side.";
+
+/** Why short flash events cost LPs, and the fixes. */
+export const FLASH_LP_COST =
+  "Short flash events cost the vault: once the price crosses the threshold near the end, arbitrage walks the odds pool to 99% and the liquidity provider pays the difference (loss-versus-rebalancing). The fixes are pools sized to each event's demand and a swap fee that rises as resolution nears.";
+
+/** Account rent, from chain. `sol` comes from /api/facts world_account.rent_lamports. */
+export function rentLine(sol: number | null, usd: number | null): string {
+  if (sol === null) return "Opening a trader account in an event costs a small, refundable rent deposit.";
+  return `Opening a trader account in an event costs about ${sol.toFixed(4)} SOL of rent${usd !== null ? ` (about $${usd.toFixed(2)})` : ""}, refunded when the account closes. The faucet tops up rent for practice wallets while its hourly budget lasts.`;
+}
+
+/** Relayed fee, from chain. */
+export function relayedFeeLine(lamports: number | null, usd: string | null): string {
+  if (lamports === null) return "A relayed trade carries two signatures: the relayer pays the fee and the owner signs.";
+  return `A relayed trade carries two signatures (relayer and owner): ${lamports.toLocaleString("en-US")} lamports${usd ? `, about ${usd}` : ""}. The relayer pays it.`;
+}
+
+/** Perp-implied odds wording when shown, and why it is hidden otherwise. */
+export const PERP_ODDS_HIDDEN = "Odds from perps are hidden while they sit more than 15 points from the pool: the traded book has not caught up.";
+
+/** Head-to-head answers. */
+export const COMPARE_FAQ: { q: string; a: string }[] = [
+  {
+    q: "Why not a prediction-market YES plus a perp on Phoenix?",
+    a: "Two venues need two deposits: $100 for the YES shares and $100 of margin for the perp, and if NO happens the perp is still open. Here one dollar backs both worlds, so $100 margins a trade in each, and the world that doesn't happen is void and its stake comes back. Swap the NO dollars for YES dollars and each dollar becomes about 1/p dollars of margin in the YES world (p is the odds of YES), because that margin is only needed if YES happens.",
+  },
+  {
+    q: "How is this different from Drift BET or Hyperliquid HIP-4?",
+    a: "They trade the odds of an event. If Only trades the asset inside an outcome: a leveraged SOL perp that exists only in the world where the Fed hikes, priced by its own book, next to the odds pool.",
+  },
+  {
+    q: "Is this a capped option?",
+    a: "No. It is a linear perp with ordinary margin and liquidation that exists only in one world. If that world happens it lands in the normal market at its entry price and keeps running. If it doesn't, it is void and the stake comes back.",
+  },
+  {
+    q: "How does it relate to World and other Solana prediction markets?",
+    a: "Prediction markets such as World price the odds of an outcome. If Only adds what happens to prices inside each outcome, so the two fit together: the house model already checks its odds against Kalshi and Polymarket, and a Solana market such as World could be read the same way.",
+  },
+];

@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { LandingSection } from "./Section";
 import { useData } from "@/components/data/DataProvider";
 import { useOrigin } from "@/lib/useOrigin";
+import { STALENESS_LINE, LANDING_RULE } from "@/lib/copy";
 
 export interface Facts {
   generated_at: number;
@@ -16,6 +17,12 @@ export interface Facts {
   cu_median: number | null;
   upgrade_authority: string | null;
   program: string | null;
+  /** median over relayed (two-signature) user trades */
+  relayed_trade?: { n: number; fee_lamports: number; signatures: number } | null;
+  /** trader account size and its rent-exempt minimum, read from chain */
+  world_account?: { bytes: number; rent_lamports: number } | null;
+  /** the last measured landing, kept so the figure never goes blank */
+  land_last?: { fee_lamports: number; cu: number; n: number; ts: number } | null;
 }
 
 let memo: Promise<Facts | null> | null = null;
@@ -65,9 +72,12 @@ export function WhySolana() {
   const { snapshot } = useData();
   const origin = useOrigin();
   const sol = snapshot?.oracles.find((o) => o.assetId === 0)?.price;
-  const land = f?.by_kind.Land ?? f?.by_kind.LandVault;
+  const land = f?.by_kind.Land ?? f?.land_last ?? f?.by_kind.LandVault;
+  const landTs = f?.by_kind.Land ? f.generated_at : f?.land_last?.ts;
+  const relayed = f?.relayed_trade ?? null;
   const trade = f?.by_kind.Trade;
-  const fee = trade?.fee_lamports ?? f?.fee_lamports_median ?? null;
+  const fee = relayed?.fee_lamports ?? trade?.fee_lamports ?? f?.fee_lamports_median ?? null;
+  const rent = f?.world_account?.rent_lamports ?? null;
   const solflare = `https://solflare.com/ul/v1/browse/${encodeURIComponent(origin)}?ref=${encodeURIComponent(origin)}`;
   const loading = f === null;
 
@@ -90,21 +100,27 @@ export function WhySolana() {
           figure={loading ? null : fee != null ? (lamportsUsd(fee, sol) ?? `${fee.toLocaleString("en-US")} lamports`) : "—"}
           sub={
             fee != null
-              ? `Median fee of our last ${trade?.n ?? f?.sampled_txs} ${trade ? "trades" : "transactions"}: ${fee.toLocaleString("en-US")} lamports${sol ? ` at SOL $${sol.toFixed(2)}` : ""}`
+              ? relayed
+                ? `Median of the last ${relayed.n} relayed user trades (${relayed.signatures} signatures): ${fee.toLocaleString("en-US")} lamports${sol ? ` at SOL $${sol.toFixed(2)}` : ""}`
+                : `Median fee of our last ${trade?.n ?? f?.sampled_txs} ${trade ? "trades" : "transactions"}: ${fee.toLocaleString("en-US")} lamports${sol ? ` at SOL $${sol.toFixed(2)}` : ""}`
               : undefined
           }
         >
-          The relayer pays it, so a trader never needs SOL. A $1,000 trade pays ${(((snapshot?.config.takerFeeBps ?? 6) * 1000) / 10_000).toFixed(2)} in fees, so the network cost is a rounding error.
+          The relayer pays it. The one other cost is account rent{rent ? ` (${(rent / 1e9).toFixed(4)} SOL per event, refunded when the account closes)` : ""}, which the faucet tops up for practice wallets while its hourly budget lasts. A $1,000 trade pays ${(((snapshot?.config.takerFeeBps ?? 6) * 1000) / 10_000).toFixed(2)} in fees, so the network cost is a rounding error.
         </Fact>
         <Fact
           title="A landing crank every 20 minutes"
-          figure={loading ? null : land ? (lamportsUsd(land.fee_lamports, sol) ?? `${land.fee_lamports} lamports`) : "—"}
-          sub={land ? `Per landed account, ${Math.round(land.cu / 1000)}k compute units, from our own land transactions` : undefined}
+          figure={loading ? null : land ? (lamportsUsd(land.fee_lamports, sol) ?? `${land.fee_lamports} lamports`) : "Measured at the next landing"}
+          sub={
+            land
+              ? `Per landed account, ${Math.round(land.cu / 1000)}k compute units, from our own land transactions${landTs ? `, measured ${new Date(landTs * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}` : ""}`
+              : undefined
+          }
         >
-          Flash events resolve every 20 minutes and every trader account is landed one by one, by a permissionless crank. At these fees anyone can run it.
+          Flash events resolve every 20 minutes and every trader account is landed one by one. {LANDING_RULE} At these fees anyone can run it.
         </Fact>
         <Fact title="Pyth, read in the same transaction">
-          Each trade passes Pyth&apos;s PriceUpdateV2 account, and the program checks its owner, feed id and verification before it prices anything. There is no stored price to go stale between trades.
+          Each trade passes Pyth&apos;s PriceUpdateV2 account, and the program checks its owner, feed id and verification before it prices anything. {STALENESS_LINE}
         </Fact>
         <Fact title="Token-2022 collateral">
           Practice USDC is a Token-2022 mint. Escrows, the vault and every transfer go through the token interface, so a real Token-2022 dollar drops straight in.

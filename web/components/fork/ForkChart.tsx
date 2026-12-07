@@ -782,9 +782,11 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
     {
       const secs = p.resolveTs - Date.now() / 1000;
       const label = resolvedish
-        ? winner === 0
-          ? "Resolved YES"
-          : "Resolved NO"
+        ? p.resolvedLabel
+          ? p.resolvedLabel(winner as 0 | 1)
+          : winner === 0
+            ? "Resolved YES"
+            : "Resolved NO"
         : secs > 0
           ? `Resolves in ${countdown(secs)}`
           : "Resolving";

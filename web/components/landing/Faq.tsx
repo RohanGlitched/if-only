@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { SectionHeading, ButtonLink, Button } from "@/components/ui/primitives";
 import { useFlagship } from "./Hero";
+import { RESOLUTION_RULE, ADMIN_FALLBACK, BOND_LINE, TEAM_CUT, LANDING_RULE, COMPARE_FAQ } from "@/lib/copy";
 
 const QA: { q: string; a: React.ReactNode }[] = [
   {
@@ -11,7 +12,7 @@ const QA: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "Do I need a wallet?",
-    a: "No. Start with a practice wallet in one click: a key is created in your browser, our relayer pays the network fees, and you get practice USDC. You can also connect Solflare, Phantom or Backpack.",
+    a: "No. Start with a practice wallet in one click: a key is created in your browser, our relayer pays the network fees, and you get practice USDC plus a little devnet SOL for account rent while the faucet's hourly budget lasts. You can also connect Solflare, Phantom or Backpack.",
   },
   {
     q: "Is this real money?",
@@ -21,7 +22,7 @@ const QA: { q: string; a: React.ReactNode }[] = [
     q: "Who resolves events?",
     a: (
       <>
-        Price events resolve themselves: after the resolve time anyone can call resolution, and the program uses the first Pyth update at or after that time (or the earliest stored sample within five minutes). Events such as the Fed decision are resolved by an allowlisted resolver, the If Only admin or keeper key;
+        {RESOLUTION_RULE} {ADMIN_FALLBACK} Events such as the Fed decision are resolved by an allowlisted resolver, the If Only admin or keeper key;
         the admin key also holds the program&apos;s upgrade authority on devnet, with no timelock yet. The{" "}
         <Link href="/docs#risks" className="link">
           risks page
@@ -32,7 +33,7 @@ const QA: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "What is landing?",
-    a: "When an event resolves, open positions in the winning world move into Reality, the normal perpetual market, at their original entry price. Their dollars move with them. A landing costs 0.02% of the balance moved.",
+    a: `When an event resolves, open positions in the winning world move into Reality, the normal perpetual market, at their original entry price. Their dollars move with them. A landing costs 0.02% of the balance moved. ${LANDING_RULE}`,
   },
   {
     q: "Can I be liquidated when my position lands?",
@@ -40,11 +41,11 @@ const QA: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "How are odds set?",
-    a: "By trading in the odds pool, which swaps YES dollars for NO dollars; its price is the probability of YES. On devnet, house market makers quote every market from a published model so there is always a price, and their wallets are labelled. The perps in the two worlds give a second reading of the odds.",
+    a: "By trading in the odds pool, which swaps YES dollars for NO dollars; its price is the probability of YES. On devnet, house market makers quote every market toward a published model so there is always a price, and their wallets are labelled. Odds swaps stop shortly before resolution; after that the page shows the pool's closing odds next to the model's current odds. The perps in the two worlds give a second reading of the odds, shown only when it is within 15 points of the pool.",
   },
   {
     q: "What are the fees?",
-    a: "0.06% on perp trades, 0.30% on odds swaps, 0.02% on landing. Splitting and merging are free. Fees go 70% to the World Vault, 20% to the protocol and 10% to the event's creator.",
+    a: `0.06% on perp trades, 0.30% on odds swaps, 0.02% on landing. Splitting and merging are free. ${TEAM_CUT}`,
   },
   {
     q: "Who is on the other side of my trade?",
@@ -54,7 +55,7 @@ const QA: { q: string; a: React.ReactNode }[] = [
     q: "Can I list my own event?",
     a: (
       <>
-        You can propose one. Listings are curated while public events cannot yet post a bond that is slashed for a bad resolution, so each proposal is reviewed before it goes live. Creators earn 10% of their event&apos;s fees.{" "}
+        You can propose one. {BOND_LINE} Creators earn 10% of their event&apos;s fees.{" "}
         <Link href="/events#propose" className="link">
           Propose an event
         </Link>
@@ -62,6 +63,7 @@ const QA: { q: string; a: React.ReactNode }[] = [
       </>
     ),
   },
+  ...COMPARE_FAQ,
 ];
 
 export function Faq() {

@@ -107,7 +107,8 @@ export function HeroFork({ view, marketIdx, href }: { view: EventView; marketIdx
 
   const story = phase === "story";
   const handing = story && t >= T.handoff;
-  const shownP = story ? sP : pLive;
+  // the header always shows the live odds; the example run's odds live inside the plot only
+  const shownP = pLive;
   const phr = worldPhrases(ev);
   const caption = m ? impactCaption(ev, m.symbol) : undefined;
 
@@ -167,6 +168,7 @@ export function HeroFork({ view, marketIdx, href }: { view: EventView; marketIdx
                   revealMs={T.reveal}
                   worldLabels={{ yes: phr.yes, no: phr.no }}
                   impactCaption={caption}
+                  resolvedLabel={(w) => (w === 0 ? "Example: if YES happens" : "Example: if NO happens")}
                   ariaLabel={`Example run of ${ev.question}: ${m!.symbol} splits into a YES world and a NO world, the odds move, and the ${winner === 0 ? "YES" : "NO"} world lands.`}
                 />
               </div>

@@ -10,7 +10,9 @@ import type { EventView, MarketView } from "@/lib/data/derive";
 import { closeLead, impactText } from "@/lib/copy";
 import { HOUSE_MM } from "@/lib/site";
 import { Sparkline, useDaySeries } from "./Spark";
-import { WhyPrice } from "./WhyPrice";
+import { WhyPrice, useModel } from "./WhyPrice";
+import { asModel, impactPair, showPerpOdds } from "@/lib/modelView";
+import { swapCloseTs, closedOddsNote } from "@/lib/apiOdds";
 
 const fmtPrice = (v: number) => usd(v);
 
@@ -57,9 +59,16 @@ function RealityRow({ m, i }: { m: MarketView; i: number }) {
 
 function EventRow({ v, now }: { v: EventView; now: number }) {
   const m = headlineMarket(v);
+  const mIdx = m ? v.markets.indexOf(m) : 0;
+  const model = asModel(useModel(v.event.id));
+  const pair = impactPair(m, model, mIdx);
   const imp = impactText(m);
   const perp = m?.pPerp ?? null;
   const gap = perp != null && v.pAmm != null ? perp - v.pAmm : null;
+  const pModel = model && model.eventId === v.event.id ? model.outputs.pFair : null;
+  const swapsOpen = !now || now < swapCloseTs(v.event);
+  const closedNote = closedOddsNote(v.pAmm, pModel, swapsOpen);
+  const modelImp = pair.model && m ? `${signedPct(pair.model.pct, 2)}` : null;
   return (
     <li className="border-t border-line">
       <div className="relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-3 py-4 md:-mx-3 md:rounded-[8px] md:px-3 md:transition-colors md:hover:bg-raised/50">
@@ -79,13 +88,22 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
           <OddsBar p={v.pAmm} thin className="mt-1.5" />
         </div>
         <div className="col-span-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-ink-3">
-          <span>
-            Impact <span className="num text-ink-2">{imp ?? "not priced yet"}</span>
-          </span>
-          <span>
-            Odds from perps{" "}
-            <span className="num text-ink-2">{perp != null ? `${odds(perp)}, gap ${pp(gap, 0)}` : "thin"}</span>
-          </span>
+          {closedNote && <span className="text-ink-2">{closedNote}</span>}
+          {modelImp ? (
+            <span>
+              Impact on {m?.symbol}: model <span className="num text-ink-2">{modelImp}</span>, traded{" "}
+              <span className="num text-ink-2">{pair.traded ? signedPct(pair.traded.pct, 2) : "not priced yet"}</span>
+            </span>
+          ) : (
+            <span>
+              Impact <span className="num text-ink-2">{imp ?? "not priced yet"}</span>
+            </span>
+          )}
+          {perp != null && showPerpOdds(gap) && (
+            <span>
+              Odds from perps <span className="num text-ink-2">{`${odds(perp)}, gap ${pp(gap, 0)}`}</span>
+            </span>
+          )}
           <span className="num">{compactUsd(v.volume)} traded</span>
           <WhyPrice eventId={v.event.id} className="relative z-10 ml-auto" />
         </div>
@@ -100,7 +118,13 @@ export function LiveMarkets() {
   const flag = snapshot?.flagship ?? [];
   const open = views
     .filter((v) => v.event.kind !== "reality" && v.event.status === "open")
-    .sort((a, b) => Number(flag.includes(b.event.id)) - Number(flag.includes(a.event.id)) || a.event.resolveTs - b.event.resolveTs)
+    // flagship first, then the events with two live worlds (odds nearest 50%), then soonest to resolve
+    .sort(
+      (a, b) =>
+        Number(flag.includes(b.event.id)) - Number(flag.includes(a.event.id)) ||
+        Math.abs((a.pAmm ?? 0.5) - 0.5) - Math.abs((b.pAmm ?? 0.5) - 0.5) ||
+        a.event.resolveTs - b.event.resolveTs,
+    )
     .slice(0, 4);
 
   return (
@@ -133,14 +157,14 @@ export function LiveMarkets() {
             </div>
             <p className="mt-1 text-xs leading-[18px] text-ink-2">
               <span className="text-ink">Odds</span> come from the event&apos;s pool. <span className="text-ink">Impact</span> is the gap between an asset&apos;s price in the two worlds. <span className="text-ink">Odds from perps</span> is a second
-              reading taken from those two prices; it shows &ldquo;thin&rdquo; until both worlds are priced.
+              reading taken from those two prices, shown only when both worlds are priced and it sits within 15 points of the pool. Where the traded impact differs from the published model, both are shown.
             </p>
           </div>
         </div>
 
         <div className="min-w-0">
           <h3 className="text-base font-semibold text-ink">Open events</h3>
-          <p className="mt-1 text-sm text-ink-2">Flagship events first, then soonest to resolve.</p>
+          <p className="mt-1 text-sm text-ink-2">Flagship events first, then the closest to even odds.</p>
           {!snapshot ? (
             <div className="mt-6 flex flex-col gap-3">
               {[0, 1, 2, 3].map((i) => (

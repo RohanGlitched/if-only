@@ -59,6 +59,8 @@ export interface ForkChartProps {
   endLabel?: string;
   /** a short note on the clock used by the axis, drawn with the spot label (e.g. "local time") */
   timeNote?: string;
+  /** top-right label once resolved (default "Resolved YES" / "Resolved NO"); the hero's example run says "If NO happens" */
+  resolvedLabel?: (winner: 0 | 1) => string;
   /** called when the resolve animation finishes */
   onResolved?: (winner: 0 | 1) => void;
 }

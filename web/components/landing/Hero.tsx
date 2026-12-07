@@ -4,7 +4,9 @@ import { createContext, useContext, useRef, type ReactNode } from "react";
 import { useData } from "@/components/data/DataProvider";
 import { ButtonLink } from "@/components/ui/primitives";
 import type { EventView } from "@/lib/data/derive";
-import { HERO_FALLBACK } from "@/lib/copy";
+import { HERO_FALLBACK, heroWorldsLine } from "@/lib/copy";
+import { asModel, conditionExpectations } from "@/lib/modelView";
+import { useModel } from "./WhyPrice";
 import { pickHero, type HeroPick } from "@/lib/hero";
 import { HeroFork } from "./HeroFork";
 
@@ -58,6 +60,9 @@ export function Hero() {
   const href = view ? `/trade/${view.event.id}${flag!.marketIdx ? `?m=${flag!.marketIdx}` : ""}` : server ? `/trade/${server.eventId}` : "/events";
   // first paint: the server's sentence (or the static line); then the locked pick's sentence, which is the same one
   const line = flag ? { lead: flag.lead, back: flag.back } : server ? { lead: server.lead, back: server.back } : HERO_FALLBACK;
+  const model = asModel(useModel(view?.event.id ?? server?.eventId ?? -1));
+  const hm = view ? view.markets[flag!.marketIdx] : null;
+  const worlds = view && hm && model && model.eventId === view.event.id ? heroWorldsLine(view.event, hm, conditionExpectations(model)) : null;
 
   return (
     <section className="relative">
@@ -70,6 +75,7 @@ export function Hero() {
           <p className="mt-6 max-w-[46ch] text-base text-pretty text-ink-2 md:text-lg md:leading-[30px]">
             If Only lists perps, leveraged trades that never expire, inside each outcome of a real event. Trade the world you expect. If the other one happens, your stake comes back.
           </p>
+          {worlds && <p className="mt-3 max-w-[46ch] text-sm text-pretty text-ink-2">{worlds}</p>}
           <p className="mt-5 flex items-center gap-3 text-sm text-ink-2">
             <ForkGlyph />
             <span>
