@@ -7,7 +7,7 @@ import { useData } from "@/components/data/DataProvider";
 import { useTrader, useUserState } from "@/lib/tx/useTrader";
 import { useActiveAccount } from "@/components/wallet/WalletProviders";
 import { Button, Num, Segmented, Term, Kbd } from "@/components/ui/primitives";
-import { fillPrice, previewTrade, TAKER_FEE_BPS, MAX_PREMIUM_BPS } from "@/lib/math/perp";
+import { fillPrice, previewTrade, worldMargin, TAKER_FEE_BPS, MAX_PREMIUM_BPS, type MarginPos } from "@/lib/math/perp";
 import { quoteSwap } from "@/lib/math/pmamm";
 import { countdown, odds, pct, qty, signedUsd, usd } from "@/lib/format";
 import { flySplit } from "./fly";
@@ -295,12 +295,42 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
     return { ...pv, capBreak, impact };
   }, [m, mv, size, w, acct, marketIdx, av, margin, spot, markW, mmBps]);
 
-  const needSplit = !acct || (av?.free[w] ?? 0) < margin;
+  // Program v2 margin after this fill: equity at the exit price, IM on oracle notional, and the closing impact.
+  const imBps = isReality ? 500 : (snapshot?.config.imBps ?? 1000);
+  const post = useMemo(() => {
+    if (!preview || !size) return null;
+    let realized = 0;
+    const positions: MarginPos[] = view.markets.map((vm, i) => {
+      const mk = ev.markets[i];
+      const old = acct?.pos[w]?.[i] ?? { size: 0, entry: 0 };
+      if (i !== marketIdx) return { size: old.size, entry: old.entry, spot: vm.spot, skew: mk.worlds[w].skew, skewScale: mk.skewScale };
+      const ns = old.size + size;
+      let entry = old.entry;
+      if (old.size === 0 || Math.sign(old.size) === Math.sign(size)) entry = ns !== 0 ? (old.size * old.entry + size * preview.fill) / ns : 0;
+      else {
+        const closed = Math.sign(old.size) * Math.min(Math.abs(size), Math.abs(old.size));
+        realized = closed * (preview.fill - old.entry);
+        if (Math.sign(ns) !== Math.sign(old.size) && ns !== 0) entry = preview.fill;
+      }
+      return { size: ns, entry, spot: vm.spot, skew: mk.worlds[w].skew + size, skewScale: mk.skewScale };
+    });
+    const bal = (acct?.bal[w] ?? 0) + realized - preview.fee;
+    const r = worldMargin(bal, positions, imBps, mmBps);
+    return { ...r, needed: (acct?.bal[w] ?? 0) - r.free };
+  }, [preview, size, view.markets, ev.markets, acct, w, marketIdx, imBps, mmBps]);
+  const reduces = !!acct?.pos[w]?.[marketIdx] && acct.pos[w][marketIdx].size !== 0 && Math.sign(acct.pos[w][marketIdx].size) !== Math.sign(size) && Math.abs(size) <= Math.abs(acct.pos[w][marketIdx].size);
+  const needSplit = !reduces && (!acct || (post ? post.free < 0 : (av?.free[w] ?? 0) < margin));
+  // Risk-increasing trades need a fresh price (program v2): the market pauses increases while its Pyth feed is older than the limit.
+  const oracle = snapshot?.oracles.find((o) => o.assetId === mv?.assetId);
+  const riskLimit = snapshot?.config.maxStalenessRisk ?? 120;
+  const priceStale = !!oracle && oracle.publishTs > 0 && (snapshot?.now ?? 0) - oracle.publishTs > riskLimit;
   const notional = Math.abs(size) * (preview?.fill ?? markW);
   const tooSmall = margin <= 0;
   const disabledReason = !account.address
     ? null
-    : tooSmall
+    : priceStale && !reduces
+      ? null
+      : tooSmall
       ? "Enter the margin to use."
       : preview?.capBreak
         ? "That size would push this world's price more than 15% from spot. Lower the size or leverage."
@@ -320,7 +350,7 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
     );
   };
 
-  const splitAmt = Math.max(10, Math.ceil(margin - (av?.free[w] ?? 0)));
+  const splitAmt = Math.max(10, Math.ceil(post && acct ? -post.free * 1.02 + 1 : Math.max(margin, post ? post.needed * 1.02 + 1 : margin)));
 
   return (
     <div className="flex flex-col gap-4">
@@ -421,6 +451,14 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
         <Row label={<Term tip="How far your entry price is from this world's current price, because your trade moves it.">Price impact</Term>} value={preview ? pct(Math.abs(preview.impact), 3) : "—"} />
         <Row label={`Fee (${TAKER_FEE_BPS / 100}%)`} value={preview ? usd(preview.fee, 2) : "—"} />
         <Row
+          label={
+            <Term tip={`What this world's ${isReality ? "margin" : `${WNAME[w]}$ balance`} must cover after the trade: ${isReality ? 5 : 10}% of the position at the oracle price, plus the price impact of closing it (larger trades need more), plus the fee.`}>
+              Margin needed
+            </Term>
+          }
+          value={post ? <span className={post.free < 0 && !reduces ? "text-down" : ""}>{usd(Math.max(0, post.needed), 2)}</span> : "—"}
+        />
+        <Row
           label={<Term tip={isReality ? "If the price reaches this level, the position is closed to protect the vault. Margin is shared across your Reality positions." : `If ${mv?.symbol ?? "the price"} in the ${WNAME[w]} world reaches this level, the position is closed. Margin is shared across your positions in this world (cross-margined over your ${WNAME[w]}$ balance), so this can differ from what the leverage alone suggests.`}>Liquidation price</Term>}
           value={preview?.liqPrice ? <span className="text-down">{usd(preview.liqPrice)}</span> : "—"}
         />
@@ -434,6 +472,15 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
         <Button size="lg" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>
           Connect to trade
         </Button>
+      ) : priceStale && !reduces ? (
+        <div className="flex flex-col gap-2">
+          <Button size="lg" disabled>
+            {mv?.symbol} price is updating
+          </Button>
+          <p className="text-xs leading-[18px] text-ink-2" role="status">
+            {mv?.symbol} price is updating, so new positions in {mv?.symbol} are paused for a moment. Closing and reducing still work. Pick another market, or try again shortly.
+          </p>
+        </div>
       ) : needSplit && !tooSmall ? (
         <div className="flex flex-col gap-2">
           <Button
@@ -831,22 +878,32 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
 
 function ResolvedNote({ view, acct }: TicketProps) {
   const { run, busy } = useTrader();
+  const { now } = useData();
   const ev = view.event;
   const w = (ev.outcome ?? 0) as World;
   const has = acct && !acct.landed && (acct.bal[w] > 0 || acct.pos[w].some((p) => p.size !== 0));
+  // program v2: only the owner can land in the first 10 minutes after resolution; then anyone can, and the keeper does
+  const ownerWindowLeft = ev.resolveTs + 600 - now;
   return (
     <div className="flex flex-col gap-3 text-sm">
       <p className="text-ink-2">
         This event resolved <span className={w === 0 ? "text-yes" : "text-no-ink"}>{WNAME[w]}</span>. The {WNAME[w === 0 ? 1 : 0]} world is void; {WNAME[w]}$ redeem 1:1 and {WNAME[w]}-world positions land in Reality at their entry prices.
       </p>
       {has ? (
-        <Button
-          size="lg"
-          loading={busy === "land"}
-          onClick={() => run({ kind: "land", eventId: ev.id }, { pending: "Landing your position…", done: "Landed in Reality" })}
-        >
-          Land position
-        </Button>
+        <>
+          <Button
+            size="lg"
+            loading={busy === "land"}
+            onClick={() => run({ kind: "land", eventId: ev.id }, { pending: "Landing your position…", done: "Landed in Reality" })}
+          >
+            Land now
+          </Button>
+          <p className="text-xs leading-[18px] text-ink-3">
+            {ownerWindowLeft > 0
+              ? `For the next ${countdown(ownerWindowLeft)} only you can land this account. After that the keeper lands it for you automatically.`
+              : "The keeper lands accounts automatically. Landing now just does it straight away."}
+          </p>
+        </>
       ) : (
         <p className="text-xs text-ink-3">{acct?.landed ? "Your positions here have landed in Reality." : "You have nothing to land in this event."}</p>
       )}

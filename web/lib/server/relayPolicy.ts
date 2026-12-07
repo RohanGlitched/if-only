@@ -14,7 +14,9 @@ import { ASSOCIATED_TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync, TOKEN_2022_
 import idl from "@/lib/idl/if_only.json";
 
 /** User instructions the relayer pays fees for. Admin, keeper, creator and liquidation instructions are not relayed. */
-export const RELAYED_IX = ["open_account", "split", "merge", "swap", "trade", "land", "vault_deposit", "vault_withdraw"] as const;
+export const RELAYED_IX = ["open_account", "close_account", "split", "merge", "swap", "trade", "land", "vault_deposit", "vault_withdraw", "resolve_oracle"] as const;
+/** Instructions anyone may crank without signing: the relayer pays their fee (rate limited). */
+const PERMISSIONLESS = new Set(["resolve_oracle"]);
 export const MAX_CU_PRICE_MICROLAMPORTS = 50_000;
 export const MAX_CU_LIMIT = 600_000;
 export const MAX_IXS = 12;
@@ -47,7 +49,6 @@ export function checkRelayPolicy(tx: Transaction, relayer: PublicKey, programId:
 
   const signers = new Set<string>();
   for (const ix of tx.instructions) for (const k of ix.keys) if (k.isSigner && !k.pubkey.equals(relayer)) signers.add(k.pubkey.toBase58());
-  if (signers.size === 0) return bad("The transaction must be signed by the wallet that owns the accounts.");
 
   const ataCreates: PolicyOk["ataCreates"] = [];
   const names: string[] = [];
@@ -94,6 +95,10 @@ export function checkRelayPolicy(tx: Transaction, relayer: PublicKey, programId:
       if (relayerAt >= 0) return bad("The relayer pays fees only; it cannot be an account in an If Only instruction.");
       const name = DISC.get(Buffer.from(ix.data.subarray(0, 8)).toString("hex"));
       if (!name) return bad("The relayer pays only for trading actions: split, merge, swap, trade, landing and the vault.");
+      // land: the owner cranks their own landing (cranker = owner); close_account: the owner signs
+      if (name === "land" && !(ix.keys[0]?.isSigner && ix.keys[4] && ix.keys[0].pubkey.equals(ix.keys[4].pubkey)))
+        return bad("Land your own account: the cranker must be the owner.");
+      if (name === "close_account" && !ix.keys[0]?.isSigner) return bad("Only the owner can close an account.");
       names.push(name);
       programIxs++;
       continue;
@@ -102,6 +107,7 @@ export function checkRelayPolicy(tx: Transaction, relayer: PublicKey, programId:
     return bad("This transaction calls a program the relayer does not pay for.");
   }
   if (programIxs === 0) return bad("The transaction has no If Only action.");
+  if (signers.size === 0 && !names.every((n) => PERMISSIONLESS.has(n))) return bad("The transaction must be signed by the wallet that owns the accounts.");
   if (new Set(ataCreates.map((a) => a.ata)).size !== ataCreates.length) return bad("Create each account once.");
   return { ok: true, owners: [...signers], ataCreates, names };
 }

@@ -54,7 +54,9 @@ export function Terminal({ eventId }: { eventId: number }) {
   }, [view?.event.status, view?.event.outcome, view]);
 
   const acct = accounts.find((a) => a.eventId === eventId) ?? null;
-  const av = useMemo(() => (acct && view ? deriveAccount(acct, view) : null), [acct, view]);
+  const imBps = isReality ? 500 : (snapshot?.config.imBps ?? 1000);
+  const mmBps = isReality ? 250 : (snapshot?.config.mmBps ?? 500);
+  const av = useMemo(() => (acct && view ? deriveAccount(acct, view, imBps, mmBps) : null), [acct, view, imBps, mmBps]);
 
   // Keyboard trading shortcuts.
   useEffect(() => {

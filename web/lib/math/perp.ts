@@ -85,14 +85,16 @@ export function previewTrade(
   const bal = collateral - fee;
   const mm = mmBps / 10_000;
   let liq: number | null = null;
+  // v2 liquidates at the oracle price with the closing impact: equityOracle < |s|·P·(mm + |s|/(2·ss))
+  const k = mm + Math.abs(size) / (2 * skewScale);
   if (size > 0) {
-    // bal + s(P - e) = s P mm  =>  P = (s e - bal) / (s (1 - mm))
-    const p = (size * fill - bal) / (size * (1 - mm));
-    liq = p > 0 ? p : null;
+    // bal + s(P - e) = s P k  =>  P = (s e - bal) / (s (1 - k))
+    const p = k < 1 ? (size * fill - bal) / (size * (1 - k)) : null;
+    liq = p && p > 0 ? p : null;
   } else if (size < 0) {
     const s = -size;
-    // bal - s(P - e) = s P mm  => P = (bal + s e) / (s (1 + mm))
-    liq = (bal + s * fill) / (s * (1 + mm));
+    // bal - s(P - e) = s P k  => P = (bal + s e) / (s (1 + k))
+    liq = (bal + s * fill) / (s * (1 + k));
   }
   return { fill, notional, fee, margin: notional / (10_000 / IM_BPS), liqPrice: liq };
 }
@@ -100,4 +102,56 @@ export function previewTrade(
 /** P&L of a signed position at a price. */
 export function pnlAt(size: number, entry: number, price: number): number {
   return size * (price - entry);
+}
+
+/** Price a position of `size` closes at: the fill of −size against the current skew (program v2 values equity at it). */
+export function exitPrice(spot: number, skew: number, skewScale: number, size: number): number {
+  return fillPrice(spot, skew, skewScale, -size);
+}
+
+export interface MarginPos {
+  size: number;
+  entry: number;
+  spot: number;
+  skew: number;
+  skewScale: number;
+}
+
+export interface WorldMargin {
+  /** balance plus P&L at the exit price */
+  equity: number;
+  /** balance plus P&L at the oracle price */
+  equityOracle: number;
+  /** initial and maintenance margin, on oracle notional */
+  im: number;
+  mm: number;
+  /** half the price impact of closing everything, Σ notional·|size| / (2·skewScale) */
+  impact: number;
+  /** what can still be used or withdrawn: min(equity − IM, equityOracle − impact − IM); the balance when flat */
+  free: number;
+}
+
+/** A world's margin exactly as program v2 computes it (perp.rs world_risk, margin_ok), in dollars. */
+export function worldMargin(bal: number, positions: MarginPos[], imBps = IM_BPS, mmBps = MM_BPS): WorldMargin {
+  let upExit = 0;
+  let upOr = 0;
+  let im = 0;
+  let mm = 0;
+  let impact = 0;
+  let tot = 0;
+  for (const p of positions) {
+    if (!p.size || !(p.skewScale > 0)) continue;
+    const ex = exitPrice(p.spot, p.skew, p.skewScale, p.size);
+    upExit += p.size * (ex - p.entry);
+    upOr += p.size * (p.spot - p.entry);
+    const n = Math.abs(p.size) * p.spot;
+    tot += n;
+    im += (n * imBps) / 10_000;
+    mm += (n * mmBps) / 10_000;
+    impact += (n * Math.abs(p.size)) / (2 * p.skewScale);
+  }
+  const equity = bal + upExit;
+  const equityOracle = bal + upOr;
+  const free = tot > 0 ? Math.min(equity - im, equityOracle - impact - im) : bal;
+  return { equity, equityOracle, im, mm, impact, free };
 }

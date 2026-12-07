@@ -1,7 +1,44 @@
 import idl from "@/lib/idl/if_only.json";
 
+/** Plain words for program errors a trader can actually hit (by name, so they survive renumbering). */
+const HUMAN: Record<string, string> = {
+  InsufficientMargin: "Not enough margin in this world for that size. Lower the size or leverage, or split more dollars.",
+  SlippageExceeded: "The price moved before your trade landed. Try again.",
+  VaultGuard: "The vault is at its limit for this world, so only closing and reducing trades go through right now.",
+  ReduceOnly: "This event has resolved, so only closing trades go through. Land your position to keep trading it in Reality.",
+  SwapTooLarge: "That swap is too large for the odds pool. Try a smaller amount.",
+  MinOutNotMet: "The odds moved before your swap landed. Try again.",
+  Conservation: "The program stopped this transaction as a safety check. Nothing was moved. Try again, or try a smaller amount.",
+  NotResolutionUpdate: "That price update is not the one this event resolves from.",
+  ResolverNotAllowed: "Only the admin, the keeper or the approved resolver can resolve this event.",
+  BadSourceUrl: "The source link must start with https://.",
+  KeeperLimits: "That event is outside the keeper's limits.",
+  CreatorFundedEvent: "The vault does not fund creator-funded events.",
+  BondLocked: "The bond is in its one-day dispute window. Claim it after that.",
+  DisputeWindowOver: "The dispute window for this bond has passed.",
+  LpLocked: "Vault shares stay locked for an hour after a deposit. Withdraw after that.",
+  VaultBookEmpty: "Vault deposits are paused while the vault has no book value.",
+  LandOwnerWindow: "For the first 10 minutes after resolution only the owner can land an account. After that, anyone can, and the keeper lands it for you.",
+  PriceTooUncertain: "The price feed is unusually uncertain right now, so new positions are paused for a moment. Closing still works.",
+  NotionalTooSmall: "The smallest trade is $1 of notional. Raise the size.",
+  AccountNotEmpty: "This account still holds a balance or positions, so it cannot be closed yet.",
+  CondAssetMarket: "This event cannot list the asset it is conditioned on.",
+  SwapsClosed: "Odds trading has stopped for this event. The pool closes before the worlds do, in the last stretch before resolution.",
+  LiquidationCapped: "Nothing can be liquidated right now without breaking the price cap.",
+  StalePrice: "This market's price is updating, so new positions are paused for a moment. Closing and reducing still work.",
+  TradingClosed: "Trading in this event's worlds has closed. It resolves soon.",
+  InsufficientBalance: "Not enough balance in this world. Split more dollars first.",
+};
+
+/** The relayer answers with the IDL's message; map those back to the plain words above. */
+const BY_IDL_MSG = new Map<string, string>(
+  ((idl as { errors?: { code: number; msg?: string; name: string }[] }).errors ?? [])
+    .filter((e) => e.msg && HUMAN[e.name])
+    .map((e) => [e.msg!.replace(/\.$/, ""), HUMAN[e.name]]),
+);
+
 const PROGRAM_ERRORS = new Map<number, string>(
-  ((idl as { errors?: { code: number; msg?: string; name: string }[] }).errors ?? []).map((e) => [e.code, e.msg ?? e.name]),
+  ((idl as { errors?: { code: number; msg?: string; name: string }[] }).errors ?? []).map((e) => [e.code, HUMAN[e.name] ?? e.msg ?? e.name]),
 );
 
 function sentence(s: string): string {
@@ -19,6 +56,8 @@ export function explainError(e: unknown): string {
   const hex = text.match(/custom program error: 0x([0-9a-f]+)/i);
   const dec = text.match(/Error Number: (\d+)/) ?? text.match(/"Custom":\s*(\d+)/);
   const code = hex ? parseInt(hex[1], 16) : dec ? Number(dec[1]) : null;
+  const known = BY_IDL_MSG.get(text.trim().replace(/\.$/, ""));
+  if (known) return known;
   if (code !== null) {
     const msg = PROGRAM_ERRORS.get(code);
     if (msg) return sentence(msg);

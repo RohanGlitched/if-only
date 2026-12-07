@@ -1,5 +1,5 @@
 import { liquidityAt, priceYes } from "@/lib/math/pmamm";
-import { impliedFromMarks, mark, premium, FEE_SPLIT } from "@/lib/math/perp";
+import { impliedFromMarks, mark, premium, worldMargin, FEE_SPLIT, type MarginPos } from "@/lib/math/perp";
 import type { EventAccount, Oracle, World, WorldAccount, AssetId } from "./types";
 
 export interface WorldView {
@@ -134,23 +134,21 @@ export function deriveAccount(
   mmBps = 500,
 ): AccountView {
   const out: AccountView = { equity: [0, 0], upnl: [0, 0], im: [0, 0], mm: [0, 0], free: [0, 0] };
+  // Program v2: equity at the price positions close at; margin on oracle notional; free also nets the closing impact.
   for (const w of [0, 1] as World[]) {
-    let upnl = 0;
-    let im = 0;
-    let mm = 0;
+    const positions: MarginPos[] = [];
     acct.pos[w].forEach((p, i) => {
       const m = ev.markets[i];
-      if (!m || p.size === 0) return;
-      const mk = m.worlds[w].mark;
-      upnl += p.size * (mk - p.entry);
-      im += (Math.abs(p.size) * mk * imBps) / 10_000;
-      mm += (Math.abs(p.size) * mk * mmBps) / 10_000;
+      const mk = ev.event.markets[i];
+      if (!m || !mk || p.size === 0) return;
+      positions.push({ size: p.size, entry: p.entry, spot: m.spot, skew: mk.worlds[w].skew, skewScale: mk.skewScale });
     });
-    out.upnl[w] = upnl;
-    out.equity[w] = acct.bal[w] + upnl;
-    out.im[w] = im;
-    out.mm[w] = mm;
-    out.free[w] = out.equity[w] - im;
+    const r = worldMargin(acct.bal[w], positions, imBps, mmBps);
+    out.upnl[w] = r.equity - acct.bal[w];
+    out.equity[w] = r.equity;
+    out.im[w] = r.im;
+    out.mm[w] = r.mm;
+    out.free[w] = r.free;
   }
   return out;
 }

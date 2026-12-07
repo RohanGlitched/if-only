@@ -118,6 +118,7 @@ await shot("done");
 
 await step("activity shows own trades", async () => {
   await page.getByRole("tab", { name: "Activity" }).click();
+  await page.getByRole("button", { name: "Only mine" }).click();
   await page.getByText(/Merged dollars|Split dollars/).first().waitFor({ timeout: 30000 });
   sigs.push({ step: "activity shows own trades", sig: null, href: null });
 });
@@ -135,6 +136,11 @@ if (process.argv.includes("--vault")) {
   await step("vault withdraw", async () => {
     await page.getByRole("radio", { name: "Withdraw" }).first().click();
     await page.locator("#vault-amt").fill("1");
+    // program v2 locks LP shares for an hour after a deposit; the form says so instead of sending
+    if (await page.getByText(/minutes to go/).count()) {
+      sigs.push({ step: "vault withdraw", sig: null, href: null, note: "locked for one hour after the deposit (program v2 LP lock), shown in the form" });
+      return;
+    }
     await page.getByRole("button", { name: /Withdraw shares/ }).click();
     await settle("vault withdraw", /Withdrew/);
   });

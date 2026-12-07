@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { EventView } from "@/lib/data/derive";
-import { deriveAccount } from "@/lib/data/derive";
 import type { World, WorldAccount } from "@/lib/data/types";
 import { useData } from "@/components/data/DataProvider";
 import { useTrader, useUserState } from "@/lib/tx/useTrader";
@@ -40,23 +39,31 @@ interface Row {
   liq: number | null;
 }
 
-function rowsFor(acct: WorldAccount | null, view: EventView | null, w: World, mmBps = 500): Row[] {
+function rowsFor(acct: WorldAccount | null, view: EventView | null, w: World): Row[] {
   if (!acct || !view) return [];
-  const av = deriveAccount(acct, view);
+  const reality = view.event.kind === "reality";
+  const mmr = (reality ? 250 : 500) / 10_000;
   const rows: Row[] = [];
-  acct.pos[w].forEach((p, i) => {
-    if (!p || Math.abs(p.size) < 1e-12) return;
-    const m = view.markets[i];
-    if (!m) return;
+  const live = acct.pos[w]
+    .map((p, i) => ({ p, i, m: view.markets[i], mk: view.event.markets[i] }))
+    .filter((x) => x.p && Math.abs(x.p.size) >= 1e-12 && x.m && x.mk);
+  for (const { p, i, m, mk } of live) {
     const mark = m.worlds[w].mark;
-    // single-position estimate of the liquidation price using the world's equity
-    const other = av.equity[w] - p.size * (mark - p.entry);
-    const mm = mmBps / 10_000;
+    // program v2 liquidates at the oracle price with the closing impact; hold the other markets fixed
+    let other = acct.bal[w];
+    let otherReq = 0;
+    for (const o of live) {
+      if (o.i === i) continue;
+      other += o.p.size * (o.m.spot - o.p.entry);
+      const n = Math.abs(o.p.size) * o.m.spot;
+      otherReq += n * mmr + (n * Math.abs(o.p.size)) / (2 * o.mk.skewScale);
+    }
+    const k = mmr + Math.abs(p.size) / (2 * mk.skewScale);
     let liq: number | null = null;
-    if (p.size > 0) liq = (p.size * p.entry - other) / (p.size * (1 - mm));
-    else liq = (other - p.size * p.entry) / (-p.size * (1 + mm));
+    if (p.size > 0 && k < 1) liq = (p.size * p.entry - other + otherReq) / (p.size * (1 - k));
+    else if (p.size < 0) liq = (other - otherReq - p.size * p.entry) / (-p.size * (1 + k));
     rows.push({ key: `${w}-${i}`, world: w, marketIdx: i, symbol: m.symbol, size: p.size, entry: p.entry, mark, pnl: p.size * (mark - p.entry), liq: liq && liq > 0 ? liq : null });
-  });
+  }
   return rows;
 }
 
@@ -277,12 +284,28 @@ function Activity({ eventId, mode }: { eventId: number; mode: "mock" | "chain" }
       stop = true;
     };
   }, [eventId, mode, minute, owner]);
-  const shown = useMemo(() => (rows ?? []).filter((r) => !hide || !bots.has(r.owner)).slice(0, 12), [rows, hide, bots]);
+  const [mine, setMine] = useState(false);
+  const shown = useMemo(
+    () => (rows ?? []).filter((r) => (!hide || !bots.has(r.owner)) && (!mine || r.owner === owner)).slice(0, 12),
+    [rows, hide, bots, mine, owner],
+  );
   const botCount = useMemo(() => (rows ?? []).filter((r) => bots.has(r.owner)).length, [rows, bots]);
   const bar = (
     <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
-      <span className="text-xs text-ink-3">{bots.size ? "Bots run by If Only are tagged." : "Newest first."}</span>
-      {bots.size > 0 && <HideBotsToggle hide={hide} onChange={setHide} />}
+      <span className="text-xs text-ink-3 max-sm:hidden">{bots.size ? "Bots run by If Only are tagged." : "Newest first."}</span>
+      <span className="flex items-center gap-2">
+        {owner && (
+          <button
+            type="button"
+            aria-pressed={mine}
+            onClick={() => setMine((m) => !m)}
+            className={`h-7 rounded-full border px-3 text-xs font-medium transition-colors ${mine ? "border-line-2 bg-raised text-ink" : "border-line text-ink-2 hover:text-ink"}`}
+          >
+            Only mine
+          </button>
+        )}
+        {bots.size > 0 && <HideBotsToggle hide={hide} onChange={setHide} />}
+      </span>
     </div>
   );
   if (!rows)
@@ -297,7 +320,9 @@ function Activity({ eventId, mode }: { eventId: number; mode: "mock" | "chain" }
   return (
     <div>
       {bar}
-      {!shown.length ? (
+      {!shown.length && mine ? (
+        <EmptyState title="No trades from you here yet" body="Your splits, swaps and trades in this event show up here as soon as they confirm." />
+      ) : !shown.length ? (
         <EmptyState
           title="Only bots have traded here so far"
           body={`${botCount} recent ${botCount === 1 ? "trade comes" : "trades come"} from bots. Turn off Hide bots to see them.`}

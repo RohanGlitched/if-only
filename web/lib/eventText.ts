@@ -11,7 +11,7 @@ function utcTime(ts: number): string {
 }
 
 function money(v: number): string {
-  return `$${v.toLocaleString("en-US", { maximumFractionDigits: v >= 1000 ? 0 : 2 })}`;
+  return `$${v.toLocaleString("en-US", { minimumFractionDigits: v >= 1000 ? 0 : 2, maximumFractionDigits: v >= 1000 ? 0 : 2 })}`;
 }
 
 /**
