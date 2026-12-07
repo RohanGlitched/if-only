@@ -9,6 +9,7 @@ import { CATEGORIES, categoryName } from "@/lib/data/types";
 import type { EventView } from "@/lib/data/derive";
 import { compactUsd, countdown, odds, pp, shortCountdown, signedPct, signedUsd, usd } from "@/lib/format";
 import { PageHeader, PageShell, PreviewNote, Section, TableSkeleton } from "../common";
+import { bestMarketIdx, marketsLabel, worldConditions } from "@/lib/eventText";
 import { CreateEvent } from "./CreateEvent";
 import { ResolutionSteps } from "./ResolutionSteps";
 
@@ -191,7 +192,9 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
 }
 
 function Featured({ v, now }: { v: EventView; now: number }) {
-  const m = v.m0;
+  const mi = bestMarketIdx(v);
+  const m = v.markets[mi] ?? v.m0;
+  const cond = worldConditions(v.event);
   return (
     <div className="grid grid-cols-1 overflow-hidden rounded-[14px] border border-line bg-surface lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <div className="flex min-w-0 flex-col justify-between gap-8 p-6 md:p-8">
@@ -204,6 +207,9 @@ function Featured({ v, now }: { v: EventView; now: number }) {
             <span className="mx-1.5" aria-hidden="true">/</span>
             The most traded open event right now
           </div>
+          <p className="mt-3 text-sm text-ink-2">
+            {marketsLabel(v)}.{cond ? ` YES if ${cond.yes}.` : ""}
+          </p>
           <div className="mt-6">
             <div className="num mb-2 flex items-center justify-between text-sm">
               <span className="flex items-center gap-2 text-ink">
@@ -250,7 +256,7 @@ function Featured({ v, now }: { v: EventView; now: number }) {
       </div>
       <div className="min-h-[260px] min-w-0 border-t border-line lg:border-t-0 lg:border-l">
         <div className="aspect-[16/11] h-full w-full p-2 lg:aspect-auto">
-          <LiveFork view={v} compact />
+          <LiveFork view={v} marketIdx={mi} compact />
         </div>
       </div>
     </div>
@@ -294,6 +300,10 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
         <div className="min-w-0">
           <div className="text-sm leading-[22px] text-ink lg:line-clamp-2">{e.question}</div>
           <div className="mt-1 text-xs text-ink-3">
+            {marketsLabel(v)}
+            <span className="mx-1.5" aria-hidden="true">
+              /
+            </span>
             {categoryName(e.category)}
             <span className="mx-1.5" aria-hidden="true">
               /

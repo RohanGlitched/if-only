@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useData } from "@/components/data/DataProvider";
 import { Num, OddsBar } from "@/components/ui/primitives";
 import { odds, shortCountdown, usd } from "@/lib/format";
+import { marketsLabel } from "@/lib/eventText";
 
 export function EventRail({ activeId, activeMarket }: { activeId: number; activeMarket: number }) {
   const { views, now } = useData();
@@ -64,6 +65,7 @@ export function EventRail({ activeId, activeMarket }: { activeId: number; active
                 className={`relative block rounded-[10px] px-2.5 py-3 transition-colors ${on ? "bg-raised" : "hover:bg-raised/60"}`}
               >
                 <span className={`line-clamp-2 text-sm leading-5 ${on ? "text-ink" : "text-ink-2"}`}>{v.event.question}</span>
+                <span className="mt-1 block text-xs text-ink-3">{marketsLabel(v)}</span>
                 <OddsBar p={v.pAmm} thin className="mt-2.5" />
                 <span className="num mt-1.5 flex items-center justify-between text-xs">
                   <span className="flex gap-2.5">

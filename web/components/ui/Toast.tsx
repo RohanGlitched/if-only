@@ -42,7 +42,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const schedule = useCallback(
     (id: number, t: ToastInput) => {
       if (t.tone === "pending") return;
-      setTimeout(() => dismiss(id), t.duration ?? (t.tone === "error" ? 9000 : 6000));
+      setTimeout(() => dismiss(id), t.duration ?? (t.tone === "error" ? 6000 : 4000));
     },
     [dismiss],
   );
@@ -75,7 +75,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-3 bottom-3 z-[70] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-[360px] max-lg:bottom-[92px]"
+        className="pointer-events-none fixed inset-x-3 bottom-3 z-[70] flex flex-col items-start gap-2 sm:inset-x-auto sm:left-5 sm:bottom-5 sm:w-[360px] max-lg:bottom-[92px]"
       >
         {items.map((t) => (
           <div

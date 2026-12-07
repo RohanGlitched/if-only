@@ -1,0 +1,194 @@
+{
+  "cluster": "devnet",
+  "programId": "HnUBnTfGvLezvU7VgsZu9y6bb3yhzK8CaMWrCkwh8ngt",
+  "admin": "7md5ecBazJtGoHEkRvQaVSdNz7pyJrbmrHgx1L5NVJb4",
+  "keeper": "DT941UMupSuG5HaEVdo8T5o7nZCTGtsiTy5hmgBhgSjF",
+  "protocol": "7md5ecBazJtGoHEkRvQaVSdNz7pyJrbmrHgx1L5NVJb4",
+  "pythReceiver": "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ",
+  "usdcMint": "ACSyQ1j6MWxKKt37e1rt8yY97XR9bk8v3rZDgirFwC76",
+  "tokenProgram": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  "config": "GjzXYSasBhM7XS7EppvQubtoGf8UQGBXnAWECHiWhpLj",
+  "vault": "BL8ujGkmJjsk7rEiWqQ8FByxnTA55pUxPzAmgeo86Sk5",
+  "vaultUsdc": "EpNgAWBnnfAh74SSPjXDRuLJDvnXwsWHY2EPvSgNDuE1",
+  "oracles": {
+    "SOL": {
+      "assetId": 0,
+      "oracle": "2BrLVnZeJqVY3oEbM3pMBwjK3ctZ3puJw4Dhu5T45MWa",
+      "pythAccount": "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+      "feedId": "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d"
+    },
+    "BTC": {
+      "assetId": 1,
+      "oracle": "BXNzkH1ywm382uxtvhs9U2d4LSjNM1JQcW5rz8dPs4oY",
+      "pythAccount": "4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo",
+      "feedId": "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43"
+    },
+    "ETH": {
+      "assetId": 2,
+      "oracle": "DaRitAhKNUyAKaJ8UGvLumiAbZg4LLKNYaN5zsdsqCeG",
+      "pythAccount": "42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC",
+      "feedId": "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace"
+    }
+  },
+  "skewScales": {
+    "SOL": "408000000000",
+    "BTC": "525000000",
+    "ETH": "16900000000"
+  },
+  "reality": {
+    "id": 0,
+    "event": "XqGbTt9Q6EDbEzgedHrjK7gsjB6jJvbPo4YcuxaBwoS",
+    "escrow": "Fu6LZKqvggGyveqR3A6nzqtQhynohLNvUPKgsgkk9eS3",
+    "markets": [
+      "SOL",
+      "BTC",
+      "ETH"
+    ]
+  },
+  "events": [
+    {
+      "key": "btc-3h",
+      "id": 1,
+      "question": "BTC ≥ $47,830 at 09:00 UTC?",
+      "kind": "oracle",
+      "resolver": null,
+      "condition": {
+        "asset": "BTC",
+        "cmp": ">=",
+        "threshold": "47830000000"
+      },
+      "event": "FTcqtkX9n1aytuCWpWgTPNH7m9RZ5BnkAydzVQxSJwhc",
+      "escrow": "DZNoA5cExoS8H3TWbFajKFeK2oBpmYxov4sQS27A35WV",
+      "markets": [
+        "SOL",
+        "ETH"
+      ],
+      "closeTs": 1796633700,
+      "resolveTs": 1796634000,
+      "closeIso": "2026-12-07T08:55:00.000Z",
+      "resolveIso": "2026-12-07T09:00:00.000Z",
+      "alloc": "300000000000",
+      "p0": 450000,
+      "l0": "100000000000"
+    },
+    {
+      "key": "fomc-dec-2026",
+      "id": 2,
+      "question": "Will the Fed raise rates at its December 8–9 meeting?",
+      "kind": "manual",
+      "resolver": "7md5ecBazJtGoHEkRvQaVSdNz7pyJrbmrHgx1L5NVJb4",
+      "condition": null,
+      "event": "3g3JaMj8A5kaAgnT9DLtrZbBqUxa461Q6vrYFcbWkq9w",
+      "escrow": "CNyy1uor8PSSru3g7Z78MWPy1w4dZLo44nKmiYRsS5X3",
+      "markets": [
+        "SOL",
+        "BTC",
+        "ETH"
+      ],
+      "closeTs": 1796842500,
+      "resolveTs": 1796842800,
+      "closeIso": "2026-12-09T18:55:00.000Z",
+      "resolveIso": "2026-12-09T19:00:00.000Z",
+      "alloc": "300000000000",
+      "p0": 500000,
+      "l0": "100000000000"
+    },
+    {
+      "key": "cpi-nov-2026",
+      "id": 3,
+      "question": "Will US CPI rise 0.3% or more in November?",
+      "kind": "manual",
+      "resolver": "7md5ecBazJtGoHEkRvQaVSdNz7pyJrbmrHgx1L5NVJb4",
+      "condition": null,
+      "event": "HNgsMnZ6WYCuWYtxcm4MBw5WKd4jDapuBJoXPqMHy1Jn",
+      "escrow": "3kDj9A1fpvif9EYS2Pik8tuHUXbCwu1tRezv2Sf2Wvec",
+      "markets": [
+        "SOL",
+        "BTC"
+      ],
+      "closeTs": 1796909100,
+      "resolveTs": 1796909400,
+      "closeIso": "2026-12-10T13:25:00.000Z",
+      "resolveIso": "2026-12-10T13:30:00.000Z",
+      "alloc": "200000000000",
+      "p0": 500000,
+      "l0": "80000000000"
+    }
+  ],
+  "vaultState": {
+    "freeUsdc": "400000000000",
+    "allocated": "1600000000000",
+    "totalShares": "2000000000000"
+  },
+  "params": {
+    "maxStaleness": 600,
+    "takerFeeBps": 6,
+    "swapFeeBps": 30,
+    "landFeeBps": 2,
+    "imBps": 1000,
+    "mmBps": 500,
+    "imBpsReality": 500,
+    "mmBpsReality": 250
+  },
+  "updatedAt": "2026-12-07T06:21:28.654Z",
+  "flagship": [
+    {
+      "key": "fomc-dec-2026",
+      "id": 8,
+      "replaces": 2,
+      "question": "Will the Fed raise rates at its December 8–9 meeting?",
+      "kind": "manual",
+      "resolver": "7md5ecBazJtGoHEkRvQaVSdNz7pyJrbmrHgx1L5NVJb4",
+      "event": "6PDdaTxAZH7kfDM5ChEWLBhPhZcbxBM9jGgkPmhLMh3J",
+      "escrow": "2hgqeaWu48fCwYLPP7p5HrWJw4K3w7dQoo1QmERnowAe",
+      "markets": [
+        "SOL",
+        "BTC",
+        "ETH"
+      ],
+      "skewScales": {
+        "SOL": "8096532299",
+        "BTC": "10405255",
+        "ETH": "336007304"
+      },
+      "closeTs": 1796842500,
+      "resolveTs": 1796842800,
+      "closeIso": "2026-12-09T18:55:00.000Z",
+      "resolveIso": "2026-12-09T19:00:00.000Z",
+      "alloc": "300000000000",
+      "p0": 500000,
+      "l0": "100000000000"
+    },
+    {
+      "key": "cpi-nov-2026",
+      "id": 9,
+      "replaces": 3,
+      "question": "Will US CPI rise 0.3% or more in November?",
+      "kind": "manual",
+      "resolver": "7md5ecBazJtGoHEkRvQaVSdNz7pyJrbmrHgx1L5NVJb4",
+      "event": "6MSECHFDddgtmqvc6dYWqZ2Xpr6oYWUpWrUwm9TSKmdH",
+      "escrow": "5r2NAP7L3t5FQkCo18bJnTwhPfEX8FKivgCxfrExuo4q",
+      "markets": [
+        "SOL",
+        "BTC"
+      ],
+      "skewScales": {
+        "SOL": "8096532299",
+        "BTC": "10405255"
+      },
+      "closeTs": 1796909100,
+      "resolveTs": 1796909400,
+      "closeIso": "2026-12-10T13:25:00.000Z",
+      "resolveIso": "2026-12-10T13:30:00.000Z",
+      "alloc": "200000000000",
+      "p0": 500000,
+      "l0": "80000000000"
+    }
+  ],
+  "delisted": [
+    2,
+    3,
+    6
+  ],
+  "delistedNote": "Events created with deep (bootstrap) skew scales or superseded; the apps hide them. Flagship macro events replace 2 and 3."
+}

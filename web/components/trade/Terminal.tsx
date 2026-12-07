@@ -16,7 +16,8 @@ import { Seam } from "./Seam";
 import { Ticket, type Side, type TicketTab } from "./Ticket";
 import { Positions } from "./Positions";
 import { Kbd, ButtonLink } from "@/components/ui/primitives";
-import { odds, usd } from "@/lib/format";
+import { odds } from "@/lib/format";
+import { bestMarketIdx } from "@/lib/eventText";
 
 export function Terminal({ eventId }: { eventId: number }) {
   const { views, snapshot, error } = useData();
@@ -32,10 +33,18 @@ export function Terminal({ eventId }: { eventId: number }) {
   const sizeRef = useRef<HTMLInputElement>(null);
   const { accounts } = useUserState();
 
+  // ?m= picks a market; otherwise open on the market whose worlds disagree most
+  const pickedFor = useRef<number | null>(null);
   useEffect(() => {
-    const m = Number(search.get("m") ?? 0) || 0;
-    setMarketIdx(m);
-  }, [search, eventId]);
+    const q = search.get("m");
+    if (q !== null) {
+      setMarketIdx(Number(q) || 0);
+      pickedFor.current = eventId;
+    } else if (view && pickedFor.current !== eventId) {
+      setMarketIdx(bestMarketIdx(view));
+      pickedFor.current = eventId;
+    }
+  }, [search, eventId, view]);
 
   // A resolved event can only be traded in its winning world.
   useEffect(() => {
@@ -72,6 +81,7 @@ export function Terminal({ eventId }: { eventId: number }) {
   }, [isReality, views, eventId, router]);
 
   const missing = snapshot && !view;
+  const mi = view ? Math.min(marketIdx, Math.max(0, view.markets.length - 1)) : 0;
 
   return (
     <div className="mx-auto w-full max-w-[1520px] xl:grid xl:grid-cols-[280px_minmax(0,1fr)]">
@@ -113,11 +123,12 @@ export function Terminal({ eventId }: { eventId: number }) {
                   ) : (
                     <LiveFork
                       view={view}
+                      marketIdx={mi}
                       myPosition={
                         acct
                           ? {
-                              yes: acct.pos[0]?.[0] && acct.pos[0][0].size !== 0 ? acct.pos[0][0] : undefined,
-                              no: acct.pos[1]?.[0] && acct.pos[1][0].size !== 0 ? acct.pos[1][0] : undefined,
+                              yes: acct.pos[0]?.[mi] && acct.pos[0][mi].size !== 0 ? acct.pos[0][mi] : undefined,
+                              no: acct.pos[1]?.[mi] && acct.pos[1][mi].size !== 0 ? acct.pos[1][mi] : undefined,
                             }
                           : undefined
                       }

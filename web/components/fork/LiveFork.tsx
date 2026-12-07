@@ -10,20 +10,32 @@ import { usd, odds } from "@/lib/format";
 /** The Fork chart wired to an event's live data. */
 export const LiveFork = forwardRef<
   ForkChartHandle,
-  { view: EventView; windowSec?: number; compact?: boolean; quiet?: boolean; className?: string; myPosition?: ForkChartProps["myPosition"] }
+  {
+    view: EventView;
+    /** which of the event's markets to draw (default: the first) */
+    marketIdx?: number;
+    windowSec?: number;
+    compact?: boolean;
+    quiet?: boolean;
+    className?: string;
+    myPosition?: ForkChartProps["myPosition"];
+  }
 >(function LiveFork(
-  { view, windowSec = 6 * 3600, compact, quiet, className, myPosition },
+  { view, marketIdx = 0, windowSec = 6 * 3600, compact, quiet, className, myPosition },
   ref,
 ) {
   const ev = view.event;
-  const m0 = view.m0;
+  const m0 = view.markets[marketIdx] ?? view.m0;
+  // the indexer's world-price history is for the first market
+  const useBranches = (view.markets[marketIdx] ? marketIdx : 0) === 0;
   const resolved = ev.status !== "open";
   // a resolved event keeps the fork where trading stopped
   const until = resolved ? ev.closeTs - 1800 : undefined;
   const series = useForkSeries(ev.id, (m0?.assetId ?? 0) as 0 | 1 | 2, windowSec, until);
   const last = series.history[series.history.length - 1];
   const now = last?.t ?? 0;
-  const lastB = series.branches[series.branches.length - 1];
+  const branches = useBranches ? series.branches : [];
+  const lastB = branches[branches.length - 1];
   const cYes = resolved && lastB ? lastB.cYes : (m0?.cYes ?? 0);
   const cNo = resolved && lastB ? lastB.cNo : (m0?.cNo ?? 0);
   if (!m0 || series.history.length < 2) {
@@ -35,7 +47,7 @@ export const LiveFork = forwardRef<
       ref={ref}
       className={className}
       history={series.history}
-      branches={series.branches}
+      branches={branches}
       now={now}
       resolveTs={ev.resolveTs}
       cYes={cYes}

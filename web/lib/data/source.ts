@@ -14,6 +14,8 @@ export interface Snapshot {
   oracles: Oracle[];
   vault: Vault;
   events: EventAccount[];
+  /** event ids to feature first (landing hero), from the deployment listing */
+  flagship?: number[];
 }
 
 export interface DataSource {

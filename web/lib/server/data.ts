@@ -3,14 +3,19 @@ import { dataMode, type DataSource, type Snapshot } from "@/lib/data/source";
 import { mockSource, mockSnapshot } from "@/lib/data/mock";
 import { chainSource } from "@/lib/data/chain";
 import { deriveEvent, type EventView } from "@/lib/data/derive";
+import { listing } from "./listing";
 
 export function serverSource(): DataSource {
   return dataMode() === "chain" ? chainSource : mockSource;
 }
 
+/** The listed snapshot: delisted events removed, flagship order attached. */
 export async function serverSnapshot(): Promise<Snapshot> {
   if (dataMode() === "mock") return mockSnapshot();
-  return chainSource.snapshot();
+  const snap = await chainSource.snapshot();
+  const { flagship, delisted } = listing();
+  const hidden = new Set(delisted.filter((id) => id !== 0));
+  return { ...snap, events: snap.events.filter((e) => !hidden.has(e.id)), flagship: flagship.filter((id) => !hidden.has(id)) };
 }
 
 const r6 = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? null : Math.round(v * 1e6) / 1e6);

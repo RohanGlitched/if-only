@@ -18,10 +18,10 @@ export const dynamic = "force-dynamic";
 const AMOUNT = BigInt(1_000) * BigInt(1_000_000);
 const OWNER_WINDOW_SEC = 600;
 /** Rent for the owner's world accounts (open_account is paid by the owner). Sent only when the wallet is nearly empty. */
-const RENT_TOPUP_LAMPORTS = Math.round(0.02 * LAMPORTS_PER_SOL);
-const RENT_FLOOR_LAMPORTS = Math.round(0.006 * LAMPORTS_PER_SOL);
+const RENT_TOPUP_LAMPORTS = Math.round(0.012 * LAMPORTS_PER_SOL);
+const RENT_FLOOR_LAMPORTS = Math.round(0.004 * LAMPORTS_PER_SOL);
 /** Keep this much SOL on the relayer for fees before any top-up. */
-const RELAYER_RESERVE_LAMPORTS = Math.round(0.5 * LAMPORTS_PER_SOL);
+const RELAYER_RESERVE_LAMPORTS = Math.round(0.1 * LAMPORTS_PER_SOL);
 
 export async function POST(req: Request) {
   const authority = faucetKeypair();

@@ -9,8 +9,15 @@ const src = join(here, "..", "..", "sdk", "idl", "if_only.json");
 const dst = join(here, "..", "lib", "idl", "if_only.json");
 if (!existsSync(src)) {
   console.log("No IDL at", src, "- keeping the bundled copy.");
-  process.exit(0);
+} else {
+  mkdirSync(dirname(dst), { recursive: true });
+  copyFileSync(src, dst);
+  console.log("IDL synced to", dst);
 }
-mkdirSync(dirname(dst), { recursive: true });
-copyFileSync(src, dst);
-console.log("IDL synced to", dst);
+
+// The deployment listing (flagship and delisted events) travels with the IDL.
+const dep = join(here, "..", "..", "deployments", "devnet.json");
+if (existsSync(dep)) {
+  copyFileSync(dep, join(here, "..", "lib", "idl", "devnet.json"));
+  console.log("Deployment listing synced");
+}

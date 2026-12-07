@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import { Mona_Sans, JetBrains_Mono } from "next/font/google";
+import { JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { ThemeScript } from "@/components/shell/ThemeScript";
 import { Providers } from "@/components/shell/Providers";
@@ -8,11 +9,15 @@ import { Footer } from "@/components/shell/Footer";
 import { dataMode } from "@/lib/data/source";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, SITE_URL } from "@/lib/site";
 
-const mona = Mona_Sans({
+/** Mona Sans variable (wdth 75–125, wght 200–900), self-hosted with a clean tabular zero (scripts/build-font.py). */
+const mona = localFont({
+  src: "./fonts/MonaSans-IfOnly.woff2",
   variable: "--font-mona",
-  subsets: ["latin"],
-  axes: ["wdth"],
+  weight: "200 900",
+  style: "normal",
   display: "swap",
+  preload: true,
+  declarations: [{ prop: "font-stretch", value: "75% 125%" }],
 });
 
 const mono = JetBrains_Mono({

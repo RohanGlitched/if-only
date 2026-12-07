@@ -5,6 +5,7 @@ import type { EventView } from "@/lib/data/derive";
 import type { World } from "@/lib/data/types";
 import { Num, Term } from "@/components/ui/primitives";
 import { compactUsd, odds, signedPct, usd } from "@/lib/format";
+import { worldConditions } from "@/lib/eventText";
 
 /**
  * The two worlds side by side, split by a live seam. The seam sits at the pool odds:
@@ -45,6 +46,7 @@ export function Seam({
   };
 
   if (!m) return null;
+  const cond = worldConditions(view.event);
   const panel = (w: World) => {
     const wv = m.worlds[w];
     const sel = world === w;
@@ -75,7 +77,9 @@ export function Seam({
           <span className={`text-sm font-semibold ${w === 0 ? "text-yes" : "text-no"}`}>If {name}</span>
           <span className="num text-sm text-ink-2">{odds(prob)}</span>
         </span>
-        <span className="mt-3 block text-xs text-ink-2">{m.symbol} in this world</span>
+        <span className="mt-3 block truncate text-xs text-ink-2">
+          {m.symbol} in this world{cond ? `, where ${(w === 0 ? cond.yes : cond.no).replace(/ at \d\d:\d\d UTC on .*$/, "")}` : ""}
+        </span>
         <span className="mt-0.5 block text-[25px] leading-[30px] font-semibold text-ink">
           <Num value={wv.mark} format={(v) => usd(v)} />
         </span>

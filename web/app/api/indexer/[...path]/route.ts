@@ -1,17 +1,19 @@
 /**
- * Browser-facing indexer proxy (/api/indexer/premium, /activity, /candles, /stats, /event-stats).
- * Live: forwards to IFONLY_INDEXER_URL. Preview mode or no indexer: answers from the preview simulator
- * and says so in the x-ifonly-data header.
+ * Browser-facing indexer (/api/indexer/premium, /activity, /candles, /stats, /event-stats, /leaderboard, /bots).
+ * Live: forwards to IFONLY_INDEXER_URL when set; otherwise reads the keeper's pre-aggregated Firestore
+ * documents (lib/data/indexerFirestore.ts). Preview mode: answers from the preview simulator and says so
+ * in the x-ifonly-data header.
  */
 import { dataMode } from "@/lib/data/source";
 import { mockActivity, mockCandles, mockEventStats, mockPremiumSeries, mockStats } from "@/lib/data/mock";
 import { indexerUrl } from "@/lib/data/serverIndexer";
+import { firestoreIndexer, firestoreIndexerOn } from "@/lib/data/indexerFirestore";
 import { clientIp, json } from "@/lib/server/env";
 import { allow } from "@/lib/server/rateLimit";
 
 export const dynamic = "force-dynamic";
 
-const ROUTES = new Set(["premium", "activity", "candles", "stats", "event-stats"]);
+const ROUTES = new Set(["premium", "activity", "candles", "stats", "event-stats", "leaderboard", "bots"]);
 const MAX_SPAN = 31 * 86400;
 
 function int(v: string | null, d: number): number {
@@ -22,7 +24,7 @@ function int(v: string | null, d: number): number {
 export async function GET(req: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
   const route = (path ?? []).join("/");
-  if (!ROUTES.has(route)) return json({ error: "Unknown indexer route. Use premium, activity, candles, stats or event-stats." }, 404);
+  if (!ROUTES.has(route)) return json({ error: "Unknown indexer route. Use premium, activity, candles, stats, event-stats, leaderboard or bots." }, 404);
   if (!allow(`idx:${clientIp(req)}`, 60, 4)) return json({ error: "Too many requests. Wait a few seconds." }, 429);
   const url = new URL(req.url);
   const q = url.searchParams;
@@ -73,6 +75,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
       }
       case "stats":
         return json({ points: mockStats(q.get("bucket") === "1h" ? "1h" : "1d", Math.max(from, to - 60 * 86400), to) }, 200, H);
+      case "leaderboard":
+      case "bots":
+        return json({ rows: [] }, 200, H);
       default:
         return json({ rows: mockEventStats(now) }, 200, H);
     }

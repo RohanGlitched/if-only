@@ -69,7 +69,7 @@ function Row({ label, yes, no, strong }: { label: ReactNode; yes: ReactNode; no:
 }
 
 export function OneDollar() {
-  const flag = useFlagship();
+  const flag = useFlagship()?.view ?? null;
   const [deposit, setDeposit] = useState(100);
   const [levYes, setLevYes] = useState(5);
   const [levNo, setLevNo] = useState(3);

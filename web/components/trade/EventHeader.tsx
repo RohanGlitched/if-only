@@ -5,6 +5,7 @@ import { categoryName } from "@/lib/data/types";
 import { Num, Term } from "@/components/ui/primitives";
 import { countdown, dateTime, odds, pct, pp, signedPct, signedUsd, usd } from "@/lib/format";
 import { useData } from "@/components/data/DataProvider";
+import { marketsLabel, worldConditions } from "@/lib/eventText";
 
 export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: number }) {
   const { now } = useData();
@@ -56,6 +57,7 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
         )}
       </div>
       <h1 className="mt-2 max-w-[760px] text-lg leading-7 font-semibold text-ink md:text-xl md:leading-[30px]">{ev.question}</h1>
+      <WorldsLine view={view} />
 
       {!resolved && (
         <dl className="num mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:flex sm:flex-wrap sm:gap-x-8">
@@ -102,5 +104,20 @@ function Fact({ label, value }: { label: React.ReactNode; value: React.ReactNode
       <dt className="text-xs text-ink-2">{label}</dt>
       <dd className="mt-1 text-sm font-medium whitespace-nowrap">{value}</dd>
     </div>
+  );
+}
+
+function WorldsLine({ view }: { view: EventView }) {
+  const c = worldConditions(view.event);
+  return (
+    <p className="mt-1.5 max-w-[760px] text-sm leading-[22px] text-ink-2">
+      {marketsLabel(view)}.
+      {c ? (
+        <>
+          {" "}
+          <span className="text-yes">YES</span> if {c.yes}; <span className="text-no">NO</span> if {c.no.replace(/^.*? is /, "it is ")}.
+        </>
+      ) : null}
+    </p>
   );
 }
