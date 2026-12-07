@@ -3,7 +3,7 @@
  * against the preview simulator. Used only when the data mode is "mock". Never touches a chain.
  */
 import { fillPrice, IM_BPS, LAND_FEE_BPS, TAKER_FEE_BPS, breaksPremiumCap } from "@/lib/math/perp";
-import { quoteSwap } from "@/lib/math/pmamm";
+import { quoteSwap, swapFeeAt } from "@/lib/math/pmamm";
 import type { Snapshot } from "@/lib/data/source";
 import type { EventAccount, Pos, World, WorldAccount } from "@/lib/data/types";
 import { deriveAccount, deriveEvent } from "@/lib/data/derive";
@@ -112,7 +112,7 @@ export function previewSwap(owner: string, snap: Snapshot, eventId: number, dir:
   const wIn: World = dir === "noToYes" ? 1 : 0;
   if (!a || a.bal[wIn] + 1e-9 < amountIn) throw new LedgerError(`You need ${amountIn.toFixed(2)} ${wIn === 0 ? "YES$" : "NO$"}. Split dollars first.`);
   const v = deriveEvent(ev, snap.oracles, snap.now);
-  const q = quoteSwap(ev.pool.x, ev.pool.y, v.L ?? ev.pool.l0, dir, amountIn, snap.config.swapFeeBps);
+  const q = quoteSwap(ev.pool.x, ev.pool.y, v.L ?? ev.pool.l0, dir, amountIn, swapFeeAt(snap.config, ev.pool.t0, ev.resolveTs, snap.now));
   a.bal[wIn] -= amountIn;
   a.bal[wIn === 0 ? 1 : 0] += q.out;
   a.feesPaid += q.fee;

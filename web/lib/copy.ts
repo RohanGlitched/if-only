@@ -174,7 +174,7 @@ export const LANDING_RULE = "For the first 10 minutes after resolution only the 
 
 /** Swap cutoff: SWAP_CUTOFF_DIV 4, clamped to SWAP_CUTOFF_MIN 60 s .. SWAP_CUTOFF_MAX 2 h. */
 export const SWAP_CUTOFF_RULE =
-  "Odds swaps on a price event stop for the last quarter of the pool's life, at least 1 minute and at most 2 hours before resolution. A week-long event stops swaps 2 hours before the end.";
+  "Odds swaps on a price event stop for the last quarter of the pool's life, at least 5 minutes and at most 2 hours before resolution. A week-long event stops swaps 2 hours before the end.";
 
 /** Oracle staleness: DEFAULT_MAX_STALENESS_RISK 120 s; the Oracle PDA does keep the last price. */
 export const STALENESS_LINE =

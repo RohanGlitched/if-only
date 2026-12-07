@@ -16,12 +16,33 @@ export function phaseOf(ev: EventAccount, now: number): Phase {
   return now >= ev.closeTs ? "closed" : "open";
 }
 
-/** When odds swaps stop (program v2): close_ts, and for oracle events also the last quarter of the pool's life (1 min to 2 h). */
-export function swapCutoff(ev: EventAccount): number {
+/** The program's floor for the cut-off lead (SWAP_CUTOFF_MIN) and the v3 devnet Config's swap_cutoff_min. */
+export const SWAP_CUTOFF_FLOOR_S = 60;
+export const SWAP_CUTOFF_MIN_LEAD_S = 300;
+
+/**
+ * When odds swaps stop, as the program's Event::swap_cutoff(min_lead): close_ts, and for oracle events also a quarter
+ * of the pool's life before resolve_ts (kept between 60 s and 2 h), and never later than `minLead` seconds before it.
+ * `minLead` is Config.swapCutoffMin (300 s on devnet since v3); 0 falls back to the program's 60 s floor.
+ */
+export function swapCutoff(ev: Pick<EventAccount, "kind" | "closeTs" | "resolveTs" | "pool">, minLead: number = SWAP_CUTOFF_MIN_LEAD_S): number {
   if (ev.kind !== "oracle" || !ev.pool) return ev.closeTs;
   const life = Math.max(0, ev.resolveTs - ev.pool.t0);
-  const lead = Math.min(7200, Math.max(60, Math.floor(life / 4)));
+  const lo = Math.max(SWAP_CUTOFF_FLOOR_S, minLead || 0);
+  const lead = Math.max(Math.min(7200, Math.max(SWAP_CUTOFF_FLOOR_S, Math.floor(life / 4))), lo);
   return Math.min(ev.closeTs, ev.resolveTs - lead);
+}
+
+/** Seconds after the resolution time when the program may resolve from its sampled price history instead (v3). */
+export const RESOLVE_FALLBACK_S = 300;
+
+/**
+ * "Resolving": the resolution time has passed and the outcome has not landed on chain yet. Returns the seconds since
+ * resolve_ts and when the sampled fallback opens, or null while the event is still before its time (or resolved).
+ */
+export function resolvingState(ev: EventAccount, now: number): { since: number; fallbackTs: number } | null {
+  if (ev.kind === "reality" || ev.status !== "open" || now < ev.resolveTs) return null;
+  return { since: Math.max(0, now - ev.resolveTs), fallbackTs: ev.resolveTs + RESOLVE_FALLBACK_S };
 }
 
 /** Perp-implied odds are shown only with real two-sided skew: each world ≥ $250 of skew, opposite premia at least 0.15% apart. */
@@ -70,9 +91,9 @@ export interface OddsReading {
   leadSource: "pool" | "model";
 }
 
-export function oddsReading(view: EventView, model: ModelDoc | null, now: number): OddsReading {
+export function oddsReading(view: EventView, model: ModelDoc | null, now: number, minLead?: number): OddsReading {
   const ev = view.event;
-  const cutoff = swapCutoff(ev);
+  const cutoff = swapCutoff(ev, minLead);
   const frozen = ev.kind !== "reality" && ev.status === "open" && now >= cutoff;
   const m = model && ev.status === "open" ? model.outputs.pFair : null;
   const useModel = frozen && m !== null;
@@ -199,13 +220,50 @@ export interface MarginSplit {
 }
 
 /**
- * Splits "margin needed" into this trade and the world's total. Margin is cross-margined per world, so a balance
- * must cover every position there; `freeBefore`/`freeAfter` are worldMargin().free before and after the fill.
+ * The one definition of "margin in use" for the ticket, the balance strip and the portfolio. Margin is cross-margined
+ * per world, so a balance must cover every position there; `freeBefore`/`freeAfter` are worldMargin().free before and
+ * after the fill. In use is the part of the balance that is not free (initial margin at the exit price, the closing
+ * impact and any unrealized loss at the oracle), so In use + Free always adds up to the balance.
  */
 export function marginSplit(balance: number, freeBefore: number, freeAfter: number): MarginSplit {
-  const existing = Math.max(0, balance - freeBefore);
-  const worldTotal = Math.max(0, balance - freeAfter);
+  const bal = Math.max(0, balance);
+  const existing = Math.min(bal, Math.max(0, bal - freeBefore));
+  const worldTotal = Math.max(0, bal - freeAfter);
   return { existing, thisTrade: Math.max(0, worldTotal - existing), worldTotal };
+}
+
+/** A world balance as the UI shows it: In use + Free = balance, from marginSplit. */
+export function marginUse(balance: number, free: number): { inUse: number; free: number } {
+  const inUse = marginSplit(balance, free, free).existing;
+  return { inUse, free: Math.max(0, Math.max(0, balance) - inUse) };
+}
+
+/**
+ * Liquidation price of one position as program v2+ liquidates (oracle price with the closing impact), holding the
+ * world's other positions at their oracle prices. `mmBps` 500 in event worlds, 250 in Reality.
+ */
+export function liquidationPrice(
+  bal: number,
+  positions: { size: number; entry: number; spot: number; skewScale: number }[],
+  i: number,
+  mmBps: number,
+): number | null {
+  const p = positions[i];
+  if (!p || !p.size || !(p.skewScale > 0)) return null;
+  const mmr = mmBps / 10_000;
+  let other = bal;
+  let otherReq = 0;
+  positions.forEach((o, j) => {
+    if (j === i || !o.size || !(o.skewScale > 0)) return;
+    other += o.size * (o.spot - o.entry);
+    const n = Math.abs(o.size) * o.spot;
+    otherReq += n * mmr + (n * Math.abs(o.size)) / (2 * o.skewScale);
+  });
+  const k = mmr + Math.abs(p.size) / (2 * p.skewScale);
+  let liq: number | null = null;
+  if (p.size > 0 && k < 1) liq = (p.size * p.entry - other + otherReq) / (p.size * (1 - k));
+  else if (p.size < 0) liq = (other - otherReq - p.size * p.entry) / (-p.size * (1 + k));
+  return liq && liq > 0 ? liq : null;
 }
 
 /* ------------------------------------------------------------------ closing */

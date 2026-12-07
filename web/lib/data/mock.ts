@@ -41,6 +41,9 @@ const CONFIG: Config = {
   liqPenaltyBps: 100,
   maxPremiumBps: 1500,
   bondUsdc: 250,
+  swapFeeRampPct: 200,
+  swapFeeMaxBps: 90,
+  swapCutoffMin: 300,
 };
 
 interface Spec {

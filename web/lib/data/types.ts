@@ -42,6 +42,12 @@ export interface Config {
   /** largest vault allocation a non-admin creator may request, dollars */
   maxAllocPublic?: number;
   allowManualOracle?: boolean;
+  /** v3: the swap fee rises over a pool's life by this percent of the base fee (0 = flat) */
+  swapFeeRampPct?: number;
+  /** v3: the ramped swap fee's cap in bps (0 = flat) */
+  swapFeeMaxBps?: number;
+  /** v3: oracle-event swaps stop at least this many seconds before resolution (0 = the program's 60 s floor) */
+  swapCutoffMin?: number;
 }
 
 export interface OracleSample {

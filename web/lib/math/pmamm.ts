@@ -182,3 +182,29 @@ export function quoteSwap(
   const avg = out / amountIn;
   return { out, fee, pBefore, pAfter, avgPrice: avg, impact: marginal > 0 ? 1 - avg / marginal : 0 };
 }
+
+/**
+ * Swap fee in bps at `now`, exactly as the program's Config::swap_fee_at (v3) and sdk swapFeeAt: the base fee rises
+ * linearly over the pool's life by `swapFeeRampPct` percent of itself, capped at `swapFeeMaxBps`. Flat when either is 0.
+ */
+export function swapFeeAt(
+  cfg: { swapFeeBps: number; swapFeeRampPct?: number; swapFeeMaxBps?: number } | null | undefined,
+  t0: number,
+  resolveTs: number,
+  now: number,
+): number {
+  const base = cfg?.swapFeeBps ?? 30;
+  const ramp = cfg?.swapFeeRampPct ?? 0;
+  const max = cfg?.swapFeeMaxBps ?? 0;
+  if (!ramp || !max) return base;
+  const life = Math.max(1, Math.trunc(resolveTs) - Math.trunc(t0));
+  const elapsed = Math.min(life, Math.max(0, Math.trunc(now) - Math.trunc(t0)));
+  // integer maths, as the program: base + base·ramp·elapsed / (100·life), floored
+  const f = base + Math.floor((base * ramp * elapsed) / (100 * life));
+  return Math.min(f, Math.max(max, base));
+}
+
+/** The fee a pool charges at its last swap moment (its cut-off), for "rises to 0.90%" copy. */
+export function swapFeeMaxFor(cfg: { swapFeeBps: number; swapFeeRampPct?: number; swapFeeMaxBps?: number } | null | undefined, t0: number, resolveTs: number, cutoff: number): number {
+  return swapFeeAt(cfg, t0, resolveTs, cutoff);
+}

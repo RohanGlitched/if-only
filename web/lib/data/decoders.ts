@@ -111,6 +111,18 @@ function staleness(c: Raw): Pick<Config, "maxStaleness" | "maxStalenessRisk" | "
   return out;
 }
 
+/** v3 swap fee ramp and cut-off lead (Config::swap_fee_at, Event::swap_cutoff); absent on v2 configs. */
+function swapParams(c: Raw): Pick<Config, "swapFeeRampPct" | "swapFeeMaxBps" | "swapCutoffMin"> {
+  const out: Pick<Config, "swapFeeRampPct" | "swapFeeMaxBps" | "swapCutoffMin"> = {};
+  const ramp = g(c, "swapFeeRampPct");
+  if (ramp !== undefined && ramp !== null) out.swapFeeRampPct = num(ramp);
+  const max = g(c, "swapFeeMaxBps");
+  if (max !== undefined && max !== null) out.swapFeeMaxBps = num(max);
+  const lead = g(c, "swapCutoffMin");
+  if (lead !== undefined && lead !== null) out.swapCutoffMin = num(lead);
+  return out;
+}
+
 export function decodeConfig(c: Raw): Config {
   const vault = num(g(c, "feeVaultPct")) || 70;
   const protocol = num(g(c, "feeProtocolPct")) || 20;
@@ -130,6 +142,7 @@ export function decodeConfig(c: Raw): Config {
     maxPremiumBps: num(g(c, "maxPremiumBps")),
     bondUsdc: usd(g(c, "bondUsdc")),
     ...staleness(c),
+    ...swapParams(c),
   };
 }
 

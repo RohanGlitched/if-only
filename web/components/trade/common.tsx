@@ -162,7 +162,7 @@ export function useResolution(ev: EventAccount): Resolution | null {
 
 /** The odds to show on buttons and chips: the pool while it trades, the model once swaps have stopped. */
 export function useLeadOdds(view: EventView | null): OddsReading | null {
-  const { now } = useData();
+  const { now, snapshot } = useData();
   const model = useModel(view && view.event.kind !== "reality" && view.event.status === "open" ? view.event.id : null);
-  return view ? oddsReading(view, model, now) : null;
+  return view ? oddsReading(view, model, now, snapshot?.config.swapCutoffMin) : null;
 }
