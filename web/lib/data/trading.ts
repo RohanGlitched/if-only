@@ -4,8 +4,8 @@
  * a WorldAccount from /api/account) and returns plain data.
  */
 import type { AccountView, EventView, MarketView } from "@/lib/data/derive";
-import type { EventAccount, World, WorldAccount } from "@/lib/data/types";
-import { exitPrice, TAKER_FEE_BPS } from "@/lib/math/perp";
+import type { Config, EventAccount, Oracle, World, WorldAccount } from "@/lib/data/types";
+import { exitPrice, liquidationSpot, TAKER_FEE_BPS } from "@/lib/math/perp";
 import { worldsTraded } from "@/lib/copy";
 
 export type Phase = "open" | "closed" | "resolved";
@@ -44,6 +44,51 @@ export const RESOLVE_FALLBACK_S = 300;
 export function resolvingState(ev: EventAccount, now: number): { since: number; fallbackTs: number } | null {
   if (ev.kind === "reality" || ev.status !== "open" || now < ev.resolveTs) return null;
   return { since: Math.max(0, now - ev.resolveTs), fallbackTs: ev.resolveTs + RESOLVE_FALLBACK_S };
+}
+
+/** Program v2: only the owner may land in the first LAND_OWNER_WINDOW seconds after the resolve transaction (state.rs). */
+export const LAND_OWNER_WINDOW_S = 600;
+
+/** When only the owner may land, and when the keeper may: counted from the resolve transaction, not from resolve_ts. */
+export function landWindow(ev: Pick<EventAccount, "resolveTs" | "resolvedTs">): { opensToAll: number } {
+  return { opensToAll: (ev.resolvedTs || ev.resolveTs) + LAND_OWNER_WINDOW_S };
+}
+
+/**
+ * Honest resolution timing for devnet oracle events: the sampled fallback resolves them about RESOLVE_FALLBACK_S after
+ * the deadline, then the owner-only landing window runs LAND_OWNER_WINDOW_S before the keeper lands everyone.
+ */
+export function resolveTimingLine(): string {
+  const r = Math.round(RESOLVE_FALLBACK_S / 60);
+  const l = Math.round(LAND_OWNER_WINDOW_S / 60);
+  return `Resolves about ${r} minutes after the deadline on devnet, then lands within about ${l} minutes.`;
+}
+
+/* ------------------------------------------------------------------ paused markets */
+
+/** Program v2 pauses risk-increasing trades while a market's Pyth feed is older than Config.maxStalenessRisk (default 120 s). */
+export function priceStale(oracle: Pick<Oracle, "publishTs"> | undefined, now: number, config?: Pick<Config, "maxStalenessRisk"> | null): boolean {
+  const limit = config?.maxStalenessRisk ?? 120;
+  return !!oracle && oracle.publishTs > 0 && now - oracle.publishTs > limit;
+}
+
+/**
+ * A market of this event that can take new positions now: `prefer` when its feed is fresh, otherwise the freshest
+ * other one (SOL first, the feed that updates most on devnet). Returns `prefer` when every feed is stale or unknown.
+ */
+export function tradableMarketIdx(
+  view: Pick<EventView, "markets">,
+  snap: { now: number; oracles: Pick<Oracle, "assetId" | "publishTs">[]; config?: Pick<Config, "maxStalenessRisk"> | null } | null | undefined,
+  prefer: number,
+): number {
+  if (!snap || !view.markets.length) return prefer;
+  const stale = (i: number) => priceStale(snap.oracles.find((o) => o.assetId === view.markets[i]?.assetId), snap.now, snap.config);
+  if (!stale(prefer)) return prefer;
+  const order = view.markets
+    .map((m, i) => ({ i, a: m.assetId as number, age: snap.now - (snap.oracles.find((o) => o.assetId === m.assetId)?.publishTs ?? 0) }))
+    .filter((x) => x.i !== prefer && !stale(x.i))
+    .sort((a, b) => a.a - b.a || a.age - b.age);
+  return order[0]?.i ?? prefer;
 }
 
 /** Perp-implied odds are shown only with real two-sided skew: each world ≥ $250 of skew, opposite premia at least 0.15% apart. */
@@ -111,6 +156,8 @@ export interface ImpactReading {
   model: { usd: number; pct: number } | null;
   /** the traded book is where the model says (same sign, within about a third, or both tiny) */
   agree: boolean;
+  /** the two worlds' traded prices and spot: what the market expects the asset to be at resolution in each world */
+  prices: { yes: number; no: number; spot: number } | null;
 }
 
 export function impactReading(view: EventView, model: ModelDoc | null, mIdx = 0): ImpactReading {
@@ -127,7 +174,8 @@ export function impactReading(view: EventView, model: ModelDoc | null, mIdx = 0)
     const small = Math.abs(mp) < 0.0015 && Math.abs(t) < 0.0015;
     agree = small || (Math.sign(t) === Math.sign(mp) && Math.abs(t - mp) <= Math.max(0.35 * Math.abs(mp), 0.0015));
   }
-  return { symbol, traded, model: modelImp, agree };
+  const prices = traded && m ? { yes: m.worlds[0].mark, no: m.worlds[1].mark, spot: m.spot } : null;
+  return { symbol, traded, model: modelImp, agree, prices };
 }
 
 /** The keeper's fair-value model for an event (iff_model); null when there is none. */
@@ -243,36 +291,10 @@ export function marginUse(balance: number, free: number): { inUse: number; free:
 }
 
 /**
- * Oracle price of one position's market at which program v4 liquidates the world (sdk liquidationPrice): positions
- * are valued on the curve at the time-weighted skew (emaSkew, the live skew when absent), each at its exit price
- * k·S with k = 1 + (2·emaSkew − size)/(2·skewScale), against maintenance margin on that notional. Other markets
- * stay at their oracle prices and every skew stays fixed. `mmBps` 500 in event worlds, 250 in Reality.
+ * Oracle price of one position's market at which program v4 liquidates the world (lib/math/perp liquidationSpot).
+ * `mmBps` 500 in event worlds, 250 in Reality.
  */
-export function liquidationPrice(
-  bal: number,
-  positions: { size: number; entry: number; spot: number; skewScale: number; skew?: number; emaSkew?: number }[],
-  i: number,
-  mmBps: number,
-): number | null {
-  const p = positions[i];
-  if (!p || !p.size || !(p.skewScale > 0)) return null;
-  const mmr = mmBps / 10_000;
-  const kOf = (o: (typeof positions)[number]) => 1 + (2 * (o.emaSkew ?? o.skew ?? 0) - o.size) / (2 * o.skewScale);
-  let other = 0;
-  let otherReq = 0;
-  positions.forEach((o, j) => {
-    if (j === i || !o.size || !(o.skewScale > 0)) return;
-    const px = o.spot * kOf(o);
-    other += o.size * (px - o.entry);
-    otherReq += Math.abs(o.size) * px * mmr;
-  });
-  const k = kOf(p);
-  // bal + other + size·(S·k − entry) = otherReq + |size|·S·k·mmr, solved for S
-  const denom = k * (p.size - Math.abs(p.size) * mmr);
-  if (denom === 0) return null;
-  const S = (otherReq - bal - other + p.size * p.entry) / denom;
-  return S > 0 ? S : null;
-}
+export const liquidationPrice = liquidationSpot;
 
 /* ------------------------------------------------------------------ closing */
 

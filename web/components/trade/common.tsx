@@ -143,20 +143,37 @@ export function useResolution(ev: EventAccount): Resolution | null {
   const { mode } = useData();
   const [res, setRes] = useState<Resolution | null>(null);
   const resolved = ev.status !== "open" && ev.kind !== "reality";
+  const oracle = ev.kind === "oracle";
   useEffect(() => {
     if (!resolved || mode === "mock") return;
     let stop = false;
-    httpIndexer
-      .activity({ eventId: ev.id, limit: 200 })
-      .then((rows) => {
-        const r = rows.find((x) => x.kind === "resolve");
-        if (!stop) setRes(r ? { price: r.price, t: r.t, sig: r.sig } : null);
-      })
-      .catch(() => {});
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const started = Date.now();
+    // A live viewer sees the flip before the indexer has the resolve row: poll until the transaction (and, for oracle
+    // events, its price) is there, every 3 s for the first minute, then every 10 s, for up to 10 minutes.
+    const load = () => {
+      httpIndexer
+        .activity({ eventId: ev.id, limit: 200 })
+        .then((rows) => {
+          if (stop) return;
+          const r = rows.find((x) => x.kind === "resolve");
+          if (r) setRes({ price: r.price, t: r.t, sig: r.sig });
+          const done = !!r?.sig && (!oracle || (r.price ?? 0) > 0);
+          if (!done) schedule();
+        })
+        .catch(() => !stop && schedule());
+    };
+    const schedule = () => {
+      const age = Date.now() - started;
+      if (age > 600_000) return;
+      timer = setTimeout(load, age < 60_000 ? 3000 : 10_000);
+    };
+    load();
     return () => {
       stop = true;
+      if (timer) clearTimeout(timer);
     };
-  }, [ev.id, resolved, mode]);
+  }, [ev.id, resolved, mode, oracle]);
   return resolved ? res : null;
 }
 

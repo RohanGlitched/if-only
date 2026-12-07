@@ -188,3 +188,73 @@ export function worldMargin(bal: number, positions: MarginPos[], imBps = IM_BPS,
   const free = tot > 0 ? Math.min(equity - im, equityOracle - impact - im, equityEma - im) : bal;
   return { equity, equityOracle, im, mm, impact, equityEma, mmEma, free, liquidatable: tot > 0 && equityEma < mmEma };
 }
+
+/** A position for liquidationSpot: the world's live skew, and (v4) the time-weighted skew liquidation values it at. */
+export interface LiqPos {
+  size: number;
+  entry: number;
+  spot: number;
+  skewScale: number;
+  skew?: number;
+  emaSkew?: number;
+}
+
+/** The curve factor k a position closes at: exit price = k·S, with k = 1 + (2·emaSkew − size)/(2·skewScale). */
+export function curveFactor(p: LiqPos): number {
+  return 1 + (2 * (p.emaSkew ?? p.skew ?? 0) - p.size) / (2 * p.skewScale);
+}
+
+/**
+ * Oracle price of one position's market at which program v4 liquidates the world (sdk liquidationPrice): positions
+ * are valued on the curve at the time-weighted skew (emaSkew, the live skew when absent), each at its exit price
+ * k·S, against maintenance margin on that notional. Other markets stay at their oracle prices and every skew stays
+ * fixed. `bal` is the world balance after the trade (fee and realized P&L included). Null when no price liquidates it.
+ */
+export function liquidationSpot(bal: number, positions: LiqPos[], i: number, mmBps: number): number | null {
+  const p = positions[i];
+  if (!p || !p.size || !(p.skewScale > 0)) return null;
+  const mmr = mmBps / 10_000;
+  let other = 0;
+  let otherReq = 0;
+  positions.forEach((o, j) => {
+    if (j === i || !o.size || !(o.skewScale > 0)) return;
+    const px = o.spot * curveFactor(o);
+    other += o.size * (px - o.entry);
+    otherReq += Math.abs(o.size) * px * mmr;
+  });
+  const k = curveFactor(p);
+  // bal + other + size·(S·k − entry) = otherReq + |size|·S·k·mmr, solved for S
+  const denom = k * (p.size - Math.abs(p.size) * mmr);
+  if (denom === 0) return null;
+  const S = (otherReq - bal - other + p.size * p.entry) / denom;
+  return S > 0 ? S : null;
+}
+
+/** The direction rule: a long liquidates below its entry, a short above it. */
+export function liqDirectionOk(size: number, entry: number, liq: number): boolean {
+  return size > 0 ? liq < entry : size < 0 ? liq > entry : true;
+}
+
+export type TicketLiq =
+  /** no price liquidates it: the margin covers the whole notional */
+  | { kind: "none" }
+  /** the Pyth spot price that liquidates it */
+  | { kind: "spot"; price: number }
+  /** the world's own price that liquidates it, used when the world trades far enough from spot that the spot
+   *  trigger would sit on the wrong side of a world-price entry */
+  | { kind: "world"; price: number };
+
+/**
+ * The ticket's liquidation line. `bal` must be the world balance the trade actually runs on: the current balance plus
+ * whatever the ticket's Split will add first, never the free balance alone (a fresh wallet has none, which put a
+ * long's liquidation above its entry). Entry and liquidation are compared in the same units, so a long always reads
+ * below its entry and a short above it.
+ */
+export function ticketLiquidation(bal: number, positions: LiqPos[], i: number, mmBps: number): TicketLiq | null {
+  const p = positions[i];
+  if (!p || !p.size || !(p.skewScale > 0)) return null;
+  const s = liquidationSpot(bal, positions, i, mmBps);
+  if (s === null) return { kind: "none" };
+  if (liqDirectionOk(p.size, p.entry, s)) return { kind: "spot", price: s };
+  return { kind: "world", price: s * curveFactor(p) };
+}

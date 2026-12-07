@@ -72,7 +72,12 @@ export function WorldStrip({
       setPBefore(pb);
       setCollapsing(true);
       // bring the strip fully into view, so the collapse is seen
-      if (wasOpen.current) rootRef.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      if (wasOpen.current) {
+        const behavior: ScrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+        rootRef.current?.scrollIntoView({ block: "nearest", behavior });
+        // the resolved facts above can still grow as they arrive: keep the strip clear of the phone's pinned bar
+        for (const ms of [900, 2000]) setTimeout(() => !stop && rootRef.current?.scrollIntoView({ block: "nearest", behavior }), ms);
+      }
     };
     let saved: number | null = lastOpenP.current;
     if (saved === null) {
@@ -100,6 +105,11 @@ export function WorldStrip({
 
   if (!m) return null;
   const cond = worldConditions(ev);
+  // the big prices are each world's traded price: where the market expects the asset at the resolution time
+  const expectAt =
+    ev.resolveTs - now > 20 * 3600
+      ? new Date(ev.resolveTs * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+      : new Date(ev.resolveTs * 1000).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
 
   const panel = (w: World) => {
     const wv = m.worlds[w];
@@ -180,7 +190,7 @@ export function WorldStrip({
                   </span>
                 )}
               </div>
-              <div className={`num mt-1 text-xs text-ink-2 ${w === 1 ? "md:text-right" : ""}`}>{m.symbol} in this world</div>
+              <div className={`num mt-1 text-xs text-ink-2 ${w === 1 ? "md:text-right" : ""}`}>{resolved ? `${m.symbol} in this world` : `Expected ${m.symbol} at ${expectAt} if ${name}`}</div>
               <dl className={`num mt-3 flex gap-6 text-xs ${w === 1 ? "md:justify-end" : ""}`}>
                 <div className="min-w-0">
                   <dt className="text-ink-3">vs spot</dt>
@@ -203,7 +213,7 @@ export function WorldStrip({
   };
 
   return (
-    <div ref={rootRef} className="scroll-mb-6">
+    <div ref={rootRef} className="scroll-mb-[96px] lg:scroll-mb-6">
       <div className="mb-2 flex items-center justify-between text-xs text-ink-2">
         <Term tip="Each event splits the market into two worlds. Prices, positions and margin in one world never touch the other. Only the world that happens survives.">
           The two worlds

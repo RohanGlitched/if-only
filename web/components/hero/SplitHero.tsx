@@ -15,6 +15,7 @@ import { HeroChart } from "./HeroChart";
 import { useModel } from "@/components/trade/common";
 import { asModel, conditionExpectations } from "@/lib/modelView";
 import { heroHeadline, HERO_FALLBACK } from "@/lib/copy";
+import { tradableMarketIdx } from "@/lib/data/trading";
 
 export interface HeroInitial {
   snapshot: Snapshot | null;
@@ -106,7 +107,7 @@ export function SplitHero({ initial }: { initial: HeroInitial }) {
   if (!worlds) return <HeroEmpty />;
   const lead = view ? heroHeadline(view.event, view.markets[worlds.marketIdx] ?? null, now).lead : null;
   const example = lead && lead !== HERO_FALLBACK.lead ? `For example: ${lead.replace(/^Bet (\w+) rises only if /, "long $1 only if ")}` : null;
-  const href = (w: 0 | 1) => `/trade/${worlds.eventId}?w=${w}${worlds.marketIdx ? `&m=${worlds.marketIdx}` : ""}`;
+  const href = (w: 0 | 1) => `/trade/${worlds.eventId}?w=${w}&m=${view ? tradableMarketIdx(view, liveSnap ?? initial.snapshot, worlds.marketIdx) : worlds.marketIdx}`;
 
   return (
     <section aria-labelledby="hero-title" className="relative isolate">

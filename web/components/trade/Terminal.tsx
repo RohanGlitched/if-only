@@ -159,11 +159,14 @@ export function Terminal({ eventId }: { eventId: number }) {
                 <TerminalSkeleton error={error} />
               ) : (
                 <div className="flex min-w-0 flex-col gap-5">
-                  <div className="lg:pr-[208px] min-[1600px]:pr-0">
+                  {/* the fold: header, chart and the two-worlds strip share the column's height on desktop; the chart gives
+                      up height (down to 240px) so the strip is not cut by the status line on a 900px-tall screen */}
+                  <div className="flex min-w-0 flex-col gap-5 lg:max-h-[calc(100dvh-112px)]">
+                  <div className="shrink-0 lg:pr-[208px] min-[1600px]:pr-0">
                     <EventHeader view={view} marketIdx={marketIdx} />
                   </div>
 
-                  <div className="relative -mx-4 border-y border-line bg-[color:color-mix(in_srgb,var(--surface)_28%,transparent)] md:mx-0 md:rounded-[12px] md:border">
+                  <div className="relative -mx-4 border-y border-line bg-[color:color-mix(in_srgb,var(--surface)_28%,transparent)] md:mx-0 md:rounded-[12px] md:border lg:flex lg:min-h-[240px] lg:shrink lg:flex-col">
                     {!isReality && view.markets.length > 1 && (
                       <div role="tablist" aria-label="Market" className="absolute top-2.5 left-1/2 z-10 flex -translate-x-1/2 gap-1 rounded-full border border-line bg-bg/80 p-0.5 backdrop-blur max-sm:hidden">
                         {view.markets.map((m, i) => (
@@ -180,7 +183,7 @@ export function Terminal({ eventId }: { eventId: number }) {
                         ))}
                       </div>
                     )}
-                    <div className="aspect-[16/11] w-full p-1 sm:aspect-[16/8] md:p-2 lg:aspect-auto lg:h-[clamp(300px,42dvh,480px)]">
+                    <div className="aspect-[16/11] w-full p-1 sm:aspect-[16/8] md:p-2 lg:aspect-auto lg:h-[clamp(300px,42dvh,480px)] lg:min-h-0 lg:shrink">
                       {isReality ? (
                         <RealityChart marketIdx={marketIdx} />
                       ) : (
@@ -207,8 +210,11 @@ export function Terminal({ eventId }: { eventId: number }) {
                   </div>
 
                   {!isReality && (
-                    <WorldStrip view={view} marketIdx={Math.min(marketIdx, view.markets.length - 1)} world={world} onWorld={(w) => setWorld(w)} balances={acct ? acct.bal : null} />
+                    <div className="shrink-0">
+                      <WorldStrip view={view} marketIdx={Math.min(marketIdx, view.markets.length - 1)} world={world} onWorld={(w) => setWorld(w)} balances={acct ? acct.bal : null} />
+                    </div>
                   )}
+                  </div>
 
                   <Positions view={view} />
                   <StatusLine className="flex flex-wrap pt-1 lg:hidden" lens={!isReality && phase === "open"} />

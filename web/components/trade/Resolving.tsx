@@ -4,7 +4,7 @@ import type { EventAccount } from "@/lib/data/types";
 import { useData } from "@/components/data/DataProvider";
 import { Term } from "@/components/ui/primitives";
 import { usd } from "@/lib/format";
-import { resolvingState } from "@/lib/data/trading";
+import { resolveTimingLine, resolvingState } from "@/lib/data/trading";
 import { localZone, utcTimeFull } from "./common";
 
 const SYM = ["SOL", "BTC", "ETH"] as const;
@@ -73,7 +73,7 @@ export function ResolvingPanel({ ev, className = "" }: { ev: EventAccount; class
       <p className="text-ink-2">
         {ev.kind === "oracle" ? (
           <>
-            Waiting for the first Pyth price after <WhenSec ts={ev.resolveTs} className="text-ink" /> to land on chain.{late ? "" : " Usually under a minute."}
+            Waiting for the first Pyth price after <WhenSec ts={ev.resolveTs} className="text-ink" /> to land on chain.{late ? "" : ` ${resolveTimingLine()}`}
           </>
         ) : (
           <>Waiting for the resolver to post the outcome on chain.</>

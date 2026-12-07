@@ -8,12 +8,12 @@ import { landSummary } from "@/lib/tx/landSummary";
 import { useTrader, useUserState, useFaucetCooldown, waitClock } from "@/lib/tx/useTrader";
 import { useActiveAccount } from "@/components/wallet/WalletProviders";
 import { Button, Segmented, Term, Kbd } from "@/components/ui/primitives";
-import { emaSkewAt, previewTrade, worldMargin, TAKER_FEE_BPS, MAX_PREMIUM_BPS, type MarginPos } from "@/lib/math/perp";
+import { emaSkewAt, previewTrade, ticketLiquidation, worldMargin, TAKER_FEE_BPS, MAX_PREMIUM_BPS, type MarginPos, type TicketLiq } from "@/lib/math/perp";
 import { quoteSwap, swapFeeAt } from "@/lib/math/pmamm";
 import { countdown, odds, pct, qty, signedUsd, usd } from "@/lib/format";
 import { flySplit } from "./fly";
 import { useRentCheck, RELAYER_PAYS_RENT, WORLD_ACCOUNT_RENT_LAMPORTS } from "./rent";
-import { buyOddsQuote, liquidationPrice, marginSplit, marginUse, primaryAction, resolvingState } from "@/lib/data/trading";
+import { buyOddsQuote, landWindow, marginSplit, marginUse, primaryAction, priceStale as feedStale, resolvingState, tradableMarketIdx } from "@/lib/data/trading";
 import { blinkShareUrl, shareBlink } from "@/lib/blink";
 import { When, phaseOf, swapCutoff, useLeadOdds } from "./common";
 import { setTicketPreview } from "./ticketPreview";
@@ -188,14 +188,15 @@ function Balances({ view, acct, av, world }: TicketProps) {
                 {WNAME[w]}$
               </Term>
             </span>,
-            acct ? usd(acct.bal[w], 2) : "—",
+            // the void world's dollars are worth nothing once the event resolves: show $0, not the old balance
+            acct ? (resolved && ev.outcome !== w ? usd(0, 2) : usd(acct.bal[w], 2)) : "—",
             acct && av && !(resolved && ev.outcome !== w) ? (
               <>
                 <span className="block truncate">In use {usd(use(w)!.inUse, 2)}</span>
                 <span className="block truncate">Free {usd(use(w)!.free, 2)}</span>
               </>
             ) : resolved && ev.outcome !== w ? (
-              "Void"
+              <span data-void>Void{acct && acct.bal[w] > 0.005 && !acct.landed ? <>, was <s>{usd(acct.bal[w], 2)}</s></> : ""}</span>
             ) : undefined,
             w,
           ),
@@ -405,8 +406,7 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
     });
     const bal = (acct?.bal[w] ?? 0) + realized - preview.fee;
     const r = worldMargin(bal, positions, imBps, mmBps);
-    const liq = liquidationPrice(bal, positions, marketIdx, mmBps);
-    return { ...r, needed: (acct?.bal[w] ?? 0) - r.free, liq };
+    return { ...r, needed: (acct?.bal[w] ?? 0) - r.free, bal, positions };
   }, [preview, size, view.markets, view.secondsToResolve, ev, acct, w, marketIdx, imBps, mmBps, snapshot?.config.liqEmaSecs]);
   // What the world's open positions already need before this trade (0 when flat).
   const split = post ? marginSplit(acct?.bal[w] ?? 0, acct && av ? av.free[w] : acct?.bal[w] ?? 0, post.free) : null;
@@ -415,8 +415,8 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
   const needSplit = !reduces && (!acct || (post ? post.free < 0 : (av?.free[w] ?? 0) < margin));
   // Risk-increasing trades need a fresh price (program v2): the market pauses increases while its Pyth feed is older than the limit.
   const oracle = snapshot?.oracles.find((o) => o.assetId === mv?.assetId);
-  const riskLimit = snapshot?.config.maxStalenessRisk ?? 120;
-  const priceStale = !!oracle && oracle.publishTs > 0 && (snapshot?.now ?? 0) - oracle.publishTs > riskLimit;
+  const priceStale = feedStale(oracle, snapshot?.now ?? 0, snapshot?.config);
+  const freshIdx = priceStale ? tradableMarketIdx(view, snapshot, marketIdx) : marketIdx;
   const notional = Math.abs(size) * (preview?.fill ?? markW);
   const tooSmall = margin <= 0;
   const disabledReason = !account.address
@@ -468,7 +468,16 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
     });
   };
 
-  const splitAmt = Math.max(10, Math.ceil(post && acct ? -post.free * 1.02 + 1 : Math.max(margin, post ? post.needed * 1.02 + 1 : margin)));
+  // The Split button funds the margin you typed (what your free balance does not cover), and at least what the trade
+  // needs to pass the margin check. The liquidation preview runs on that funded balance, never on the free balance
+  // alone: a fresh wallet has none, which used to put a long's liquidation above its entry.
+  const freeNow = acct && av ? Math.max(0, av.free[w]) : 0;
+  const topUp = Math.max(0, margin - freeNow);
+  const splitAmt = Math.max(10, Math.ceil(Math.max(topUp, post && acct ? -post.free * 1.02 + 1 : post ? post.needed * 1.02 + 1 : margin)));
+  const fund = needSplit && !tooSmall ? splitAmt : 0;
+  const liq: TicketLiq | null = post ? ticketLiquidation(post.bal + fund, post.positions, marketIdx, mmBps) : null;
+  const liqText = (l: TicketLiq | null) =>
+    !l ? "—" : l.kind === "none" ? "None at this size" : l.kind === "world" ? `${usd(l.price)} ${WNAME[w]}-world price` : usd(l.price);
 
   return (
     <div className="flex flex-col gap-4">
@@ -569,7 +578,7 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
         <Row label={<Term tip="How far your entry price is from this world's current price, because your trade moves it.">Price impact</Term>} value={preview ? pct(Math.abs(preview.impact), 3) : "—"} />
         <Row label={`Fee (${TAKER_FEE_BPS / 100}%)`} value={preview ? usd(preview.fee, 2) : "—"} />
         <Row
-          label={<Term tip="What you put up for this trade, as you typed it: its notional divided by the leverage.">Margin for this trade</Term>}
+          label={<Term tip="What you put up for this trade, as you typed it: its notional divided by the leverage.">Margin you set</Term>}
           value={size ? usd(margin, 2) : "—"}
         />
         <Row
@@ -582,6 +591,13 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
           }
           value={split && post ? <span className={acct && post.free < 0 && !reduces && preNeeded <= 0.005 ? "text-down" : ""}>{usd(split.thisTrade, 2)}</span> : "—"}
         />
+        {split && post && size !== 0 && !reduces && Math.abs(margin - split.thisTrade) >= 0.01 && (
+          <p className="num pb-1 text-xs leading-[18px] text-ink-3" data-margin-why>
+            {split.thisTrade < margin
+              ? `Of the ${usd(margin, 2)} you set, ${usd(split.thisTrade, 2)} is locked now: ${isReality ? 5 : 10}% of the size valued at the price you would close at, plus impact and fee. The other ${usd(margin - split.thisTrade, 2)} stays Free as a buffer.`
+              : `In use rises by more than you set because margin is checked at the price you would close at${preNeeded > 0.005 ? ", and your open positions here share this balance" : ""}.`}
+          </p>
+        )}
         {post && preNeeded > 0.005 && (
           <Row
             label={
@@ -600,12 +616,17 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
         )}
         <Row
           label={<Term tip={isReality ? "If the price reaches this level, the position is closed to protect the vault. Margin is shared across your Reality positions." : `The ${mv?.symbol ?? "oracle"} spot price (Pyth) at which this position is closed. The program values it on the ${WNAME[w]} world's curve at its 10-minute average premium, so a brief spike does not trigger it. Margin is shared across your positions in this world (cross-margined over your ${WNAME[w]}$ balance), so this can differ from what the leverage alone suggests.`}>Liquidation price</Term>}
-          value={post?.liq ? <span className="text-down">{usd(post.liq)}</span> : "—"}
+          value={liq && liq.kind !== "none" ? <span className="text-down">{liqText(liq)}</span> : liqText(liq)}
         />
+        {fund > 0 && liq && (
+          <p className="num pt-0.5 text-xs leading-[18px] text-ink-3">
+            Counts the {usd(fund, 0)} the {isReality ? "deposit" : "split"} below adds{acct && acct.bal[w] > 0.005 ? `, on top of your ${usd(acct.bal[w], 2)} ${isReality ? "margin" : `${WNAME[w]}$`}` : ""}.
+          </p>
+        )}
       </div>
 
       {!isReality && preview && (
-        <OutcomePreview view={view} world={w} side={side} size={size} entry={preview.fill} liq={post?.liq ?? null} symbol={mv?.symbol ?? ""} acct={acct} />
+        <OutcomePreview view={view} world={w} side={side} size={size} entry={preview.fill} liq={liq} symbol={mv?.symbol ?? ""} acct={acct} />
       )}
 
       <StickyCta>
@@ -636,8 +657,14 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
             {mv?.symbol} price is updating
           </Button>
           <p className="text-xs leading-[18px] text-ink-2" role="status">
-            {mv?.symbol} price is updating, so new positions in {mv?.symbol} are paused for a moment. Closing and reducing still work. Pick another market, or try again shortly.
+            {mv?.symbol} price is updating, so new positions in {mv?.symbol} are paused for a moment. Closing and reducing still work.
+            {freshIdx !== marketIdx ? " Its price feed is fresh in another market of this event." : " Try again shortly."}
           </p>
+          {freshIdx !== marketIdx && view.markets[freshIdx] && (
+            <Button size="md" variant="secondary" onClick={() => onMarket(freshIdx)} data-trade-instead>
+              Trade {view.markets[freshIdx].symbol} instead
+            </Button>
+          )}
         </div>
       ) : needSplit && !tooSmall ? (
         <FundingGate usdNeeded={splitAmt} needsAccount={!acct}>
@@ -734,7 +761,7 @@ function OutcomePreview({
   side: Side;
   size: number;
   entry: number;
-  liq: number | null;
+  liq: TicketLiq | null;
   symbol: string;
   acct: WorldAccount | null;
 }) {
@@ -778,10 +805,16 @@ function OutcomePreview({
                 <div className="num mt-0.5 leading-[18px] text-ink">
                   Lands as a {side} of {qty(Math.abs(size), 3)} {symbol} at {usd(entry)}.{" "}
                   <span className="text-up">{signedUsd(gain, 2)}</span> if {symbol} moves 5% your way
-                  {liq ? (
+                  {liq?.kind === "spot" ? (
                     <>
-                      , liquidated at <span className="text-down">{usd(liq)}</span>.
+                      , liquidated if {symbol} reaches <span className="text-down">{usd(liq.price)}</span>.
                     </>
+                  ) : liq?.kind === "world" ? (
+                    <>
+                      , liquidated if the {WNAME[w]}-world price reaches <span className="text-down">{usd(liq.price)}</span>.
+                    </>
+                  ) : liq?.kind === "none" ? (
+                    ", with no liquidation price at this size."
                   ) : (
                     "."
                   )}
@@ -818,13 +851,19 @@ function SplitForm({ view, acct, av }: TicketProps) {
   const maxMerge = acct ? Math.floor(Math.min(...limits.map((l) => Math.min(l.bal, l.free))) * 100) / 100 : 0;
   const over = mode === "split" ? v > usdc + 1e-9 : v > maxMerge + 1e-9;
 
-  // Merge and withdraw start at the most you can take out: set once per mode, never over what the user typed.
+  // Merge and withdraw show the most you can take out, kept in step with it (after a merge, a withdrawal or a price
+  // move) until the user types their own amount. Split starts at 100.
   const defaulted = useRef<string | null>(null);
   useEffect(() => {
-    if (touched.current || defaulted.current === mode) return;
-    if (mode === "merge" && !(maxMerge > 0)) return;
+    if (touched.current) return;
+    if (mode === "merge") {
+      defaulted.current = mode;
+      setAmt(maxMerge >= 0.01 ? maxMerge.toFixed(2) : "");
+      return;
+    }
+    if (defaulted.current === mode) return;
     defaulted.current = mode;
-    setAmt(mode === "merge" ? maxMerge.toFixed(2) : "100");
+    setAmt("100");
   }, [mode, maxMerge]);
 
   const mergeWhy = (() => {
@@ -837,7 +876,7 @@ function SplitForm({ view, acct, av }: TicketProps) {
         ? `You have ${usd(byBal.bal, 2)} to withdraw.`
         : `You have only ${usd(byBal.bal, 2)} ${WNAME[byBal.w]}$ to pair. Each merged dollar takes one YES$ and one NO$.`;
     }
-    return `Open positions use ${usd(byFree.im, 2)} of your ${isReality ? "margin" : `${WNAME[byFree.w]}$`}, so ${usd(Math.max(0, byFree.free), 2)} is free to ${isReality ? "withdraw" : "merge"}. Close positions to free more.`;
+    return `Open positions use ${usd(Math.max(0, byFree.bal - byFree.free), 2)} of your ${isReality ? "margin" : `${WNAME[byFree.w]}$`}, so ${usd(Math.max(0, byFree.free), 2)} is free to ${isReality ? "withdraw" : "merge"}. Close positions to free more.`;
   })();
 
   const go = async () => {
@@ -853,7 +892,11 @@ function SplitForm({ view, acct, av }: TicketProps) {
           ? { pending: `Splitting ${label}…`, done: `Split ${label} into YES$ and NO$` }
           : { pending: `Merging ${label}…`, done: `Merged ${label} back into USDC` },
     );
-    if (sig) touched.current = false;
+    if (sig) {
+      // back to the new maximum once the balances refresh (the effect above follows maxMerge while untouched)
+      touched.current = false;
+      if (mode === "merge") setAmt(Math.max(0, maxMerge - v) >= 0.01 ? (Math.floor((maxMerge - v) * 100) / 100).toFixed(2) : "");
+    }
     if (sig && !isReality) {
       flySplit(
         src.current,
@@ -944,8 +987,13 @@ function SplitForm({ view, acct, av }: TicketProps) {
       ) : (
         <FundingGate usdNeeded={mode === "split" && v > 0 ? v : 0} needsAccount={mode === "split" && !acct}>
           <Button size="lg" disabled={!v || over} loading={busy === mode} onClick={go}>
-            {isReality ? (mode === "split" ? "Deposit" : "Withdraw") : mode === "split" ? "Split" : "Merge"}{" "}
-            {mode === "merge" ? usd(v, 2) : `$${v.toLocaleString("en-US")}`}
+            {mode === "merge" && !(v > 0)
+              ? maxMerge < 0.01
+                ? isReality
+                  ? "Nothing to withdraw"
+                  : "Nothing to merge"
+                : "Enter an amount"
+              : `${isReality ? (mode === "split" ? "Deposit" : "Withdraw") : mode === "split" ? "Split" : "Merge"} ${mode === "merge" ? usd(v, 2) : `$${v.toLocaleString("en-US")}`}`}
           </Button>
         </FundingGate>
       )}
@@ -976,13 +1024,18 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
   }, [pool, view.L, v, dir, feeNow]);
   const have = acct?.bal[payW] ?? 0;
   const over = v > have + 1e-9;
+  const { usdc } = useUserState();
+  const [betMode, setBetMode] = useState(false);
+  // One-click bet: you pay USDC. It splits $v into v YES$ and v NO$ and swaps the v of the other side, so you end
+  // with v + out shares that pay $1 each if your world happens. Every number below comes from the same quote `q`.
+  const bm = over || betMode;
+  const shares = q ? (bm ? v + q.out : q.out) : 0;
   // a YES$ is worth p today and a NO$ 1 − p, at the pool's odds
   const pNow = q?.pBefore ?? view.pAmm ?? 0.5;
   const bq = buyOddsQuote(pNow, world, v, q?.out ?? 0);
-  const payValue = bq.payValue;
-  const getValue = bq.getValue;
+  const payValue = bm ? v : bq.payValue;
+  const getValue = shares * (world === 0 ? bq.priceYes : bq.priceNo);
   const closed = Math.max(now, snapshot?.now ?? 0) >= cutoff;
-  const [betMode, setBetMode] = useState(false);
   const bet = () =>
     q &&
     run(
@@ -1030,19 +1083,21 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
           <label htmlFor="odds-amt" className="text-ink-2">
             You pay
           </label>
-          <span className="num text-ink-3">
-            Balance {usd(have, 2)} {WNAME[payW]}$
-          </span>
+          <span className="num text-ink-3">{bm ? `USDC ${usd(usdc, 2)}` : `Balance ${usd(have, 2)} ${WNAME[payW]}$`}</span>
         </div>
-        <NumberInput id="odds-amt" value={amt} onChange={setAmt} suffix={`${WNAME[payW]}$`} label="You pay" />
+        <NumberInput id="odds-amt" value={amt} onChange={setAmt} suffix={bm ? "USDC" : `${WNAME[payW]}$`} label="You pay" />
       </div>
       <div className="border-t border-line pt-3">
         <Row
           label="You pay"
           value={
-            <span>
-              {usd(v, 2)} {WNAME[payW]}$ <span className="text-ink-3">· worth {usd(payValue, 2)} now</span>
-            </span>
+            bm ? (
+              <span>{usd(v, 2)} USDC</span>
+            ) : (
+              <span>
+                {usd(v, 2)} {WNAME[payW]}$ <span className="text-ink-3">· worth {usd(payValue, 2)} now</span>
+              </span>
+            )
           }
         />
         <Row
@@ -1050,7 +1105,7 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
           value={
             q ? (
               <span>
-                {usd(q.out, 2)} {WNAME[world]}$ <span className="font-normal text-ink-3">· worth {usd(getValue, 2)} now</span>
+                {usd(shares, 2)} {WNAME[world]}$ <span className="font-normal text-ink-3">· worth {usd(getValue, 2)} now</span>
               </span>
             ) : (
               "—"
@@ -1092,19 +1147,24 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
           <div className={`flex items-baseline justify-between gap-3 px-3 py-2 ${world === 0 ? "bg-yes-tint" : "bg-no-tint"}`}>
             <span className={world === 0 ? "font-medium text-yes" : "font-medium text-no-ink"}>If {WNAME[world]} happens</span>
             <span className="num text-ink">
-              you get <span className="font-medium">{usd(q.out, 2)}</span>
+              you get <span className="font-medium">{usd(shares, 2)}</span>
             </span>
           </div>
           <div className="flex items-baseline justify-between gap-3 border-t border-line px-3 py-2">
             <span className="font-medium text-ink-2">If {WNAME[payW]} happens</span>
             <span className="num text-right text-ink-2">
-              $0. The {WNAME[payW]}$ you paid, worth {usd(payValue, 2)} now, is gone
+              {bm ? <>$0. The {usd(v, 2)} USDC you paid is gone</> : <>$0. The {WNAME[payW]}$ you paid, worth {usd(payValue, 2)} now, is gone</>}
             </span>
           </div>
         </div>
       )}
       <p className="num text-xs leading-[18px] text-ink-2">
-        {v > 0 && q ? (
+        {v > 0 && q && bm ? (
+          <>
+            One transaction: it splits {usd(v, 2)} USDC into {usd(v, 2)} YES$ and {usd(v, 2)} NO$, then swaps the {usd(v, 2)} {WNAME[payW]}$ for {usd(q.out, 2)} {WNAME[world]}$. You get{" "}
+            {usd(shares, 2)} {WNAME[world]}$, which pay {usd(shares, 2)} if {WNAME[world]} happens and $0 if not.
+          </>
+        ) : v > 0 && q ? (
           <>
             Your {usd(v, 2)} {WNAME[payW]}$ are worth about {usd(payValue, 2)} at today&apos;s odds ({WNAME[payW]} at {cents(payW === 0 ? pNow : 1 - pNow)}). They buy{" "}
             {usd(q.out, 2)} {WNAME[world]}$, which pay {usd(q.out, 2)} if {WNAME[world]} happens and are also margin in the {WNAME[world]} world.
@@ -1120,7 +1180,7 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
         <Button size="lg" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>
           Connect to buy odds
         </Button>
-      ) : over || betMode ? (
+      ) : bm ? (
         <FundingGate usdNeeded={v > 0 ? v : 0} needsAccount={!acct}>
           <Button
             size="lg"
@@ -1131,18 +1191,10 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
           >
             Bet ${v.toLocaleString("en-US")} on {WNAME[world]}
           </Button>
-          {q && (
-            <p className="num text-xs leading-[18px] text-ink-2">
-              One transaction: splits ${v.toLocaleString("en-US")} USDC and swaps the {WNAME[payW]}$ half. Pays {usd(v + q.out, 2)} if {WNAME[world]} happens, $0 if not.
-              {!over && (
-                <>
-                  {" "}
-                  <button type="button" onClick={() => setBetMode(false)} className="underline decoration-[color:var(--line-2)] underline-offset-[3px] hover:text-ink">
-                    Pay with your {WNAME[payW]}$ instead
-                  </button>
-                </>
-              )}
-            </p>
+          {q && !over && (
+            <button type="button" onClick={() => setBetMode(false)} className="self-start text-xs text-ink-2 underline decoration-[color:var(--line-2)] underline-offset-[3px] hover:text-ink">
+              Pay with your {WNAME[payW]}$ instead
+            </button>
           )}
         </FundingGate>
       ) : (
@@ -1187,12 +1239,12 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
       )}
       {closed ? (
         <p className="text-xs text-ink-2">
-          Odds trading stopped at <When ts={cutoff} withDate={cutoff - now > 20 * 3600 || now - cutoff > 20 * 3600} />
+          Odds trading stopped at <When ts={cutoff} />
           {ev.kind === "oracle" ? ", in the last stretch before resolution, when the pool lags the price feed the most." : "."}
         </p>
       ) : cutoff < ev.closeTs ? (
         <p className="text-xs text-ink-3">
-          Odds trading stops at <When ts={cutoff} withDate={cutoff - now > 20 * 3600} />, before the worlds close.
+          Odds trading stops at <When ts={cutoff} />, before the worlds close.
         </p>
       ) : null}
     </div>
@@ -1213,8 +1265,8 @@ function ResolvedNote({ view, acct }: TicketProps) {
   const ev = view.event;
   const w = (ev.outcome ?? 0) as World;
   const has = acct && !acct.landed && (acct.bal[w] > 0 || acct.pos[w].some((p) => p.size !== 0));
-  // program v2: only the owner can land in the first 10 minutes after resolution; then anyone can, and the keeper does
-  const ownerWindowLeft = ev.resolveTs + 600 - now;
+  // program v2: only the owner can land in the first 10 minutes after the resolve transaction; then anyone can, and the keeper does
+  const ownerWindowLeft = landWindow(ev).opensToAll - now;
   return (
     <div className="flex flex-col gap-3 text-sm">
       <p className="text-ink-2">

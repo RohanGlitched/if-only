@@ -168,12 +168,15 @@ function OpenFacts({ view, model, marketIdx }: { view: EventView; model: ModelDo
             label={<Term tip="The chance of YES implied by the two world prices and spot, (spot − NO price) ÷ (YES price − NO price). Shown only when both worlds have real two-sided positioning and it is within 15 points of the pool.">Perp-implied</Term>}
             value={
               <span className="text-ink-2">
-                YES {odds(perp)} <span className="font-normal text-ink-3">({pp(view.pAmm != null ? perp - view.pAmm : null)})</span>
+                YES {odds(perp)}{" "}
+                <span className="font-normal text-ink-3">
+                  ({view.pAmm != null && Math.abs(perp - view.pAmm) < 0.005 ? "in line with the pool" : pp(view.pAmm != null ? perp - view.pAmm : null)})
+                </span>
               </span>
             }
           />
         )}
-        <ImpactFact imp={imp} model={model} />
+        <ImpactFact imp={imp} model={model} resolveTs={ev.resolveTs} now={now} />
         <BranchPhoenix symbol={view.markets[marketIdx]?.symbol ?? view.m0?.symbol} spot={view.markets[marketIdx]?.spot ?? view.m0?.spot ?? 0} />
       </dl>
       {r.frozen && r.model !== null ? (
@@ -190,7 +193,7 @@ function OpenFacts({ view, model, marketIdx }: { view: EventView; model: ModelDo
 }
 
 /** Event impact: the traded number when the book agrees with the model; both, labelled, while it is still converging. */
-function ImpactFact({ imp, model }: { imp: ImpactReading; model?: ModelDoc | null }) {
+function ImpactFact({ imp, model, resolveTs, now }: { imp: ImpactReading; model?: ModelDoc | null; resolveTs: number; now: number }) {
   // macro events: the event study's verdict instead of "not priced"
   const verdict = macroVerdict(model, imp.symbol);
   const unpriced = verdict ? (
@@ -223,6 +226,37 @@ function ImpactFact({ imp, model }: { imp: ImpactReading; model?: ModelDoc | nul
           </span>
         </dd>
       </div>
+    );
+  }
+  if (imp.traded && imp.prices) {
+    const d = new Date(resolveTs * 1000);
+    const at = resolveTs - now > 20 * 3600 ? d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : localTime(resolveTs, false);
+    const dp = imp.prices.spot >= 1000 ? 0 : 2;
+    return (
+      <Fact
+        label={
+          <Term
+            tip={`Each world's traded ${imp.symbol} price: where the market expects ${imp.symbol} to be at the resolution time if that world happens. The gap, ${signedUsd(imp.traded.usd, 2)} (${signedPct(imp.traded.pct, 2)}), is what the market thinks this event is worth to ${imp.symbol}.`}
+          >
+            Expected at {at}
+          </Term>
+        }
+        value={
+          <span className="text-ink">
+            {imp.symbol} <span className="text-yes-ink">{usd(imp.prices.yes, dp)}</span> <span className="font-normal text-ink-2">if YES,</span>{" "}
+            <span className="text-no-ink">{usd(imp.prices.no, dp)}</span> <span className="font-normal text-ink-2">if NO</span>{" "}
+            <span className="font-normal text-ink-3">(today {usd(imp.prices.spot, dp)})</span>
+            {verdict && (
+              <Term tip={[verdict.long, verdict.basis].filter(Boolean).join(" ")} className="mt-0.5 block w-fit text-xs font-normal">
+                <span className={verdict.reliable ? "text-ink-2" : "text-ink-3"}>
+                  Event study: {verdict.value}
+                  {verdict.reliable ? "" : ". The traded gap is where the house quotes, not a measured effect"}
+                </span>
+              </Term>
+            )}
+          </span>
+        }
+      />
     );
   }
   return (
@@ -353,15 +387,17 @@ function ResolvedFacts({ view }: { view: EventView }) {
     <dl className="num mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:flex sm:flex-wrap sm:gap-x-8">
       <Fact label="Outcome" value={<span className={w === 0 ? "text-yes" : "text-no-ink"}>{w === 0 ? "YES" : "NO"} happened</span>} />
       {ev.kind === "oracle" && (
-        <Fact label={`Resolved ${sym ?? ""} price`.replace("  ", " ")} value={price ? <span className="text-ink">{usd(price)}</span> : <span className="font-normal text-ink-3">—</span>} />
+        <Fact label={`Resolved ${sym ?? ""} price`.replace("  ", " ")} value={px ? <span className="text-ink">{usd(px)}</span> : <span className="font-normal text-ink-3">Looking it up</span>} />
       )}
       <Fact
         label={ev.kind === "oracle" ? "Price time" : "Resolution time"}
         value={sample ? <When ts={sample} className="text-ink" /> : <When ts={ev.resolveTs} className="text-ink" />}
       />
-      {path !== null && PATH_LABEL[path] && (
-        <Fact label={<Term tip={PATH_LABEL[path].tip}>Resolved from</Term>} value={<span className="text-ink">{PATH_LABEL[path].label}</span>} />
-      )}
+      {/* reserved from the first paint, so the rows do not grow under a viewer who just scrolled to the strip */}
+      <Fact
+        label={path !== null && PATH_LABEL[path] ? <Term tip={PATH_LABEL[path].tip}>Resolved from</Term> : "Resolved from"}
+        value={path !== null && PATH_LABEL[path] ? <span className="text-ink">{PATH_LABEL[path].label}</span> : <span className="font-normal text-ink-3">Looking it up</span>}
+      />
       <Fact
         label="Resolution transaction"
         value={
@@ -375,7 +411,13 @@ function ResolvedFacts({ view }: { view: EventView }) {
         }
       />
     </dl>
-    {pathLine && <p className="num mt-2 text-xs text-ink-2">{pathLine}</p>}
+    <p className="num mt-2 min-h-[36px] text-xs leading-[18px] text-ink-2 sm:min-h-[18px]">{pathLine ?? " "}</p>
+    {ev.kind === "oracle" && sym && (
+      <p className="num mt-1 text-xs leading-[18px] text-ink-3">
+        Settled on Pyth&apos;s {sym}/USD price{px ? ` (${usd(px)})` : ""}. The chart&apos;s history is Binance {sym}/USDT, which usually prints about 0.05% to 0.15% above USD, so a
+        price close to the threshold can sit on the other side there.
+      </p>
+    )}
     </>
   );
 }
