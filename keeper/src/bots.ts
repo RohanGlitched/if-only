@@ -81,7 +81,8 @@ const spotHist: { t: number; p: bigint[] }[] = [];
 const models = new Map<number, ModelDoc>();
 const pythAge = new Map<number, number>();
 /** Flagship events (deployments/devnet.json "flagship", IFONLY_FLAGSHIP): the arbitrage bot works their premia first. */
-const FLAGSHIP = new Set((process.env.IFONLY_FLAGSHIP ?? "").split(",").filter(Boolean).map(Number));
+const FLAGSHIP_ORDER = (process.env.IFONLY_FLAGSHIP ?? "").split(",").filter(Boolean).map(Number);
+const FLAGSHIP = new Set(FLAGSHIP_ORDER);
 const riskStaleS = () => (Number(cfg?.maxStalenessRisk ?? 0) || 120) - 10;
 /** True if adding risk in asset `a` would fail on staleness right now (devnet ETH often lags 120–170 s). */
 const assetStale = (a: number) => (pythAge.get(a) ?? 0) > riskStaleS();
@@ -534,7 +535,9 @@ async function step() {
   // 2. the arbitrage bot works the flagship events' branch premia first, until they sit at the model targets
   if (FLAGSHIP.size && Math.random() < 0.6) {
     const arb = bots.find((b) => b.p.style === "arb");
-    for (const e of live.filter((x) => FLAGSHIP.has(Number(x.id)) && models.has(Number(x.id)) && !isStale(x))) {
+    const flag = live.filter((x) => FLAGSHIP.has(Number(x.id)) && models.has(Number(x.id)) && !isStale(x));
+    flag.sort((p, q) => FLAGSHIP_ORDER.indexOf(Number(p.id)) - FLAGSHIP_ORDER.indexOf(Number(q.id)));
+    for (const e of flag) {
       if (!arb || (await conn.getBalance(arb.kp.publicKey)) < MIN_SOL) break;
       const a = await acct(e.id, arb.kp.publicKey);
       const act = a ? await tradeAct(arb, e, a, "arb") : await joinEvent(arb, e);
