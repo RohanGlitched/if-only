@@ -599,7 +599,7 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
           </p>
         )}
         <Row
-          label={<Term tip={isReality ? "If the price reaches this level, the position is closed to protect the vault. Margin is shared across your Reality positions." : `If ${mv?.symbol ?? "the price"} in the ${WNAME[w]} world reaches this level, the position is closed. Margin is shared across your positions in this world (cross-margined over your ${WNAME[w]}$ balance), so this can differ from what the leverage alone suggests.`}>Liquidation price</Term>}
+          label={<Term tip={isReality ? "If the price reaches this level, the position is closed to protect the vault. Margin is shared across your Reality positions." : `The ${mv?.symbol ?? "oracle"} spot price (Pyth) at which this position is closed. The program values it on the ${WNAME[w]} world's curve at its 10-minute average premium, so a brief spike does not trigger it. Margin is shared across your positions in this world (cross-margined over your ${WNAME[w]}$ balance), so this can differ from what the leverage alone suggests.`}>Liquidation price</Term>}
           value={post?.liq ? <span className="text-down">{usd(post.liq)}</span> : "—"}
         />
       </div>
