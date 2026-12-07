@@ -4,6 +4,7 @@ import { PublicKey, Transaction, type TransactionInstruction } from "@solana/web
 import type { ActiveAccount } from "@/components/wallet/WalletProviders";
 import type { Action } from "./useTrader";
 import { buildInstructions } from "./instructions";
+import { explainError } from "./errors";
 
 interface RelayInfo {
   feePayer: string;
@@ -32,7 +33,7 @@ export async function sendViaRelay(ixs: TransactionInstruction[], acct: ActiveAc
     body: JSON.stringify({ tx: raw }),
   });
   const j = (await res.json().catch(() => ({}))) as { signature?: string; error?: string };
-  if (!res.ok || !j.signature) throw new Error(j.error ?? "The relayer could not send this transaction.");
+  if (!res.ok || !j.signature) throw new Error(j.error ? explainError(j.error) : "The relayer could not send this transaction.");
   return j.signature;
 }
 
@@ -48,7 +49,11 @@ export const chainActions = {
       if (!res.ok || !j.signature) throw new Error(j.error ?? "The faucet could not send practice USDC right now.");
       return j.signature;
     }
-    const ixs = await buildInstructions(a, acct.address!);
-    return sendViaRelay(ixs, acct);
+    try {
+      const ixs = await buildInstructions(a, acct.address!);
+      return await sendViaRelay(ixs, acct);
+    } catch (e) {
+      throw new Error(explainError(e));
+    }
   },
 };

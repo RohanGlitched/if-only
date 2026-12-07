@@ -2,7 +2,7 @@
  * Practice USDC faucet: mints 1,000 test USDC (6 decimals) to the owner's associated token account.
  * Mint authority: FAUCET_SECRET_KEY. Fees and ATA rent: the relayer (falls back to the faucet key).
  */
-import { PublicKey, Transaction } from "@solana/web3.js";
+import { LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import {
   createAssociatedTokenAccountIdempotentInstruction,
   createMintToInstruction,
@@ -17,6 +17,11 @@ export const dynamic = "force-dynamic";
 
 const AMOUNT = BigInt(1_000) * BigInt(1_000_000);
 const OWNER_WINDOW_SEC = 600;
+/** Rent for the owner's world accounts (open_account is paid by the owner). Sent only when the wallet is nearly empty. */
+const RENT_TOPUP_LAMPORTS = Math.round(0.02 * LAMPORTS_PER_SOL);
+const RENT_FLOOR_LAMPORTS = Math.round(0.006 * LAMPORTS_PER_SOL);
+/** Keep this much SOL on the relayer for fees before any top-up. */
+const RELAYER_RESERVE_LAMPORTS = Math.round(0.5 * LAMPORTS_PER_SOL);
 
 export async function POST(req: Request) {
   const authority = faucetKeypair();
@@ -43,17 +48,24 @@ export async function POST(req: Request) {
     if (!mintInfo) throw new Error("The practice USDC mint was not found on this cluster.");
     const tokenProgram = mintInfo.owner.equals(TOKEN_2022_PROGRAM_ID) ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
     const ata = getAssociatedTokenAddressSync(mint, owner, true, tokenProgram);
-    const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
+    const [{ blockhash, lastValidBlockHeight }, ownerLamports, payerLamports] = await Promise.all([
+      conn.getLatestBlockhash("confirmed"),
+      conn.getBalance(owner, "confirmed"),
+      conn.getBalance(payer.publicKey, "confirmed"),
+    ]);
     const tx = new Transaction({ feePayer: payer.publicKey, blockhash, lastValidBlockHeight }).add(
       createAssociatedTokenAccountIdempotentInstruction(payer.publicKey, ata, owner, mint, tokenProgram),
       createMintToInstruction(mint, ata, authority.publicKey, AMOUNT, [], tokenProgram),
     );
+    // A practice wallet holds no SOL; give it enough rent to open its world accounts.
+    const topUp = ownerLamports < RENT_FLOOR_LAMPORTS && payerLamports > RELAYER_RESERVE_LAMPORTS + RENT_TOPUP_LAMPORTS;
+    if (topUp) tx.add(SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: owner, lamports: RENT_TOPUP_LAMPORTS - ownerLamports }));
     const signers = payer.publicKey.equals(authority.publicKey) ? [payer] : [payer, authority];
     tx.sign(...signers);
     const signature = await conn.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
     const conf = await conn.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
     if (conf.value.err) throw new Error("The mint transaction failed on devnet.");
-    return json({ signature, amount: 1000, ata: ata.toBase58() });
+    return json({ signature, amount: 1000, ata: ata.toBase58(), rentTopUp: topUp });
   } catch (e) {
     release(`faucet:${owner.toBase58()}`);
     const msg = e instanceof Error && /^The /.test(e.message) ? e.message : "The faucet could not send practice USDC right now. Try again in a minute.";

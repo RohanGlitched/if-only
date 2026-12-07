@@ -6,7 +6,6 @@ import { useActiveAccount } from "@/components/wallet/WalletProviders";
 import { useToast, explorerTx } from "@/components/ui/Toast";
 import type { World, WorldAccount } from "@/lib/data/types";
 import * as preview from "./previewLedger";
-import { chainActions } from "./chainActions";
 
 export interface UserState {
   usdc: number;
@@ -104,6 +103,8 @@ export function useTrader() {
           else sig = preview.previewLand(o, snapshot, a.eventId).sig;
           update(id, { tone: "success", title: copy.done, body: "Preview data: nothing was sent to a chain." });
         } else {
+          // loaded on demand: keeps Anchor out of the server render
+          const { chainActions } = await import("./chainActions");
           sig = await chainActions.run(a, acct);
           update(id, { tone: "success", title: copy.done, href: explorerTx(sig) });
           window.dispatchEvent(new CustomEvent("ifonly:ledger"));
