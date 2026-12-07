@@ -1,6 +1,7 @@
 /**
  * Solana Action (Blink): trade an If Only world from any Blink client.
  * GET  /api/actions/trade?event=ID[&world=yes|no&side=long|short&usd=50&m=0&lev=3]  metadata and buttons
+ *      (without ?event, the first open flagship event)
  * POST /api/actions/trade?event=ID&world=..&side=..&usd=..  { account }  a devnet transaction for the account to sign
  * The transaction opens the account if needed, splits the dollars and opens the position, with our relayer as fee payer.
  */
@@ -9,6 +10,8 @@ import { clientIp } from "@/lib/server/env";
 import { allow } from "@/lib/server/rateLimit";
 import { chainSnapshot } from "@/lib/data/chain";
 import { deriveEvent } from "@/lib/data/derive";
+import type { Snapshot } from "@/lib/data/source";
+import { listing } from "@/lib/server/listing";
 import { ACTIONS_HEADERS, BLINK_LIMITS, actionJson, buildBlinkTx, parseBlinkParams } from "@/lib/server/blink";
 
 export const dynamic = "force-dynamic";
@@ -16,18 +19,37 @@ export const dynamic = "force-dynamic";
 const pct = (p: number | null) => (p === null ? "—" : `${p < 0.01 ? "<1" : p > 0.99 ? ">99" : Math.round(p * 100)}%`);
 const money = (v: number) => `$${v.toLocaleString("en-US", { minimumFractionDigits: v >= 1000 ? 0 : 2, maximumFractionDigits: v >= 1000 ? 0 : 2 })}`;
 
+/** The event a bare GET /api/actions/trade shows: the first open flagship event, else the open event with the most volume. */
+function defaultEventId(snap: Snapshot): number | null {
+  const { flagship, delisted } = listing();
+  const hidden = new Set(delisted);
+  const open = snap.events.filter((e) => e.kind !== "reality" && e.status === "open" && snap.now < e.closeTs && !hidden.has(e.id));
+  const flag = flagship.map((id) => open.find((e) => e.id === id)).find((e) => !!e);
+  if (flag) return flag.id;
+  const best = open
+    .map((e) => deriveEvent(e, snap.oracles, snap.now))
+    .sort((a, b) => b.volume - a.volume)[0];
+  return best ? best.event.id : null;
+}
+
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const origin = url.origin;
   const q = url.searchParams;
-  const p = parseBlinkParams(q, false);
-  if (typeof p === "string") return actionJson({ message: p }, 400);
   let snap;
   try {
     snap = await chainSnapshot();
   } catch {
     return actionJson({ message: "Devnet did not answer. Try again in a moment." }, 503);
   }
+  // no ?event: the first open flagship event, else the open event with the most volume
+  if (!q.get("event")) {
+    const fallback = defaultEventId(snap);
+    if (fallback === null) return actionJson({ message: "No event is open for trading right now." }, 404);
+    q.set("event", String(fallback));
+  }
+  const p = parseBlinkParams(q, false);
+  if (typeof p === "string") return actionJson({ message: p }, 400);
   const ev = snap.events.find((e) => e.id === p.eventId);
   if (!ev) return actionJson({ message: `Event ${p.eventId} is not listed.` }, 404);
   const v = deriveEvent(ev, snap.oracles, snap.now);
