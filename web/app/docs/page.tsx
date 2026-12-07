@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { TerminalLink } from "@/components/shell/TerminalLink";
 import Link from "next/link";
 import { DocsToc, MobileToc, type TocItem } from "@/components/docs/DocsNav";
 import { OverviewSection, MechanismSection } from "@/components/docs/sections/Intro";
@@ -48,9 +49,7 @@ export default function DocsPage() {
           <a href="#sdk" className="link">
             SDK
           </a>
-          <Link href="/trade/1" className="link">
-            Open the terminal
-          </Link>
+          <TerminalLink className="link">Open the terminal</TerminalLink>
         </div>
       </header>
 

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { SectionHeading, ButtonLink, Button } from "@/components/ui/primitives";
+import { useFlagship } from "./Hero";
 
 const QA: { q: string; a: React.ReactNode }[] = [
   {
@@ -18,7 +19,16 @@ const QA: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "Who resolves events?",
-    a: "Price events resolve themselves: anyone can trigger resolution after the resolve time, and the program reads the Pyth price sample in the five minutes after it. Other events name a resolver and a public source when they are listed, and only that resolver can settle them.",
+    a: (
+      <>
+        Price events resolve themselves: after the resolve time anyone can call resolution, and the program reads the Pyth price sample in the five minutes after it. Events such as the Fed decision are resolved by the If Only team&apos;s admin key,
+        which also holds the program&apos;s upgrade authority on devnet. The{" "}
+        <Link href="/docs#risks" className="link">
+          risks page
+        </Link>{" "}
+        lists every key and what it can do.
+      </>
+    ),
   },
   {
     q: "What is landing?",
@@ -30,7 +40,7 @@ const QA: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "How are odds set?",
-    a: "By trading. The odds pool trades YES dollars against NO dollars, and its price is the probability of YES. The branch perps give a second reading. When the two disagree, traders can profit by pulling them together.",
+    a: "By trading in the odds pool, which swaps YES dollars for NO dollars; its price is the probability of YES. On devnet, house market makers quote every market from a published model so there is always a price, and their wallets are labelled. The perps in the two worlds give a second reading of the odds.",
   },
   {
     q: "What are the fees?",
@@ -41,12 +51,12 @@ const QA: { q: string; a: React.ReactNode }[] = [
     a: "The World Vault. Liquidity providers deposit USDC, the vault takes the other side of branch perps in both worlds, and it earns most of the fees. A solvency guard stops trades that add risk whenever a world's vault could not cover traders' open profits.",
   },
   {
-    q: "How do I create an event?",
+    q: "Can I list my own event?",
     a: (
       <>
-        Write a question, pick how it resolves (a price condition or a named resolver with a public source), set the times and starting odds, and post a bond. You earn 10% of the event&apos;s fees.{" "}
-        <Link href="/events#create" className="link">
-          Create an event
+        You can propose one. Listings are curated while public events cannot yet post a bond that is slashed for a bad resolution, so each proposal is reviewed before it goes live. Creators earn 10% of their event&apos;s fees.{" "}
+        <Link href="/events#propose" className="link">
+          Propose an event
         </Link>
         .
       </>
@@ -87,24 +97,26 @@ export function Faq() {
 }
 
 export function ClosingCta() {
+  const flag = useFlagship();
+  const href = flag ? `/trade/${flag.view.event.id}` : "/events";
   return (
     <section aria-labelledby="cta-title" className="border-t border-line">
       <div className="mx-auto flex max-w-[1280px] flex-col items-start gap-8 px-4 py-20 md:flex-row md:items-end md:justify-between md:px-6 md:py-28">
-        <div className="max-w-[560px]">
+        <div className="max-w-[640px]">
           <svg width="56" height="40" viewBox="0 0 28 20" fill="none" aria-hidden="true" className="mb-6">
             <path d="M2 10H10.5" stroke="var(--ink)" strokeWidth="1.6" strokeLinecap="round" />
             <path d="M10.5 10C16 10 16.5 3 25.5 3" stroke="var(--yes)" strokeWidth="1.6" strokeLinecap="round" />
             <path d="M10.5 10C16 10 16.5 17 25.5 17" stroke="var(--no)" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
-          <h2 id="cta-title" className="display text-2xl text-ink md:text-3xl">
-            Pick a world.
+          <h2 id="cta-title" className="display text-2xl text-balance text-ink md:text-3xl">
+            Trade the world you believe in.
           </h2>
           <p className="mt-3 text-base text-ink-2 md:text-lg md:leading-[30px]">
             A practice wallet takes one click and comes with practice USDC. Your first trade can be a minute away.
           </p>
         </div>
         <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-          <ButtonLink href="/trade/1" size="lg">
+          <ButtonLink href={href} size="lg">
             Open the terminal
           </ButtonLink>
           <Button size="lg" variant="secondary" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>

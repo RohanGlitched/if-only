@@ -19,9 +19,11 @@ export const LiveFork = forwardRef<
     quiet?: boolean;
     className?: string;
     myPosition?: ForkChartProps["myPosition"];
+    worldLabels?: ForkChartProps["worldLabels"];
+    impactCaption?: string;
   }
 >(function LiveFork(
-  { view, marketIdx = 0, windowSec = 6 * 3600, compact, quiet, className, myPosition },
+  { view, marketIdx = 0, windowSec = 6 * 3600, compact, quiet, className, myPosition, worldLabels, impactCaption },
   ref,
 ) {
   const ev = view.event;
@@ -56,10 +58,12 @@ export const LiveFork = forwardRef<
       status={resolved ? { kind: "resolved", winner: (ev.outcome ?? 0) as 0 | 1 } : { kind: "open" }}
       symbol={m0.symbol}
       threshold={ev.cond && ev.cond.assetId === m0.assetId ? ev.cond.threshold : undefined}
-      thresholdLabel={ev.cond ? `Condition: ${m0.symbol} ${ev.cond.cmp === "gte" ? "at or above" : "below"} ${usd(ev.cond.threshold, 0)}` : undefined}
+      thresholdLabel={ev.cond ? `Condition: ${m0.symbol} ${ev.cond.cmp === "gte" ? "at or above" : "below"} ${usd(ev.cond.threshold)}` : undefined}
       compact={compact}
       quiet={quiet}
       myPosition={myPosition}
+      worldLabels={worldLabels}
+      impactCaption={impactCaption}
       ariaLabel={label}
     />
   );

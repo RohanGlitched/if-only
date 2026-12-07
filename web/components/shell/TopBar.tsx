@@ -10,7 +10,7 @@ import { useData } from "@/components/data/DataProvider";
 import { Kbd, Term } from "@/components/ui/primitives";
 
 export const NAV = [
-  { href: "/trade/1", match: "/trade", label: "Trade" },
+  { href: "/events", match: "/trade", label: "Trade" },
   { href: "/events", match: "/events", label: "Events" },
   { href: "/portfolio", match: "/portfolio", label: "Portfolio" },
   { href: "/vault", match: "/vault", label: "Vault" },
@@ -38,6 +38,9 @@ export function DataBadge({ className = "" }: { className?: string }) {
 export function TopBar() {
   const path = usePathname();
   const [menu, setMenu] = useState(false);
+  const { snapshot } = useData();
+  const tradeHref = snapshot?.flagship?.length ? `/trade/${snapshot.flagship[0]}` : "/events";
+  const hrefOf = (n: (typeof NAV)[number]) => (n.label === "Trade" ? tradeHref : n.href);
   useEffect(() => setMenu(false), [path]);
 
   return (
@@ -51,8 +54,8 @@ export function TopBar() {
             const on = path?.startsWith(n.match);
             return (
               <Link
-                key={n.href}
-                href={n.href}
+                key={n.label}
+                href={hrefOf(n)}
                 aria-current={on ? "page" : undefined}
                 className={`rounded-[8px] px-3 py-1.5 text-sm transition-colors ${on ? "bg-raised text-ink" : "text-ink-2 hover:text-ink"}`}
               >
@@ -102,9 +105,9 @@ export function TopBar() {
         <nav id="mobile-nav" aria-label="Main" className="sheet-enter border-t border-line bg-bg px-4 pt-2 pb-4 lg:hidden">
           <ul className="flex flex-col">
             {NAV.map((n) => (
-              <li key={n.href}>
+              <li key={n.label}>
                 <Link
-                  href={n.href}
+                  href={hrefOf(n)}
                   aria-current={path?.startsWith(n.match) ? "page" : undefined}
                   className="flex h-12 items-center border-b border-line text-base text-ink"
                 >

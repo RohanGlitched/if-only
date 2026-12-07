@@ -237,7 +237,8 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
       rafRef.current = requestAnimationFrame(loop);
       if (!visibleRef.current || document.hidden) return;
       const phase = phaseRef.current;
-      const revealing = !reducedRef.current && (revealRef.current === null || performance.now() - revealRef.current < REVEAL_MS + 50);
+      const revealMs = propsRef.current.revealMs ?? REVEAL_MS;
+      const revealing = !reducedRef.current && (revealRef.current === null || performance.now() - revealRef.current < revealMs + 50);
       const animating = revealing || phase.kind === "resolving" || (!reducedRef.current && phase.kind === "open");
       const sec = Math.floor(Date.now() / 1000);
       if (sec !== lastCountdownSec) {
@@ -386,7 +387,7 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
 
     // ---------- first-paint reveal: the line draws itself once ----------
     if (revealRef.current === null) revealRef.current = performance.now();
-    const rv = reducedRef.current ? 1 : Math.min(1, (performance.now() - revealRef.current) / REVEAL_MS);
+    const rv = reducedRef.current ? 1 : Math.min(1, (performance.now() - revealRef.current) / (p.revealMs ?? REVEAL_MS));
     const rvE = easeInOutCubic(rv);
     const labelA = reducedRef.current ? 1 : Math.max(0, Math.min(1, (rv - 0.7) / 0.3));
     ctx.save();
@@ -660,10 +661,14 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
       const [lx, ly1] = bezier(yesCurve, ux);
       const [, ly2] = bezier(noCurve, ux);
       const gapPx = Math.abs(ly2 - ly1);
-      const l1 = "Impact";
-      const l2 = `${fmtSigned(impact)}  ${impact >= 0 ? "+" : "−"}${Math.abs((impact / spotNow) * 100).toFixed(2)}%`;
+      const l1 = p.impactCaption ?? "Impact";
+      const l2 = p.impactCaption
+        ? `${fmtSigned(impact).slice(1)} ${impact >= 0 ? "higher" : "lower"}  (${impact >= 0 ? "+" : "−"}${Math.abs((impact / spotNow) * 100).toFixed(2)}%)`
+        : `${fmtSigned(impact)}  ${impact >= 0 ? "+" : "−"}${Math.abs((impact / spotNow) * 100).toFixed(2)}%`;
+      ctx.font = font(12, 500);
+      const t1 = ctx.measureText(l1).width;
       ctx.font = font(13, 600);
-      const tw = Math.max(ctx.measureText(l2).width, 40);
+      const tw = Math.max(ctx.measureText(l2).width, t1, 40);
       const bw = tw + 20;
       const bh = 40;
       let by = (ly1 + ly2) / 2 - bh / 2;
@@ -678,7 +683,7 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
       ctx.stroke();
       ctx.textAlign = "left";
       ctx.textBaseline = "alphabetic";
-      ctx.font = font(11, 500);
+      ctx.font = font(p.impactCaption ? 12 : 11, 500);
       ctx.fillStyle = c.ink2;
       ctx.fillText(l1, bx + 10, by + 16);
       ctx.font = font(13, 600);
@@ -750,7 +755,9 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
           ctx.fillText(fmtPrice(v), bx + 8, by + 15);
           ctx.font = font(11, 500);
           ctx.fillStyle = c.ink2;
-          const sub = isW ? (rt >= 1 ? "Landed" : "Landing") : `${it.wd === 0 ? "YES" : "NO"} ${Math.round(probOf(it.wd) * 100)}%`;
+          const name = p.worldLabels ? (it.wd === 0 ? p.worldLabels.yes : p.worldLabels.no) : it.wd === 0 ? "YES" : "NO";
+          let sub = isW ? (rt >= 1 ? "Landed" : "Landing") : `${name} ${Math.round(probOf(it.wd) * 100)}%`;
+          if (!isW && ctx.measureText(sub).width > bw - 12) sub = name;
           ctx.fillText(sub, bx + 8, by + 28);
         }
         ctx.globalAlpha = labelA;

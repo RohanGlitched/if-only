@@ -47,6 +47,12 @@ export interface ForkChartProps {
   showWorldHistory?: boolean;
   /** the viewer's position in the headline market per world, for P&L in the hover readout */
   myPosition?: { yes?: { size: number; entry: number }; no?: { size: number; entry: number } };
+  /** short names for the two worlds, drawn at the branch ends instead of "YES 50%" (e.g. "Fed hikes") */
+  worldLabels?: { yes: string; no: string };
+  /** plain-words caption over the impact figure (e.g. "If the Fed hikes, SOL is priced lower by") */
+  impactCaption?: string;
+  /** duration of the first-paint draw-in, ms (default 900) */
+  revealMs?: number;
   /** called when the resolve animation finishes */
   onResolved?: (winner: 0 | 1) => void;
 }

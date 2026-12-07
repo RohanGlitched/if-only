@@ -1,0 +1,69 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { useData } from "@/components/data/DataProvider";
+import { Term } from "@/components/ui/primitives";
+import { explorerAddr } from "@/components/ui/Toast";
+import { compactUsd, shortAddr } from "@/lib/format";
+import { LABEL, TEST_COUNT, TIP, useProof } from "@/lib/proof";
+
+function Cell({ label, value, sub }: { label: ReactNode; value: ReactNode; sub?: ReactNode }) {
+  return (
+    <div className="min-w-0 px-4 py-4 md:px-6 md:py-5">
+      <dt className="truncate text-xs text-ink-2">{label}</dt>
+      <dd className="num mt-1 truncate text-lg font-semibold text-ink md:text-xl">{value}</dd>
+      {sub && <dd className="mt-0.5 truncate text-xs text-ink-3">{sub}</dd>}
+    </div>
+  );
+}
+
+function CopyProgram({ id }: { id: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <span className="flex items-center gap-2">
+      <a href={explorerAddr(id)} target="_blank" rel="noreferrer" className="font-mono text-base font-medium text-ink hover:underline hover:underline-offset-4 md:text-lg">
+        {shortAddr(id, 4)}
+      </a>
+      <button
+        type="button"
+        onClick={() => {
+          navigator.clipboard?.writeText(id).then(() => {
+            setDone(true);
+            setTimeout(() => setDone(false), 1400);
+          });
+        }}
+        className="rounded-[8px] px-1.5 py-0.5 text-xs font-normal text-ink-2 transition-colors hover:bg-raised hover:text-ink"
+        aria-label="Copy the program address"
+      >
+        {done ? "Copied" : "Copy"}
+      </button>
+    </span>
+  );
+}
+
+/** Live figures right under the hero: volume, unique wallets, events landed, tests, program. */
+export function ProofStrip() {
+  const { snapshot, mode } = useData();
+  const proof = useProof();
+  const programId = process.env.NEXT_PUBLIC_IFONLY_PROGRAM_ID || (mode === "chain" ? snapshot?.programId : undefined);
+  const sk = <span className="skeleton block h-6 w-20" />;
+  return (
+    <section aria-label="Live figures from devnet" className="border-y border-line bg-surface/40">
+      <dl className="mx-auto grid max-w-[1280px] grid-cols-2 divide-line px-0 md:grid-cols-5 md:divide-x md:px-2 [&>div]:border-line max-md:[&>div:nth-child(odd)]:border-r max-md:[&>div:nth-child(-n+4)]:border-b">
+        <Cell label={<Term tip={TIP.volume}>{LABEL.volume}</Term>} value={proof ? compactUsd(proof.volume) : sk} sub="Practice USDC on devnet" />
+        <Cell
+          label={<Term tip={TIP.wallets}>{LABEL.wallets}</Term>}
+          value={proof?.wallets ? proof.wallets.total.toLocaleString("en-US") : sk}
+          sub={proof?.wallets ? `${proof.wallets.bots} are house market makers` : "From the indexer"}
+        />
+        <Cell label={<Term tip={TIP.landed}>{LABEL.landed}</Term>} value={proof ? proof.landed.toLocaleString("en-US") : sk} sub={proof ? `${proof.open} open now` : undefined} />
+        <Cell label="Program tests" value={TEST_COUNT} sub="Run against the compiled program" />
+        <div className="col-span-2 min-w-0 px-4 py-4 md:col-span-1 md:px-6 md:py-5">
+          <dt className="text-xs text-ink-2">Program on devnet</dt>
+          <dd className="mt-1">{programId ? <CopyProgram id={programId} /> : sk}</dd>
+          <dd className="mt-0.5 text-xs text-ink-3">Every figure here reads from it</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}

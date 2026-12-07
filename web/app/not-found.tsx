@@ -18,7 +18,7 @@ export default function NotFound() {
         The link may be old, or the address may have a typo. Events keep their pages after they resolve, so try the event list or search with <span className="whitespace-nowrap">⌘K</span>.
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-3">
-        <ButtonLink href="/trade/1">Open the terminal</ButtonLink>
+        <ButtonLink href="/events">Browse events</ButtonLink>
         <ButtonLink href="/events" variant="secondary">
           Browse events
         </ButtonLink>

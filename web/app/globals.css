@@ -16,10 +16,11 @@
   --ink-3: #6f799c;
   --yes: #6b8cff;
   --no: #f4b740;
+  --no-ink: #f4b740;
   --up: #34c98e;
   --down: #f2555a;
   --yes-tint: rgb(107 140 255 / 0.1);
-  --no-tint: rgb(244 183 64 / 0.08);
+  --no-tint: rgb(244 183 64 / 0.055);
   --yes-tint-2: rgb(107 140 255 / 0.15);
   --no-tint-2: rgb(244 183 64 / 0.12);
   --focus: #9db3ff;
@@ -37,19 +38,20 @@
   --line-2: #c9d0e2;
   --ink: #0e1330;
   --ink-2: #556080;
-  --ink-3: #7a84a3;
+  --ink-3: #626c8c;
   --yes: #3355e0;
   --no: #b57a06;
+  --no-ink: #8c5e00;
   --up: #12875a;
   --down: #c9323a;
-  --yes-tint: rgb(51 85 224 / 0.1);
-  --no-tint: rgb(181 122 6 / 0.1);
-  --yes-tint-2: rgb(51 85 224 / 0.14);
-  --no-tint-2: rgb(181 122 6 / 0.14);
+  --yes-tint: rgb(51 85 224 / 0.06);
+  --no-tint: rgb(181 122 6 / 0.06);
+  --yes-tint-2: rgb(51 85 224 / 0.1);
+  --no-tint-2: rgb(181 122 6 / 0.1);
   --focus: #3355e0;
   --popover-shadow: 0 12px 32px -8px rgb(14 19 48 / 0.18), 0 2px 6px rgb(14 19 48 / 0.08);
   --on-yes: #ffffff;
-  --on-no: #ffffff;
+  --on-no: #0e1330;
 }
 
 @theme inline {
@@ -63,6 +65,7 @@
   --color-ink-3: var(--ink-3);
   --color-yes: var(--yes);
   --color-no: var(--no);
+  --color-no-ink: var(--no-ink);
   --color-up: var(--up);
   --color-down: var(--down);
   --color-yes-tint: var(--yes-tint);
@@ -339,4 +342,9 @@ details > summary::-webkit-details-marker {
   display: none;
 }
 
+}
+
+/* Amber text needs a darker ink on light surfaces (4.5:1); strokes and fills keep --no. */
+[data-theme="light"] .text-no {
+  color: var(--no-ink);
 }

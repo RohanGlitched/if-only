@@ -7,15 +7,16 @@ import { ThemeToggle } from "./ThemeToggle";
 import { useData } from "@/components/data/DataProvider";
 import { explorerAddr } from "@/components/ui/Toast";
 import { shortAddr } from "@/lib/format";
+import { APK_URL, REPO_URL } from "@/lib/site";
 
 const COLS: { title: string; links: { href: string; label: string }[] }[] = [
   {
     title: "Trade",
     links: [
-      { href: "/trade/1", label: "Terminal" },
+      { href: "/events", label: "Terminal" },
       { href: "/trade/0", label: "Reality perps" },
       { href: "/events", label: "All events" },
-      { href: "/events#create", label: "Create an event" },
+      { href: "/events#propose", label: "Propose an event" },
       { href: "/portfolio", label: "Portfolio" },
     ],
   },
@@ -45,6 +46,8 @@ const COLS: { title: string; links: { href: string; label: string }[] }[] = [
       { href: "/docs#api", label: "API reference" },
       { href: "/docs#accounts", label: "Program accounts" },
       { href: "/api/v1/events", label: "Events JSON" },
+      { href: REPO_URL, label: "Source code" },
+      { href: APK_URL, label: "Android app" },
     ],
   },
 ];
@@ -53,7 +56,8 @@ export function Footer() {
   const { snapshot, mode } = useData();
   const programId = process.env.NEXT_PUBLIC_IFONLY_PROGRAM_ID || (mode === "chain" ? snapshot?.programId : undefined);
   const sha = process.env.NEXT_PUBLIC_BUILD_SHA;
-  const repo = process.env.NEXT_PUBLIC_REPO_URL;
+  const repo = REPO_URL;
+  const flagship = snapshot?.flagship?.[0];
   return (
     <footer className="mt-auto border-t border-line bg-bg">
       <div className="mx-auto max-w-[1280px] px-4 pt-14 pb-10 md:px-6">
@@ -61,7 +65,7 @@ export function Footer() {
           <div className="max-w-[320px]">
             <Wordmark />
             <p className="mt-4 text-sm text-ink-2">
-              Perpetual futures that only exist if an event happens. One dollar backs a position in each possible world, and the world that happens lands in the real market.
+              Perps that only exist if an event happens. One dollar backs a position in each possible world, and the world that happens lands in the real market.
             </p>
             <div className="mt-5">
               <DataBadge />
@@ -71,13 +75,23 @@ export function Footer() {
             <nav key={c.title} aria-label={c.title}>
               <div className="text-sm font-medium text-ink">{c.title}</div>
               <ul className="mt-3 flex flex-col gap-2.5">
-                {c.links.map((l) => (
-                  <li key={l.href}>
-                    <Link href={l.href} className="text-sm text-ink-2 transition-colors hover:text-ink">
-                      {l.label}
-                    </Link>
-                  </li>
-                ))}
+                {c.links.map((l) => {
+                  const href = l.label === "Terminal" && flagship ? `/trade/${flagship}` : l.href;
+                  const ext = href.startsWith("http");
+                  return (
+                    <li key={l.label}>
+                      {ext ? (
+                        <a href={href} target="_blank" rel="noreferrer" className="text-sm text-ink-2 transition-colors hover:text-ink">
+                          {l.label}
+                        </a>
+                      ) : (
+                        <Link href={href} className="text-sm text-ink-2 transition-colors hover:text-ink">
+                          {l.label}
+                        </Link>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </nav>
           ))}

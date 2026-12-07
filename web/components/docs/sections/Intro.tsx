@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TerminalLink } from "@/components/shell/TerminalLink";
 import { DocSection, H3, Note, P, UL, LI } from "../Layout";
 import { SplitDiagram, WorldsDiagram, LandingDiagram } from "../Diagrams";
 import { LiveExample } from "../Interactive";
@@ -55,7 +56,7 @@ export function OverviewSection() {
         ]}
       />
       <P>
-        Ready to try it? <Link href="/trade/1" className="link">Open the terminal</Link>, or keep reading for the mechanism and the math.
+        Ready to try it? <TerminalLink className="link">Open the terminal</TerminalLink>, or keep reading for the mechanism and the math.
       </P>
     </DocSection>
   );

@@ -1,167 +1,146 @@
 "use client";
 
-import Link from "next/link";
+import { useState } from "react";
 import { LandingSection } from "./Section";
 import { useData } from "@/components/data/DataProvider";
-import { ButtonLink, Num, Skeleton, Term } from "@/components/ui/primitives";
+import { ButtonLink, Segmented, Skeleton, Term } from "@/components/ui/primitives";
 import { usd } from "@/lib/format";
+import { LABEL, TIP, useProof } from "@/lib/proof";
+import { useFacts } from "./WhySolana";
 
-const fmt = (v: number) => usd(v, 2);
-const bpsPct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
+const SIZES = [100, 1_000, 10_000] as const;
+const fmt = (v: number) => (Math.abs(v) < 0.01 && v !== 0 ? `$${v.toFixed(4)}` : usd(v, 2));
+
+function Line({ k, v, sub, strong }: { k: React.ReactNode; v: string; sub?: string; strong?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 border-t border-line py-3">
+      <dt className="min-w-0 text-sm text-ink-2">
+        {k}
+        {sub && <span className="block text-xs text-ink-3">{sub}</span>}
+      </dt>
+      <dd className={`num shrink-0 text-right ${strong ? "text-base font-semibold text-ink" : "text-sm text-ink"}`}>{v}</dd>
+    </div>
+  );
+}
+
+const PLAN = [
+  {
+    title: "Why now",
+    body: "Event days are when perp traders cut risk. Before a Fed decision a view is conditional, and today it has nowhere to go: you either guess the event and the move together, or sit out. Prediction markets made events tradable; If Only makes the move after the event tradable too.",
+  },
+  {
+    title: "Moat",
+    body: "Code can be copied. What compounds: the only history of conditional prices (SOL if the Fed hikes) that grows with every event; vault and catalogue liquidity that deepen together; and the SDK inside other venues, which routes their flow here.",
+  },
+  {
+    title: "Go to market",
+    body: "Scheduled macro events first (FOMC, CPI, payrolls), with 20-minute price events for daily use. Distribution through Solflare in-wallet browsing, Event Impact embeds for media and agents that link back, and SDK pilots with Solana perp venues such as Phoenix.",
+  },
+  {
+    title: "Next 90 days",
+    body: "An external audit and a multisig upgrade authority. A mainnet beta with a capped vault. Vault hedging on a perp venue. Public event listings behind an optimistic resolver with a dispute window. One-tap trades as Solana Actions.",
+  },
+];
 
 export function Business() {
-  const { views, snapshot, mode } = useData();
+  const { snapshot, mode } = useData();
+  const proof = useProof();
+  const facts = useFacts();
   const cfg = snapshot?.config;
   const split = cfg?.feeSplit ?? { vault: 70, protocol: 20, creator: 10 };
+  const taker = cfg?.takerFeeBps ?? 6;
+  const swap = cfg?.swapFeeBps ?? 30;
+  const sol = snapshot?.oracles.find((o) => o.assetId === 0)?.price;
+  const [size, setSize] = useState<(typeof SIZES)[number]>(1_000);
 
-  let yes = 0;
-  let no = 0;
-  let reality = 0;
-  let expected = 0;
-  for (const v of views) {
-    if (v.event.kind === "reality") reality += v.feesYes;
-    else {
-      yes += v.feesYes;
-      no += v.feesNo;
-    }
-    expected += v.expectedRevenue;
-  }
-  const booked = yes + no + reality;
-
-  const FEES = [
-    { label: "Trading in a world", tip: "Taker fee on every branch perp trade and on Reality perps, charged on the position's notional.", value: cfg ? bpsPct(cfg.takerFeeBps) : "—" },
-    { label: "Buying odds", tip: "Fee on swaps between YES dollars and NO dollars in the odds pool, charged on what you pay in.", value: cfg ? bpsPct(cfg.swapFeeBps) : "—" },
-    { label: "Landing", tip: "Charged once on the balance that moves into Reality when an event resolves.", value: cfg ? bpsPct(cfg.landFeeBps) : "—" },
-    { label: "Split and merge", tip: "Turning a dollar into YES$ + NO$ and back costs nothing.", value: "Free" },
-  ];
+  const fee = (size * taker) / 10_000;
+  const lamports = facts?.by_kind.Trade?.fee_lamports ?? facts?.fee_lamports_median ?? null;
+  const net = lamports != null && sol ? (lamports / 1e9) * sol : null;
+  const protocol = (fee * split.protocol) / 100;
 
   return (
     <LandingSection
       id="business"
       title="The business"
-      lede="Fees are booked inside each world. Fees in the world that doesn't happen vanish with it, so revenue is counted the way the market counts it: weighted by the odds."
+      lede="Three fees, split by the program from the first trade: 70% to the World Vault, 20% to the protocol and 10% to the event's creator. No token and no emissions, and the protocol's share carries no market risk."
       aside={
         <ButtonLink href="/stats" variant="secondary" size="sm">
           Open the stats
         </ButtonLink>
       }
     >
-      <div className="grid gap-14 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-20">
+      <div className="grid gap-14 lg:grid-cols-[minmax(0,6fr)_minmax(0,6fr)] lg:gap-20">
         <div className="min-w-0">
-          <h3 className="text-base font-semibold text-ink">Fee streams</h3>
-          <dl className="mt-5 border-b border-line">
-            {FEES.map((f) => (
-              <div key={f.label} className="flex items-baseline justify-between gap-4 border-t border-line py-3.5">
-                <dt className="text-sm text-ink-2">
-                  <Term tip={f.tip}>{f.label}</Term>
-                </dt>
-                <dd className="num text-sm font-medium text-ink">{f.value}</dd>
-              </div>
-            ))}
-          </dl>
-
-          <h3 className="mt-10 text-base font-semibold text-ink">Where each fee goes</h3>
-          <div className="mt-5 flex h-2 w-full gap-[2px] overflow-hidden rounded-full" aria-hidden="true">
-            <span className="h-full bg-ink" style={{ width: `${split.vault}%` }} />
-            <span className="h-full bg-ink-2" style={{ width: `${split.protocol}%` }} />
-            <span className="h-full flex-1 bg-ink-3" />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-base font-semibold text-ink">One trade, from the program&apos;s parameters</h3>
+            <Segmented
+              label="Trade size"
+              size="sm"
+              value={size}
+              onChange={setSize}
+              options={SIZES.map((s) => ({ value: s, label: `$${s.toLocaleString("en-US")}` }))}
+            />
           </div>
-          <ul className="mt-4 grid grid-cols-3 gap-3 text-sm">
-            <li>
-              <span className="num block font-medium text-ink">{split.vault}%</span>
-              <span className="text-ink-2">World Vault</span>
-            </li>
-            <li>
-              <span className="num block font-medium text-ink">{split.protocol}%</span>
-              <span className="text-ink-2">Protocol</span>
-            </li>
-            <li>
-              <span className="num block font-medium text-ink">{split.creator}%</span>
-              <span className="text-ink-2">Event creator</span>
-            </li>
-          </ul>
+          <dl className="mt-5 border-b border-line">
+            <Line k={`A ${usd(size, 0)} branch trade pays`} sub={`${taker} bps taker fee, read from the Config account`} v={fmt(fee)} strong />
+            <Line k={`World Vault, ${split.vault}%`} v={fmt((fee * split.vault) / 100)} />
+            <Line k={`Protocol, ${split.protocol}%`} v={fmt(protocol)} />
+            <Line k={`Event creator, ${split.creator}%`} v={fmt((fee * split.creator) / 100)} />
+            <Line
+              k="Network cost, paid by the relayer"
+              sub={lamports != null ? `${lamports.toLocaleString("en-US")} lamports, median of our recent trades${sol ? `, at SOL $${sol.toFixed(2)}` : ""}` : "Measured from our recent transactions"}
+              v={net != null ? fmt(net) : "—"}
+            />
+            <Line k="Protocol keeps, after network cost" v={net != null ? `$${(protocol - net).toFixed(4)}` : fmt(protocol)} strong />
+          </dl>
+          <p className="mt-4 text-xs leading-[18px] text-ink-3">
+            A {usd(size, 0)} odds swap pays {fmt((size * swap) / 10_000)} ({swap} bps), split the same way. A fee is booked in the world where it is paid and becomes USDC only if that world happens, which is why live revenue is
+            counted odds-weighted.
+          </p>
         </div>
 
         <div className="min-w-0">
           <div className="flex items-center justify-between gap-4">
-            <h3 className="text-base font-semibold text-ink">Revenue so far</h3>
-            <span className="text-xs text-ink-3">{mode === "chain" ? "Live from devnet" : "Preview data"}</span>
+            <h3 className="text-base font-semibold text-ink">Live from devnet</h3>
+            <span className="text-xs text-ink-3">{mode === "chain" ? "Practice USDC" : "Preview data"}</span>
           </div>
           <div className="mt-5">
             <div className="text-sm text-ink-2">
-              <Term tip="For each open event: p × fees booked in the YES world + (1 − p) × fees booked in the NO world, using the pool's odds p. Resolved events count only the winning world. Reality fees count in full.">
-                Expected revenue
-              </Term>
+              <Term tip={TIP.feesWeighted}>{LABEL.feesWeighted}</Term>
             </div>
-            {snapshot ? (
-              <Num value={expected} format={fmt} flash={false} className="mt-1 block text-3xl font-semibold text-ink" />
-            ) : (
-              <Skeleton className="mt-2 h-10 w-56" />
-            )}
-            <p className="mt-2 text-sm text-ink-3">
-              <span className="num">p · fees in the YES world + (1 − p) · fees in the NO world</span>, summed over events, plus Reality.
-            </p>
+            {proof ? <div className="num mt-1 text-3xl font-semibold text-ink">{usd(proof.fees.weighted, 2)}</div> : <Skeleton className="mt-2 h-10 w-48" />}
           </div>
-
-          <div className="mt-8 flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-raised" aria-hidden="true">
-            {booked > 0 && (
-              <>
-                <span className="h-full bg-yes transition-[width] duration-700" style={{ width: `${(yes / booked) * 100}%` }} />
-                <span className="h-full bg-no transition-[width] duration-700" style={{ width: `${(no / booked) * 100}%` }} />
-                <span className="h-full flex-1 bg-ink-2" />
-              </>
-            )}
+          <div className="mt-6 flex h-2 w-full gap-[2px] overflow-hidden rounded-full" aria-hidden="true">
+            <span className="h-full bg-ink" style={{ width: `${split.vault}%` }} />
+            <span className="h-full bg-ink-2" style={{ width: `${split.protocol}%` }} />
+            <span className="h-full flex-1 bg-ink-3" />
           </div>
-          <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <dl className="mt-4 grid grid-cols-3 gap-4">
             {[
-              { k: "Booked in YES worlds", v: yes, dot: "bg-yes" },
-              { k: "Booked in NO worlds", v: no, dot: "bg-no" },
-              { k: "Booked in Reality", v: reality, dot: "bg-ink-2" },
+              { k: LABEL.protocol, tip: TIP.protocol, v: proof?.fees.protocol, dot: "bg-ink-2" },
+              { k: LABEL.vault, tip: TIP.vault, v: proof?.fees.vault, dot: "bg-ink" },
+              { k: LABEL.creator, tip: TIP.creator, v: proof?.fees.creator, dot: "bg-ink-3" },
             ].map((r) => (
-              <div key={r.k} className="flex items-baseline justify-between gap-3 sm:block">
-                <dt className="flex items-center gap-2 text-sm text-ink-2">
-                  <span className={`h-2 w-2 rounded-full ${r.dot}`} aria-hidden="true" />
-                  {r.k}
+              <div key={r.k} className="min-w-0">
+                <dt className="flex items-center gap-2 text-xs text-ink-2">
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${r.dot}`} aria-hidden="true" />
+                  <Term tip={r.tip}>{r.k}</Term>
                 </dt>
-                <dd className="mt-1">{snapshot ? <Num value={r.v} format={fmt} flash={false} className="text-base font-medium text-ink" /> : <Skeleton className="h-6 w-24" />}</dd>
+                <dd className="num mt-1 text-base font-medium text-ink">{r.v != null ? usd(r.v, 2) : <Skeleton className="h-6 w-16" />}</dd>
               </div>
             ))}
           </dl>
-          <p className="mt-6 text-sm text-ink-3">
-            Of expected revenue, about <span className="num text-ink-2">{usd((expected * split.vault) / 100, 2)}</span> goes to liquidity providers,{" "}
-            <span className="num text-ink-2">{usd((expected * split.protocol) / 100, 2)}</span> to the protocol and{" "}
-            <span className="num text-ink-2">{usd((expected * split.creator) / 100, 2)}</span> to event creators.
+          <p className="mt-6 text-xs leading-[18px] text-ink-3">
+            Volume on devnet comes mostly from house market makers that quote every market from a published model, so read these as proof that the fee split works on chain, not as traction.
           </p>
         </div>
       </div>
 
-      <div className="mt-16 grid gap-10 border-t border-line pt-10 md:grid-cols-3 md:gap-0">
-        {[
-          {
-            title: "Permissionless events",
-            body: "Anyone can list an event with a bond and a resolution source, and earns 10% of its fees. That is how the catalogue grows: macro, crypto, sports, elections.",
-            href: "/events#create",
-            link: "Create an event",
-          },
-          {
-            title: "Event Impact API",
-            body: "What an event is worth to an asset, in dollars and percent, straight from traded prices. A data feed for desks, media and agents.",
-            href: "/docs#impact-api",
-            link: "Read the API",
-          },
-          {
-            title: "Branch Engine SDK",
-            body: "Existing Solana perp venues add conditional worlds to their own markets and share the revenue.",
-            href: "/docs#sdk",
-            link: "Read the SDK",
-          },
-        ].map((c, i) => (
-          <div key={c.title} className={`min-w-0 md:px-8 ${i === 0 ? "md:pl-0" : "md:border-l md:border-line"} ${i === 2 ? "md:pr-0" : ""}`}>
+      <div className="mt-16 grid gap-10 border-t border-line pt-10 md:grid-cols-2 md:gap-x-16 lg:grid-cols-4 lg:gap-x-10">
+        {PLAN.map((c) => (
+          <div key={c.title} className="min-w-0">
             <h3 className="text-base font-semibold text-ink">{c.title}</h3>
-            <p className="mt-2 text-sm text-ink-2">{c.body}</p>
-            <Link href={c.href} className="link mt-3 inline-block text-sm">
-              {c.link}
-            </Link>
+            <p className="mt-2 text-sm leading-[22px] text-ink-2">{c.body}</p>
           </div>
         ))}
       </div>
