@@ -1,0 +1,53 @@
+export interface SpotPoint {
+  /** unix seconds */
+  t: number;
+  /** price */
+  p: number;
+}
+
+export interface BranchPoint {
+  t: number;
+  cYes: number;
+  cNo: number;
+}
+
+export type ForkStatus = { kind: "open" } | { kind: "resolved"; winner: 0 | 1 };
+
+export interface ForkChartProps {
+  /** spot price history, ascending by t */
+  history: SpotPoint[];
+  /** branch marks over time (C_yes, C_no), ascending by t */
+  branches?: BranchPoint[];
+  /** unix seconds: where the line forks */
+  now: number;
+  /** unix seconds: where the branches end */
+  resolveTs: number;
+  /** YES-world mark now */
+  cYes: number;
+  /** NO-world mark now */
+  cNo: number;
+  /** pm-AMM probability of YES */
+  pAmm: number;
+  status: ForkStatus;
+  /** asset symbol for readouts, e.g. "SOL" */
+  symbol?: string;
+  /** optional condition line for oracle events */
+  threshold?: number;
+  thresholdLabel?: string;
+  /** smaller type and fewer labels, for embeds */
+  compact?: boolean;
+  /** fraction of the plot used by history (default 0.6) */
+  splitAt?: number;
+  /** accessible summary for screen readers */
+  ariaLabel?: string;
+  className?: string;
+  /** called when the resolve animation finishes */
+  onResolved?: (winner: 0 | 1) => void;
+}
+
+export interface ForkChartHandle {
+  /** play the resolution: the loser dissolves and the winner lands */
+  resolve(winner: 0 | 1): void;
+  /** back to the open fork (lab only) */
+  reset(): void;
+}

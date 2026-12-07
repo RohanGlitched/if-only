@@ -1,0 +1,150 @@
+/**
+ * Typed views of the on-chain accounts (PROGRAM-SPEC.md), decoded to human units:
+ * - USD amounts in dollars (program: 6 decimals)
+ * - asset sizes in whole units (program: 6 decimals)
+ * - prices in dollars per whole unit (program: 6 decimals)
+ * - timestamps in unix seconds
+ * World index 0 = YES, 1 = NO.
+ */
+
+export type World = 0 | 1;
+export const YES: World = 0;
+export const NO: World = 1;
+
+export type AssetId = 0 | 1 | 2;
+export const ASSETS: Record<AssetId, { symbol: string; name: string; binance: string }> = {
+  0: { symbol: "SOL", name: "Solana", binance: "SOLUSDT" },
+  1: { symbol: "BTC", name: "Bitcoin", binance: "BTCUSDT" },
+  2: { symbol: "ETH", name: "Ether", binance: "ETHUSDT" },
+};
+
+export type EventKind = "oracle" | "manual" | "reality";
+export type EventStatus = "open" | "resolved" | "landed";
+
+export interface Config {
+  admin: string;
+  keeper: string;
+  usdcMint: string;
+  protocol: string;
+  takerFeeBps: number;
+  swapFeeBps: number;
+  landFeeBps: number;
+  feeSplit: { vault: number; protocol: number; creator: number };
+  imBps: number;
+  mmBps: number;
+  liqPenaltyBps: number;
+  maxPremiumBps: number;
+  bondUsdc: number;
+}
+
+export interface OracleSample {
+  ts: number;
+  price: number;
+}
+
+export interface Oracle {
+  address: string;
+  assetId: AssetId;
+  symbol: string;
+  feedId: string;
+  pythAccount: string;
+  price: number;
+  conf: number;
+  publishTs: number;
+  history: OracleSample[];
+}
+
+export interface Vault {
+  totalShares: number;
+  freeUsdc: number;
+  allocated: number;
+  feesEarnedYes: number;
+  feesEarnedNo: number;
+  pnlRealized: number;
+}
+
+export interface MarketWorld {
+  skew: number;
+  oiLong: number;
+  oiShort: number;
+  volumeUsd: number;
+  entrySum: number;
+}
+
+export interface Market {
+  assetId: AssetId;
+  skewScale: number;
+  worlds: [MarketWorld, MarketWorld];
+}
+
+export interface Pool {
+  x: number;
+  y: number;
+  l0: number;
+  t0: number;
+  /** last L used for decay, if the program stores it; else derived */
+  lastL?: number;
+  volume: number;
+  feesYes: number;
+  feesNo: number;
+}
+
+export interface EventAccount {
+  address: string;
+  id: number;
+  creator: string;
+  question: string;
+  category: number;
+  sourceUrl: string;
+  kind: EventKind;
+  cond?: { assetId: AssetId; cmp: "gte" | "lt"; threshold: number };
+  resolver?: string;
+  closeTs: number;
+  resolveTs: number;
+  status: EventStatus;
+  /** set once resolved: 0 YES, 1 NO */
+  outcome: World | null;
+  totalSplit: number;
+  markets: Market[];
+  ledgers: {
+    vaultBal: [number, number];
+    protocolBal: [number, number];
+    creatorBal: [number, number];
+  };
+  pool: Pool | null;
+  stats: {
+    nAccounts: number;
+    nOpen: number;
+    feesTotal: [number, number];
+    trades: number;
+  };
+}
+
+export interface Pos {
+  size: number;
+  entry: number;
+}
+
+export interface WorldAccount {
+  address: string;
+  owner: string;
+  eventId: number;
+  bal: [number, number];
+  /** pos[world][marketIndex] */
+  pos: [Pos[], Pos[]];
+  landed: boolean;
+  realizedPnl: [number, number];
+  feesPaid: number;
+}
+
+export interface LpPosition {
+  owner: string;
+  shares: number;
+}
+
+export const CATEGORIES = ["Crypto", "Macro", "Markets", "Sports", "Politics", "Tech", "Other"] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+export function categoryName(c: number): Category {
+  return CATEGORIES[c] ?? "Other";
+}
