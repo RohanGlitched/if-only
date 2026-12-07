@@ -8,7 +8,7 @@ import { ThemeToggle } from "./ThemeToggle";
 import { useData } from "@/components/data/DataProvider";
 import { explorerAddr } from "@/components/ui/Toast";
 import { shortAddr } from "@/lib/format";
-import { APK_URL, REPO_URL } from "@/lib/site";
+import { ANDROID_PAGE, REPO_URL } from "@/lib/site";
 
 const COLS: { title: string; links: { href: string; label: string }[] }[] = [
   {
@@ -48,7 +48,7 @@ const COLS: { title: string; links: { href: string; label: string }[] }[] = [
       { href: "/docs#accounts", label: "Program accounts" },
       { href: "/api/v1/events", label: "Events JSON" },
       { href: REPO_URL, label: "Source code" },
-      { href: APK_URL, label: "Android app" },
+      { href: ANDROID_PAGE, label: "Android app" },
     ],
   },
 ];

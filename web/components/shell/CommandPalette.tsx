@@ -85,6 +85,7 @@ export function CommandPalette() {
       ["World Vault", "/vault"],
       ["Stats and revenue", "/stats"],
       ["Docs", "/docs"],
+      ["Android app", "/android"],
       ["Fork chart lab", "/lab/fork"],
     ].map(([l, h]) => ({ id: `p${h}`, group: "Pages" as const, label: l, run: go(h) }));
     const actions: Item[] = [

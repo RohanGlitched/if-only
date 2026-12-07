@@ -1,9 +1,9 @@
 /**
- * Canonical origin for metadata, the sitemap and link previews.
- * ifonlymarkets.xyz does not serve yet, so it is used only once NEXT_PUBLIC_CANONICAL_URL names it.
- * Until then: the Vercel production host (the same value on server and client, so no hydration drift). Code samples in the browser use the page's own origin (useOrigin).
+ * Canonical origin for metadata, the sitemap and link previews: the production domain, unless
+ * NEXT_PUBLIC_CANONICAL_URL names another (the same value on server and client, so no hydration drift).
+ * Code samples in the browser use the page's own origin (useOrigin).
  */
-export const SITE_URL = process.env.NEXT_PUBLIC_CANONICAL_URL || "https://iff-ten.vercel.app";
+export const SITE_URL = process.env.NEXT_PUBLIC_CANONICAL_URL || "https://ifonlymarkets.xyz";
 export const SITE_NAME = "If Only";
 export const SITE_TAGLINE = "Trade the world you believe in.";
 export const SITE_DESCRIPTION =
@@ -13,8 +13,15 @@ export const SITE_DESCRIPTION =
 export const REPO_URL = process.env.NEXT_PUBLIC_REPO_URL || "https://github.com/RohanGlitched/if-only";
 /** Where the TypeScript SDK lives in the repo (not published to npm). */
 export const SDK_PATH = `${REPO_URL}/tree/main/sdk`;
-/** Android debug build, attached to the repo's releases. */
-export const APK_URL = `${REPO_URL}/releases`;
+
+/** The Android app: the page that explains and verifies it, and the signed release build on GitHub. */
+export const ANDROID_PAGE = "/android";
+export const APK_VERSION = "1.0.0";
+export const APK_URL = `${REPO_URL}/releases/download/v${APK_VERSION}/if-only.apk`;
+/** sha256 of if-only.apk as attached to the v1.0.0 release. */
+export const APK_SHA256 = "85ca976e57a4e253536a5aa1b74e948d29028ef29301ccf5939662f397c1042d";
+/** SHA-256 of the release signing certificate (apksigner verify --print-certs); also in /.well-known/assetlinks.json. */
+export const APK_CERT_SHA256 = "66fa08569761c3d65b767c168dbd1376781def7d1af13a14b6058fb0fc4364bc";
 
 /** The disclosure used wherever odds, volume or impact appear. One sentence, same words everywhere. */
 export const HOUSE_MM =
