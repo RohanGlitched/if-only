@@ -33,7 +33,7 @@ export function impliedFromPremiums(piYes: number, piNo: number): number | null 
   if (piYes === piNo) return null;
   if (Math.sign(piYes) === Math.sign(piNo) && piYes !== 0 && piNo !== 0) return null;
   const p = -piNo / (piYes - piNo);
-  return p >= 0 && p <= 1 ? p : null;
+  return p > 0 && p < 1 ? p : null;
 }
 
 /** Same thing written with marks: p = (S - C_no) / (C_yes - C_no). */
