@@ -572,7 +572,7 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
             <Term
               tip={`What your ${isReality ? "margin" : `${WNAME[w]}$`} In use rises by: ${isReality ? 5 : 10}% of the size at the oracle price, the price impact of closing it and the fee, plus any loss at the oracle price when this world trades away from spot. The rest of your margin stays Free as a buffer.`}
             >
-              Of it, In use
+              In use rises by
             </Term>
           }
           value={split && post ? <span className={acct && post.free < 0 && !reduces && preNeeded <= 0.005 ? "text-down" : ""}>{usd(split.thisTrade, 2)}</span> : "—"}
