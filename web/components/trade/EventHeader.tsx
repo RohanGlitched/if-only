@@ -9,6 +9,7 @@ import { useData } from "@/components/data/DataProvider";
 import { explorerTx } from "@/components/ui/Toast";
 import { marketsLabel, worldConditions } from "@/lib/eventText";
 import { rulesFor } from "@/lib/rules";
+import { PredictOdds, PredictOddsLine } from "./PredictOdds";
 import { When, perpOdds, phaseOf, useModel, useResolution, utcTimeFull, type ModelDoc, localTime } from "./common";
 
 const SYM = ["SOL", "BTC", "ETH"] as const;
@@ -90,6 +91,7 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
               }
             />
           )}
+          <PredictOdds eventId={view.event.id} />
           <Fact
             label={<Term tip="The chance of YES implied by the two world prices and spot, (spot − NO price) ÷ (YES price − NO price). Shown only when both worlds have real two-sided positioning.">Perp-implied</Term>}
             value={
@@ -273,6 +275,7 @@ export function WhyPrice({ model, world, mIdx = 0 }: { model: ModelDoc | null; w
               </span>
             ))}
           </span>
+          <PredictOddsLine eventId={model.eventId} />
           <span className="mt-1.5 block text-ink-3">House market makers quote toward this model. Updated {localTime(model.updatedAt, false)}.</span>
         </span>
       }

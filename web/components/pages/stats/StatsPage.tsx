@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useData } from "@/components/data/DataProvider";
 import { EmptyState, Segmented, Term } from "@/components/ui/primitives";
 import { FEE_SPLIT } from "@/lib/math/perp";
@@ -15,6 +15,7 @@ import { Figures, PageHeader, PageShell, PreviewNote, Section, TableSkeleton, us
 import { LABEL, TIP, useProof } from "@/lib/proof";
 import { explorerAddr } from "@/components/ui/Toast";
 import { FeesChart, FeesLegend, VolumeChart } from "./charts";
+import { botBlurb } from "@/lib/botBlurbs";
 
 type Range = "48h" | "30d";
 
@@ -24,7 +25,8 @@ const TIPS = {
   feesNo: "Fees paid inside NO worlds. They count only for events where NO happens.",
   feesReality: "Fees from Reality perps. Reality already happened, so these are final.",
   expected: "p × fees in YES worlds + (1 − p) × fees in NO worlds, summed over events, plus Reality fees. This is the fee income the business expects to keep.",
-  creator: "Event creators earn 10% of their event's fees.",
+  creator: "Event creators earn 10% of their event's fees. Today the If Only team creates every event, so this share goes to the team.",
+  outside: "Distinct wallets that traded at least once and are not one of our labelled market-making bots. Many of these are our own test runs and judges' practice wallets.",
   protocol: "The protocol keeps 20% of fees. The World Vault keeps 70%.",
   traders: "Wallets with an account in at least one event.",
 };
@@ -35,11 +37,13 @@ export function StatsPage() {
   const bucket = range === "48h" ? "1h" : "1d";
   const span = range === "48h" ? 48 * 3600 : 30 * 86400;
   const hourKey = Math.floor((now || 0) / 3600);
-  const { data: series, error } = useIndexed(
+  const { data: rawSeries, error } = useIndexed(
     (ix) => (now ? ix.stats({ bucket, fromSec: now - span, toSec: now }) : Promise.resolve(null as unknown as StatsPoint[])),
     [bucket, span, hourKey, !!now],
     60_000,
   );
+  // the range starts at the first bucket with data, and quiet buckets after it count as zero, so a few points read as a timeline
+  const series = useMemo(() => (rawSeries ? densify(rawSeries, bucket === "1h" ? 3600 : 86400, hourKey * 3600) : rawSeries), [rawSeries, bucket, hourKey]);
 
   const proof = useProof();
   const n = views.filter((v) => v.event.id !== 0).length;
@@ -79,9 +83,9 @@ export function StatsPage() {
               { label: <Term tip={TIP.protocol}>{LABEL.protocol}</Term>, value: <span className="num">{proof ? usd(proof.fees.protocol, 2) : "—"}</span>, sub: `${proof?.split.protocol ?? 20}%, odds-weighted` },
               { label: <Term tip={TIP.volume}>{LABEL.volume}</Term>, value: <span className="num">{proof ? compactUsd(proof.volume) : "—"}</span>, sub: `${n} events and Reality` },
               {
-                label: <Term tip={TIP.wallets}>{LABEL.wallets}</Term>,
-                value: <span className="num">{proof?.wallets ? proof.wallets.total.toLocaleString("en-US") : "—"}</span>,
-                sub: proof?.wallets ? `${proof.wallets.people} people, ${proof.wallets.bots} market makers` : "From the indexer",
+                label: <Term tip={TIPS.outside}>Wallets other than our bots</Term>,
+                value: <span className="num">{proof?.wallets ? proof.wallets.people.toLocaleString("en-US") : "—"}</span>,
+                sub: proof?.wallets ? `Of ${proof.wallets.total} in total; many are our own test runs` : "From the indexer",
               },
               { label: <Term tip={TIPS.feesYes}>Fees in YES worlds</Term>, value: <span className="num">{proof ? usd(proof.fees.yes, 2) : "—"}</span>, sub: "Kept where YES happens" },
               { label: <Term tip={TIPS.feesNo}>Fees in NO worlds</Term>, value: <span className="num">{proof ? usd(proof.fees.no, 2) : "—"}</span>, sub: "Kept where NO happens" },
@@ -92,8 +96,11 @@ export function StatsPage() {
         )}
         <PreviewNote />
         <BotsNote />
+        <TeamCutNote />
         <Ledgers />
       </div>
+
+      <UnitEconomics />
 
       <Section
         id="fees"
@@ -224,6 +231,17 @@ export function StatsPage() {
   );
 }
 
+/** Fills empty buckets with zeros from the first point to `until`, when the points sit on bucket boundaries. */
+function densify(points: StatsPoint[], step: number, until: number): StatsPoint[] {
+  if (points.length < 2 || points.some((p) => p.t % step !== 0)) return points;
+  const by = new Map(points.map((p) => [p.t, p]));
+  const out: StatsPoint[] = [];
+  const end = Math.max(points[points.length - 1].t, Math.floor(until / step) * step);
+  if ((end - points[0].t) / step > 1000) return points;
+  for (let t = points[0].t; t <= end; t += step) out.push(by.get(t) ?? { t, feesYes: 0, feesNo: 0, feesReality: 0, volume: 0, trades: 0, wallets: 0 });
+  return out;
+}
+
 function Cell({ label, v, strong, dim, dot }: { label: string; v: string; strong?: boolean; dim?: boolean; dot?: "yes" | "no" }) {
   return (
     <div className="min-w-0 lg:text-right">
@@ -351,6 +369,110 @@ function WhyWeighted() {
 }
 
 
+/** Today the team lists every event, so both non-vault shares of the fees go to the team. Said where the split is shown. */
+function TeamCutNote() {
+  return (
+    <p className="mt-2 text-xs text-ink-3">
+      Fees split 70% to the World Vault, 20% to the protocol and 10% to the event&apos;s creator. Today the If Only team creates every listed event, so the protocol&apos;s 20% and the creator&apos;s 10% both go to the team.
+    </p>
+  );
+}
+
+interface FactsLite {
+  generated_at: number;
+  relayed_trade: { n: number; fee_lamports: number; signatures: number } | null;
+  world_account: { bytes: number; rent_lamports: number } | null;
+  land_last: { fee_lamports: number; cu: number; n: number; ts: number } | null;
+}
+
+/** Measured network costs from /api/facts (read from devnet, cached five minutes on the server). undefined while loading. */
+function useFactsLite(): FactsLite | null | undefined {
+  const [f, setF] = useState<FactsLite | null | undefined>(undefined);
+  useEffect(() => {
+    let stop = false;
+    fetch("/api/facts")
+      .then((r) => (r.ok ? (r.json() as Promise<FactsLite>) : null))
+      .catch(() => null)
+      .then((x) => {
+        if (!stop) setF(x);
+      });
+    return () => {
+      stop = true;
+    };
+  }, []);
+  return f;
+}
+
+const LAMPORTS = 1_000_000_000;
+
+/** What one $1,000 trade earns and costs, end to end, from Config and measured chain costs. */
+function UnitEconomics() {
+  const { snapshot, now } = useData();
+  const f = useFactsLite();
+  if (!snapshot) return null;
+  const sol = snapshot.oracles.find((o) => o.assetId === 0)?.price ?? 0;
+  const c = snapshot.config;
+  const size = 1000;
+  const fee = (size * c.takerFeeBps) / 10_000;
+  const split = c.feeSplit;
+  const tot = split.vault + split.protocol + split.creator || 100;
+  const solUsd = (lamports: number) => (sol ? `$${((lamports / LAMPORTS) * sol).toFixed(4)}` : null);
+  const solAmt = (lamports: number) => `${(lamports / LAMPORTS).toLocaleString("en-US", { maximumFractionDigits: 6 })} SOL`;
+  const rt = f?.relayed_trade;
+  const wa = f?.world_account;
+  const land = f?.land_last;
+  const loading = f === undefined;
+  const rows: { k: string; v: string; note: string }[] = [
+    { k: `Taker fee on a $${size.toLocaleString("en-US")} trade`, v: `$${fee.toFixed(2)}`, note: `${c.takerFeeBps} bps, from the program's Config` },
+    {
+      k: "Who keeps it",
+      v: `$${((fee * split.vault) / tot).toFixed(2)} / $${((fee * split.protocol) / tot).toFixed(2)} / $${((fee * split.creator) / tot).toFixed(2)}`,
+      note: `Vault ${split.vault}%, protocol ${split.protocol}%, creator ${split.creator}%. The protocol and creator shares both go to the team today`,
+    },
+    {
+      k: "Network fee of a relayed user trade",
+      v: rt ? (solUsd(rt.fee_lamports) ?? solAmt(rt.fee_lamports)) : loading ? "…" : "Measured at the next user trade",
+      note: rt
+        ? `${rt.signatures} signatures, the relayer's and yours: ${rt.fee_lamports.toLocaleString("en-US")} lamports, median of ${rt.n} recent user trades. The relayer pays it`
+        : "Measured from recent two-signature trades",
+    },
+    {
+      k: "Account rent, first trade in an event",
+      v: wa ? `${solAmt(wa.rent_lamports)}${sol ? ` (${solUsd(wa.rent_lamports)})` : ""}` : loading ? "…" : "Read on the next refresh",
+      note: wa
+        ? `One ${wa.bytes}-byte trader account per event; the rent-exempt minimum is read from devnet. It comes back when the account is closed after landing`
+        : "Read with getMinimumBalanceForRentExemption",
+    },
+    {
+      k: "Network fee of one landing",
+      v: land ? (solUsd(land.fee_lamports) ?? solAmt(land.fee_lamports)) : loading ? "…" : "Measured at the next landing",
+      note: land
+        ? `${land.fee_lamports.toLocaleString("en-US")} lamports and ${Math.round(land.cu / 1000)}k compute units, measured ${ago(Math.max(0, (now || land.ts) - land.ts))}`
+        : "Landings run in bursts after each resolution",
+    },
+  ];
+  return (
+    <Section id="unit" title="What one trade costs and earns" lede="Fees come from the program's Config. Network costs are measured on devnet, not typed in.">
+      <dl className="overflow-hidden rounded-[14px] border border-line bg-surface">
+        {rows.map((r) => (
+          <div key={r.k} className="grid gap-1 border-b border-line px-5 py-3.5 last:border-b-0 md:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,7fr)] md:items-baseline md:gap-6 md:px-6">
+            <dt className="text-sm text-ink">{r.k}</dt>
+            <dd className="num text-sm font-semibold text-ink md:text-right">{r.v}</dd>
+            <dd className="text-xs text-ink-3">{r.note}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 text-xs text-ink-3">
+        The faucet tops up a practice wallet with SOL for this rent while its hourly budget lasts. A wallet past that budget needs devnet SOL for its first trade in a new event. Source:{" "}
+        <a href="/api/facts" className="link text-ink-2">
+          /api/facts
+        </a>
+        .
+      </p>
+    </Section>
+  );
+}
+
 function BotsNote() {
   const { mode } = useData();
   if (mode === "mock") return null;
@@ -418,7 +540,7 @@ function Leaderboard() {
       </div>
       {data && data.length > 0 && (
         <p className="num mt-3 text-xs text-ink-3">
-          {data.length.toLocaleString("en-US")} wallets, {people.toLocaleString("en-US")} of them people. Updates every few seconds from the indexer.
+          {data.length.toLocaleString("en-US")} wallets: {(data.length - people).toLocaleString("en-US")} labelled bots and {people.toLocaleString("en-US")} other wallets, many of them our own test runs. Updates every few seconds from the indexer.
         </p>
       )}
     </Section>
@@ -525,7 +647,7 @@ function BotsSection() {
   const { data } = useIndexed((ix) => ix.bots(), [], 10 * 60_000);
   if (mode === "mock" || !data || !data.length) return null;
   return (
-    <Section id="bots" title="The bots" lede="House market makers quote every market from a published model so there is always a price. Each wallet is listed here and tagged wherever it appears.">
+    <Section id="bots" title="The bots" lede="House market makers trade every market toward a published model so there is always a price, each with only a small lean of its own. Each wallet is listed here and tagged wherever it appears.">
       <ul className="grid gap-px overflow-hidden rounded-[14px] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
         {data.map((b) => (
           <li key={b.address} className="min-w-0 bg-surface px-5 py-4">
@@ -533,7 +655,7 @@ function BotsSection() {
               <span className="truncate text-sm font-medium text-ink">{b.name}</span>
               <BotTag />
             </div>
-            <p className="mt-1.5 text-xs leading-5 text-ink-2">{b.blurb}</p>
+            <p className="mt-1.5 text-xs leading-5 text-ink-2">{botBlurb(b.name, b.blurb)}</p>
             <div className="mt-2">
               <Who address={b.address} bots={new Map()} link n={5} />
             </div>
@@ -553,7 +675,7 @@ function Ledgers() {
     vault = PublicKey.findProgramAddressSync([new TextEncoder().encode("vault")], new PublicKey(snapshot.programId))[0].toBase58();
   } catch {}
   const items: { k: string; a: string | null; note: string }[] = [
-    { k: "Protocol fee recipient", a: snapshot.config.protocol, note: "Claims the 20% protocol share from each event's ledgers" },
+    { k: "Protocol fee recipient", a: snapshot.config.protocol, note: "A team key; claims the 20% protocol share of each event" },
     { k: "World Vault account", a: vault, note: "Shares, free USDC, allocations and fees earned" },
     { k: "Practice USDC mint", a: snapshot.config.usdcMint, note: "Token-2022" },
   ];

@@ -8,6 +8,8 @@
  * Never import from client components.
  */
 
+import { botBlurb } from "@/lib/botBlurbs";
+
 const PROJECT = process.env.GCP_PROJECT_ID || "project-5523359e-5941-4df4-998";
 const DB = process.env.FIRESTORE_DATABASE || "(default)";
 const ROOT = `projects/${PROJECT}/databases/${DB}/documents`;
@@ -217,8 +219,9 @@ export async function firestoreIndexer(route: string, q: URLSearchParams, req?: 
       return { rows: (d?.rows ?? []).slice(0, limit) };
     }
     case "bots": {
-      const [d] = await readJsonDocs<{ rows: unknown[] }>(["iff_bots/all"], req);
-      return { rows: d?.rows ?? [] };
+      const [d] = await readJsonDocs<{ rows: { name?: string; blurb?: string }[] }>(["iff_bots/all"], req);
+      // describe what the bots do today (lib/botBlurbs.ts), not the keeper's older persona text
+      return { rows: (d?.rows ?? []).map((r) => ({ ...r, blurb: botBlurb(r.name ?? "", r.blurb ?? "") })) };
     }
     case "model": {
       // the bots' fair-value model per event (keeper/src/model): ?event=ID for one, none for the summary of open events
