@@ -81,8 +81,10 @@ export async function buildInstructions(a: Action, ownerStr: string): Promise<Tr
         tokenProgram: cfg.tokenProgram,
         systemProgram: SystemProgram.programId,
       })
+      // v2: Reality's prices, read-only, for the landing guards (ignored by older deployments)
+      .remainingAccounts(await priceAccounts(await fetchEventLite(REALITY_ID), false))
       .instruction();
-    return [cu(300_000), ix];
+    return [cu(400_000), ix];
   }
 
   if (!(await accountExists(acct))) {

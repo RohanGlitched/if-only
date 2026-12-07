@@ -123,11 +123,11 @@ async function pythFor(assetId: number): Promise<PublicKey> {
   return fb;
 }
 
-/** Remaining accounts the program reads prices from: [oracle (writable), pyth] per event market, in order. */
-export async function priceAccounts(ev: ChainEventLite): Promise<AccountMeta[]> {
+/** Remaining accounts the program reads prices from: [oracle, pyth] per event market, in order. Writable lets the program cache the price. */
+export async function priceAccounts(ev: ChainEventLite, writable = true): Promise<AccountMeta[]> {
   const metas: AccountMeta[] = [];
   for (const a of ev.assetIds) {
-    metas.push({ pubkey: oraclePda(a), isSigner: false, isWritable: true });
+    metas.push({ pubkey: oraclePda(a), isSigner: false, isWritable: writable });
     metas.push({ pubkey: await pythFor(a), isSigner: false, isWritable: false });
   }
   return metas;
