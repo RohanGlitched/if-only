@@ -23,30 +23,41 @@ const r6 = (v: number | null | undefined) => (v === null || v === undefined || !
 /** One event in the public API. Snake case, dollars as numbers, unix seconds. */
 export function impactJson(v: EventView, snap: Snapshot) {
   const e = v.event;
+  const reality = e.kind === "reality";
+  // a timestamp the program uses as "never" (i64::MAX) is not a time
+  const ts = (t: number) => (t > 0 && t < 4_102_444_800 ? t : null);
   return {
     id: e.id,
     question: e.question,
     kind: e.kind,
-    status: e.status,
-    outcome: e.outcome === null ? null : e.outcome === 0 ? "yes" : "no",
-    close_ts: e.closeTs || null,
-    resolve_ts: e.resolveTs || null,
+    status: reality ? "reality" : e.status,
+    outcome: reality || e.outcome === null ? null : e.outcome === 0 ? "yes" : "no",
+    close_ts: reality ? null : ts(e.closeTs),
+    resolve_ts: reality ? null : ts(e.resolveTs),
     source_url: e.sourceUrl || null,
     condition: e.cond ? { asset: ["SOL", "BTC", "ETH"][e.cond.assetId], cmp: e.cond.cmp, threshold: r6(e.cond.threshold) } : null,
-    odds: {
-      p_amm: r6(v.pAmm),
-      p_perp: r6(v.m0?.pPerp ?? null),
-      gap: r6(v.gap),
-    },
-    markets: v.markets.map((m) => ({
-      symbol: m.symbol,
-      spot: r6(m.spot),
-      c_yes: r6(m.cYes),
-      c_no: r6(m.cNo),
-      impact_usd: r6(m.impact),
-      impact_pct: r6(m.impactPct * 100),
-      p_perp: r6(m.pPerp),
-    })),
+    odds: reality
+      ? null
+      : {
+          p_amm: r6(v.pAmm),
+          p_perp: r6(v.m0?.pPerp ?? null),
+          gap: r6(v.gap),
+        },
+    markets: v.markets.map((m) =>
+      reality
+        ? { symbol: m.symbol, spot: r6(m.spot), mark: r6(m.cYes) }
+        : {
+            symbol: m.symbol,
+            spot: r6(m.spot),
+            c_yes: r6(m.cYes),
+            c_no: r6(m.cNo),
+            // worlds priced the same carry no impact
+            impact_usd: Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impact),
+            impact_pct: Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impactPct * 100),
+            p_perp: r6(m.pPerp),
+          },
+    ),
+    liquidity: "house market makers quote from a published model (see /api/indexer/model?event=ID)",
     volume_usd: r6(v.volume),
     open_interest_usd: r6(v.oiUsd),
     fees: { yes_world: r6(v.feesYes), no_world: r6(v.feesNo), expected: r6(v.expectedRevenue) },

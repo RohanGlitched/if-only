@@ -12,7 +12,7 @@ const r6 = (v: number | null | undefined) => (v === null || v === undefined || !
 
 function summary(impact: number, symbol: string): string {
   const amt = Math.abs(impact).toFixed(2);
-  return impact >= 0 ? `The market prices YES at +${amt} USD on ${symbol} versus NO.` : `The market prices YES at -${amt} USD on ${symbol} versus NO.`;
+  return `In the YES world ${symbol} is priced ${amt} USD ${impact >= 0 ? "higher" : "lower"} than in the NO world.`;
 }
 
 export async function GET(req: Request) {
@@ -35,15 +35,19 @@ export async function GET(req: Request) {
           spot: r6(m.spot),
           c_yes: r6(m.cYes),
           c_no: r6(m.cNo),
-          impact_usd: r6(m.impact),
-          impact_pct: r6(m.impactPct * 100),
+          impact_usd: Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impact),
+          impact_pct: Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impactPct * 100),
           p_amm: r6(v.pAmm),
           p_perp: r6(m.pPerp),
           gap: m.pPerp != null && v.pAmm != null ? r6(m.pPerp - v.pAmm) : null,
-          summary: summary(m.impact, m.symbol),
+          summary: Math.abs(m.impactPct) < 0.0005 ? `Both worlds price ${m.symbol} the same so far.` : summary(m.impact, m.symbol),
+          liquidity: "house market makers",
         })),
       );
-    if (evId !== null && rows.length === 0) return json({ error: `There is no event ${evId} with markets.` }, 404, CORS);
+    if (evId !== null && rows.length === 0) {
+      const delisted = snap.mode === "chain" && (await import("@/lib/server/listing")).listing().delisted.includes(evId);
+      return json({ error: delisted ? `Event ${evId} was a test event and is delisted.` : `There is no event ${evId} with markets.` }, 404, CORS);
+    }
     return json(
       { data: snap.mode === "chain" ? "live" : "preview", generated_at: snap.now, slot: snap.slot ?? null, count: rows.length, impact: rows },
       200,

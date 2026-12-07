@@ -34,7 +34,7 @@ const IMPACT_EXAMPLE = `{
       "p_amm": 0.62,
       "p_perp": 0.586842,
       "gap": -0.033158,
-      "summary": "The market prices YES at +11.40 USD on SOL versus NO.",
+      "summary": "In the YES world SOL is priced 11.40 USD higher than in the NO world.",
       "liquidity": "house market makers"
     }
   ]
@@ -135,15 +135,16 @@ export function ApiSection() {
         fields={[
           { name: "id", type: "number", desc: "Event id. 0 is Reality, which has no close time and no impact." },
           { name: "kind", type: "string", desc: "oracle, manual or reality." },
-          { name: "status, outcome", type: "string", desc: "open, resolved or landed; outcome is yes, no or null." },
+          { name: "status, outcome", type: "string", desc: "open, resolved or landed (reality for event 0); outcome is yes, no or null." },
           { name: "close_ts, resolve_ts", type: "number", desc: "When trading in the worlds stops, and when resolution opens." },
           { name: "condition", type: "object | null", desc: "For oracle events: asset, cmp (gte or lt) and threshold." },
           { name: "odds.p_amm", type: "number", desc: "Probability of YES from the pm-AMM pool." },
           { name: "odds.p_perp", type: "number | null", desc: "Probability of YES implied by the headline market's branch prices. Null when they do not bracket spot." },
           { name: "odds.gap", type: "number | null", desc: "p_perp − p_amm." },
           { name: "markets[].c_yes, c_no", type: "number", desc: "Mark price of the asset in the YES and NO worlds." },
-          { name: "markets[].impact_usd", type: "number", desc: "c_yes − c_no." },
-          { name: "markets[].impact_pct", type: "number", desc: "impact_usd as a percent of spot." },
+          { name: "markets[].impact_usd", type: "number | null", desc: "c_yes − c_no. Null while both worlds price the asset the same." },
+          { name: "markets[].impact_pct", type: "number | null", desc: "impact_usd as a percent of spot." },
+          { name: "liquidity", type: "string", desc: "Who quotes the market today: house market makers, from the model at /api/indexer/model?event=ID." },
           { name: "volume_usd, open_interest_usd", type: "number", desc: "Branch and pool volume, and open interest at mark." },
           { name: "fees.yes_world, no_world", type: "number", desc: "Fees booked in each world so far." },
           { name: "fees.expected", type: "number", desc: "p · fees_yes + (1 − p) · fees_no." },
