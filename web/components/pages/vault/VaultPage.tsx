@@ -14,8 +14,8 @@ import { LABEL, TIP, useProof } from "@/lib/proof";
 import { HOUSE_MM } from "@/lib/site";
 import { explorerTx } from "@/components/ui/Toast";
 import { readLp, vaultAction, type LpState } from "./vaultTx";
-import { LandedBreakdown } from "./LandedBreakdown";
-import { VAULT_KEYS_TEXT } from "@/lib/vaultCopy";
+import { LandedBreakdown, useBreakdown } from "./LandedBreakdown";
+import { VAULT_KEYS_TEXT, vaultReading } from "@/lib/vaultCopy";
 import { useCallback, useEffect } from "react";
 
 const TIPS = {
@@ -25,7 +25,9 @@ const TIPS = {
   allocated: "USDC the vault put into events so it can take the other side of trades in both worlds.",
   realised:
     "The vault's 70% of the fees of events that have landed. The program's fees_earned counters hold all fees of landed events (vault, protocol and creator), so this shows 70% of them.",
-  pnl: "For landed events: what the vault got back minus what it put in. It already includes the vault's fees, traders' profits and losses against it, and what the odds pool paid to traders who moved the odds.",
+  pnl: "For landed events: what the vault got back minus what it put in. It already includes the vault's fees, its result as the other side of the branch perps, and what the odds pools paid out as their odds were repriced toward the outcome.",
+  houseNet:
+    "The vault's result on landed events plus the house market makers' result in the same events. On devnet both are run by the team, and the bots do most of the odds-pool repricing the vault pays for, so together they show the economic result.",
   vbal: "The vault's conditional dollars inside the event, one balance per world.",
   value: "What the vault's stake in the event is worth today: p times its YES-world balance plus (1 − p) times its NO-world balance.",
 };
@@ -56,12 +58,23 @@ export function VaultPage() {
 
   const feesY = v ? v.feesEarnedYes * vaultPct : 0;
   const feesN = v ? v.feesEarnedNo * vaultPct : 0;
+  const breakdown = useBreakdown();
+  const bt = breakdown.data?.totals ?? null;
+  const houseNet = bt?.houseNet ?? null;
 
   return (
     <Shell>
       <Header
         title="World Vault"
         lede="The vault is the other side of every branch perp, in both worlds of every event, and it seeds every odds pool. Liquidity providers deposit practice USDC, receive shares and earn 70% of all fees."
+        aside={
+          <a
+            href="#deposit"
+            className="inline-flex h-11 items-center rounded-full bg-ink px-5 text-sm font-semibold text-bg transition-opacity hover:opacity-90 lg:hidden"
+          >
+            Jump to deposit
+          </a>
+        }
       />
 
       {!v ? (
@@ -69,15 +82,24 @@ export function VaultPage() {
       ) : (
         <>
           <HeroFigures
-            lead={{
-              label: <Term tip={TIPS.tvl}>Total value</Term>,
-              value: compactUsd(tvl),
-              sub: `${v.totalShares.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 })} shares outstanding`,
-            }}
+            lead={
+              houseNet !== null && bt
+                ? {
+                    label: <Term tip={TIPS.houseNet}>House net, landed events</Term>,
+                    value: <span className={houseNet >= 0 ? "text-ink" : "text-down"}>{signedUsd(houseNet, 0)}</span>,
+                    sub: bt.allocated > 0 ? `${signedPctSmall(houseNet / bt.allocated)} of ${compactUsd(bt.allocated)} allocated over ${bt.events} events, house bots plus vault` : "House bots plus vault",
+                  }
+                : { label: <Term tip={TIPS.share}>Share price</Term>, value: sharePrice != null ? `$${sharePrice.toFixed(4)}` : "—", sub: "Book value per share" }
+            }
             rest={[
-              { label: <Term tip={TIPS.share}>Share price</Term>, value: sharePrice != null ? `$${sharePrice.toFixed(4)}` : "—", sub: "Book value per share" },
+              ...(houseNet !== null ? [{ label: <Term tip={TIPS.share}>Share price</Term>, value: sharePrice != null ? `$${sharePrice.toFixed(4)}` : "—", sub: "Book value per share" }] : []),
+              {
+                label: <Term tip={TIPS.tvl}>Total value</Term>,
+                value: compactUsd(tvl),
+                sub: `${v.totalShares.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 })} shares outstanding`,
+              },
               { label: <Term tip={TIPS.free}>Free USDC</Term>, value: compactUsd(v.freeUsdc), sub: tvl ? `${pct(v.freeUsdc / tvl, 1)} of total, withdrawable now` : undefined },
-              { label: <Term tip={TIPS.allocated}>Allocated to events</Term>, value: compactUsd(v.allocated), sub: tvl ? `${pct(v.allocated / tvl, 0)} of total` : undefined },
+              ...(houseNet === null ? [{ label: <Term tip={TIPS.allocated}>Allocated to events</Term>, value: compactUsd(v.allocated), sub: tvl ? `${pct(v.allocated / tvl, 0)} of total` : undefined }] : []),
             ]}
           />
           {tvl ? <AllocationBar free={v.freeUsdc} allocated={v.allocated} /> : null}
@@ -88,9 +110,9 @@ export function VaultPage() {
                 { label: <Term tip={TIP.vault}>{LABEL.vault}</Term>, value: proof ? usd(proof.fees.vault, 2) : "—", sub: "70%, odds-weighted" },
                 { label: <Term tip={TIPS.realised}>Fees realised</Term>, value: usd((v.feesEarnedYes + v.feesEarnedNo) * vaultPct, 2), sub: "70% of landed events" },
                 {
-                  label: <Term tip={TIPS.pnl}>Result of landed events</Term>,
-                  value: <span className={v.pnlRealized >= 0 ? "text-ink" : "text-down"}>{signedUsd(v.pnlRealized, 2)}</span>,
-                  sub: "Fees in, profits out",
+                  label: <Term tip={TIPS.pnl}>Vault alone, landed events</Term>,
+                  value: <span className={v.pnlRealized >= 0 ? "text-ink" : "text-down"}>{signedUsd(v.pnlRealized, 0)}</span>,
+                  sub: houseNet !== null ? "Before the house bots' result" : "Fees in, profits out",
                 },
                 { label: "Events landed", value: proof ? proof.landed : "—", sub: proof ? `${proof.open} open now` : undefined },
               ]}
@@ -113,10 +135,12 @@ export function VaultPage() {
         </>
       )}
       <PreviewNote />
-      {v && v.pnlRealized < 0 && (
+      {bt && (
         <p className="mt-6 max-w-[860px] text-sm leading-[22px] text-ink-2">
-          <span className="text-ink">Reading this figure.</span> The vault takes the other side of every trade and seeds every odds pool. On landed events, traders&apos; winning positions and traders who moved the odds
-          toward the outcome took out {usd(Math.abs(v.pnlRealized), 2)} more than the fees paid in. That is the price of always quoting; fees on open events and in Reality are not in this figure yet.
+          <span className="text-ink">Reading these figures.</span> {vaultReading(bt, (x) => signedUsd(x, 0))} Fees on open events and in Reality are not in these figures yet.{" "}
+          <a href="#landed" className="link text-ink">
+            Line by line
+          </a>
         </p>
       )}
       <p className="mt-3 text-xs text-ink-3">{HOUSE_MM}</p>
@@ -142,14 +166,14 @@ export function VaultPage() {
                 <span className="num flex h-7 w-7 items-center justify-center rounded-full border border-line-2 text-xs font-medium text-ink-2">{i + 1}</span>
                 <div>
                   <h3 className="text-base font-semibold text-ink">{t}</h3>
-                  <p className="mt-2 max-w-[62ch] text-sm leading-[22px] text-ink-2 md:text-[15px] md:leading-[24px]">{b}</p>
+                  <p className="mt-2 max-w-[62ch] text-sm leading-[22px] text-ink-2 md:text-base md:leading-[26px]">{b}</p>
                 </div>
               </li>
             ))}
           </ol>
           <WorldsDiagram />
         </div>
-        <div className="lg:sticky lg:top-24 lg:self-start">
+        <div id="deposit" className="scroll-mt-20 lg:sticky lg:top-24 lg:self-start">
           <DepositPanel sharePrice={sharePrice} />
         </div>
       </section>
@@ -219,7 +243,7 @@ export function VaultPage() {
         </Surface>
       </Sect>
 
-      <LandedBreakdown />
+      <LandedBreakdown data={breakdown.data} error={breakdown.error} />
 
       <Sect id="risks" title="Risks and limits" lede="What a vault deposit is exposed to, in plain words.">
         <TermRows
@@ -266,6 +290,12 @@ function WorldsDiagram() {
   );
 }
 
+/** "−0.07%": two decimals under 1%, one above. */
+function signedPctSmall(x: number): string {
+  const a = Math.abs(x * 100);
+  return `${x < 0 ? "−" : "+"}${a.toFixed(a < 1 ? 2 : 1)}%`;
+}
+
 function Cell({ label, v, strong, dim }: { label: string; v: string; strong?: boolean; dim?: boolean }) {
   return (
     <div className="min-w-0 md:text-right">
@@ -299,7 +329,7 @@ function AllocationBar({ free, allocated }: { free: number; allocated: number })
 }
 
 function DepositPanel({ sharePrice }: { sharePrice: number | null }) {
-  const { mode, snapshot, refresh } = useData();
+  const { mode, snapshot, refresh, now } = useData();
   const acct = useActiveAccount();
   const { usdc } = useUserState();
   const { toast, update } = useToast();
@@ -321,7 +351,7 @@ function DepositPanel({ sharePrice }: { sharePrice: number | null }) {
   }, [loadLp]);
 
   const myShares = lp?.shares ?? 0;
-  const lockLeft = lp?.lastDepositTs ? lp.lastDepositTs + 3600 - Math.floor(Date.now() / 1000) : 0;
+  const lockLeft = lp?.lastDepositTs ? lp.lastDepositTs + 3600 - (now || lp.lastDepositTs + 3600) : 0;
   const shares = sharePrice ? n / sharePrice : 0;
   const freeVault = snapshot?.vault.freeUsdc ?? 0;
   const err =

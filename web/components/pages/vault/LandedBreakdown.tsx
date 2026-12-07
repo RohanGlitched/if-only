@@ -10,7 +10,7 @@ import { TableSkeleton } from "../common";
 import { Sect as Section } from "../stats/kit";
 
 /** /api/vault/breakdown, re-read while some rows are still being looked up. */
-function useBreakdown(): { data: VaultBreakdown | null; error: string | null } {
+export function useBreakdown(): { data: VaultBreakdown | null; error: string | null } {
   const [data, setData] = useState<VaultBreakdown | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -44,8 +44,7 @@ const money = (v: number | null, dp = 0) => (v === null ? "…" : signedUsd(v, d
 const cls = (v: number | null) => (v === null ? "text-ink-3" : v < 0 ? "text-down" : "text-ink");
 
 /** Each landed event's result for the vault, split into fees, the odds pool, liquidations and the branch perps. */
-export function LandedBreakdown() {
-  const { data, error } = useBreakdown();
+export function LandedBreakdown({ data, error }: { data: VaultBreakdown | null; error: string | null }) {
   const t = data?.totals;
   return (
     <Section
@@ -128,7 +127,7 @@ export function LandedBreakdown() {
           {data.byType.map((b) => (
             <div key={b.type} className="min-w-0 py-4 sm:px-5 lg:first:pl-0">
               <dt className="text-xs text-ink-2">{EVENT_TYPE_LABEL[b.type]}</dt>
-              <dd className="num mt-1.5 text-[15px] font-medium text-ink">
+              <dd className="num mt-1.5 text-base font-medium text-ink">
                 {b.feesPerDollar === null ? "—" : `$${(b.feesPerDollar * 1000).toFixed(2)} of fees per $1,000 allocated`}
               </dd>
               <dd className="num mt-0.5 text-xs text-ink-3">
@@ -139,7 +138,7 @@ export function LandedBreakdown() {
         </dl>
       )}
 
-      <div className="mt-12 max-w-[860px] text-sm leading-[22px] text-ink-2 md:text-[15px] md:leading-[24px]">
+      <div className="mt-12 max-w-[860px] text-sm leading-[22px] text-ink-2 md:text-base md:leading-[26px]">
         <h3 className="display text-[20px] text-ink">{VAULT_FLASH_COST.title}</h3>
         <p className="mt-2">{VAULT_FLASH_COST.body}</p>
         <ul className="mt-4 border-t border-line">
