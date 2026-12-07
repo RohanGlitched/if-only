@@ -35,6 +35,13 @@ export interface Config {
   liqPenaltyBps: number;
   maxPremiumBps: number;
   bondUsdc: number;
+  /** oracle age limit in seconds for risk-reducing actions and liquidations */
+  maxStaleness?: number;
+  /** oracle age limit in seconds for risk-increasing actions (program default 120, capped by maxStaleness) */
+  maxStalenessRisk?: number;
+  /** largest vault allocation a non-admin creator may request, dollars */
+  maxAllocPublic?: number;
+  allowManualOracle?: boolean;
 }
 
 export interface OracleSample {

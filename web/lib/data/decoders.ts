@@ -93,6 +93,24 @@ function enumIndex(v: any): number | string {
   return num(v);
 }
 
+/** Oracle limits as the program applies them (Config::staleness_risk: 0 means the 120 s default, capped by max_staleness). */
+function staleness(c: Raw): Pick<Config, "maxStaleness" | "maxStalenessRisk" | "maxAllocPublic" | "allowManualOracle"> {
+  const loose = g(c, "maxStaleness");
+  if (loose === undefined || loose === null) return {};
+  const max = num(loose);
+  const riskRaw = g(c, "maxStalenessRisk");
+  const out: Pick<Config, "maxStaleness" | "maxStalenessRisk" | "maxAllocPublic" | "allowManualOracle"> = { maxStaleness: max };
+  if (riskRaw !== undefined && riskRaw !== null) {
+    const r = num(riskRaw);
+    out.maxStalenessRisk = Math.min(r > 0 ? r : 120, max);
+  }
+  const alloc = g(c, "maxAllocPublic");
+  if (alloc !== undefined && alloc !== null) out.maxAllocPublic = usd(alloc);
+  const man = g(c, "allowManualOracle");
+  if (typeof man === "boolean") out.allowManualOracle = man;
+  return out;
+}
+
 export function decodeConfig(c: Raw): Config {
   const vault = num(g(c, "feeVaultPct")) || 70;
   const protocol = num(g(c, "feeProtocolPct")) || 20;
@@ -111,6 +129,7 @@ export function decodeConfig(c: Raw): Config {
     liqPenaltyBps: num(g(c, "liqPenaltyBps")),
     maxPremiumBps: num(g(c, "maxPremiumBps")),
     bondUsdc: usd(g(c, "bondUsdc")),
+    ...staleness(c),
   };
 }
 
