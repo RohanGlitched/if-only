@@ -115,6 +115,18 @@ fun EventScreen(vm: AppViewModel, s: Snapshot, eventId: Long, onBack: () -> Unit
             shape = RoundedCornerShape(((1f - backScale.value) * 300).dp); clip = backScale.value < 1f
         }.background(c.bg),
     ) {
+        // The screen takes on the selected world's light: a radial glow from that world's own top edge.
+        val light by animateColorAsState(c.world(world).copy(alpha = if (c.dark) 0.16f else 0.10f), androidx.compose.animation.core.tween(300), label = "light")
+        val lightX by androidx.compose.animation.core.animateFloatAsState(if (world == World.Yes) 0f else 1f, androidx.compose.animation.core.tween(300), label = "lightX")
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val r = size.width * 0.95f
+            drawRect(
+                androidx.compose.ui.graphics.Brush.radialGradient(
+                    listOf(light, androidx.compose.ui.graphics.Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(size.width * lightX, 0f), radius = r,
+                ),
+            )
+        }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(bottom = 150.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(Glyph.Back, "Back", c.ink, onBack)

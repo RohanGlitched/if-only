@@ -71,11 +71,10 @@ fun WorldSeam(
     val allowed by rememberUpdatedState(enabled)
     val seam by animateFloatAsState(p.toFloat().coerceIn(0.27f, 0.73f), spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow), label = "seam")
     val drag = remember { Animatable(0f) }
-    val travel = if (reduced) null else rememberInfiniteTransition(label = "seamLive").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse), label = "travel",
-    )
-    val yesTint by animateColorAsState(c.yes.copy(alpha = if (selected == World.Yes) 0.18f else 0.05f), label = "yt")
-    val noTint by animateColorAsState(c.no.copy(alpha = if (selected == World.No) 0.18f else 0.05f), label = "nt")
+    val live = if (reduced) null else rememberInfiniteTransition(label = "seamLive")
+    val travel = live?.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse), label = "travel")
+    // Shader time: a slow 0..60 s loop (the ripple's sines are smooth enough that the wrap is invisible at this speed).
+    val clock = live?.animateFloat(0f, 60f, infiniteRepeatable(tween(60_000, easing = LinearEasing), RepeatMode.Reverse), label = "clock")
     val threshold = with(density) { 48.dp.toPx() }
 
     fun choose(w: World) {
@@ -115,9 +114,8 @@ fun WorldSeam(
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val x = size.width * seam + drag.value * 0.4f
-            drawRect(yesTint, topLeft = Offset.Zero, size = androidx.compose.ui.geometry.Size(x, size.height))
-            drawRect(noTint, topLeft = Offset(x, 0f), size = androidx.compose.ui.geometry.Size(size.width - x, size.height))
-            drawLine(c.ink.copy(alpha = 0.55f), Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx())
+            // The Meniscus: lit worlds and a liquid seam (AGSL on 13+, gradients otherwise; still with reduced motion).
+            drawMeniscus(c, x, p.toFloat(), clock?.value ?: 0f, selected)
             travel?.value?.let { tv ->
                 val y = size.height * (0.1f + 0.8f * tv)
                 val len = 18.dp.toPx()
