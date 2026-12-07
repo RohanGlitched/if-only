@@ -69,7 +69,7 @@ Everything else is in `deployments/devnet.json`.
 ```bash
 # Program tests (anchor-bankrun against the compiled program; run in WSL)
 bash scripts/wsl-build.sh        # builds target/deploy/if_only.so
-npm test                         # 57 tests: perps, pm-AMM, lifecycle, security regressions, conservation fuzz
+npm test                         # 68 tests: perps, pm-AMM, lifecycle, security regressions, program v3, conservation fuzz
 
 # Web app
 cd web && npm ci && npm run dev  # http://localhost:3000, reads live devnet by default
