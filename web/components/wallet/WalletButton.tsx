@@ -398,6 +398,8 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
                 </li>
               );
             const link = mobile ? browseLink(k.name) : null;
+            // no documented in-app browse link for Backpack on phones, and its extension does not exist there: hide it
+            if (mobile && !link) return null;
             if (link)
               return (
                 <li key={k.name}>

@@ -223,9 +223,11 @@ export async function buildBlinkTx(p: BlinkParams, ownerStr: string, grants: Bli
       .accountsPartial({ owner, config: configPda, event: eventPda, acct: acctPda, escrow: escrowPda, ownerUsdc, usdcMint, tokenProgram })
       .instruction(),
   );
-  const slip = 150;
+  // 50 bps of price movement around the quoted fill (the fill already includes this trade's price impact)
+  const slip = 50;
+  const fill = mk.skewScale > 0 ? spot * (1 + (2 * mk.worlds[p.world].skew + size) / (2 * mk.skewScale)) : mark;
   const trade = has(idl, "trade_v2")
-    ? methods.tradeV2(p.world, p.m, toBN(size), toBN(mark * (1 + (sign * slip) / 10_000)))
+    ? methods.tradeV2(p.world, p.m, toBN(size), toBN(fill * (1 + (sign * slip) / 10_000)))
     : methods.trade(p.world, p.m, toBN(size), slip);
   ixs.push(await trade.accountsPartial({ owner, config: configPda, event: eventPda, acct: acctPda }).remainingAccounts(priceMetas).instruction());
 
