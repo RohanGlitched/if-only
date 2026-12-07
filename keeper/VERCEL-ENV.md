@@ -5,7 +5,7 @@ This file lists names only. All secret values are already in `iff/web/.env.local
 | Name | Secret | Value comes from |
 |---|---|---|
 | `SOLANA_RPC_URL` | yes | Helius devnet RPC: `https://devnet.helius-rpc.com/?api-key=…`. The key is in `hackathons/25-colosseum-worlds-fair/.env.helius`, after the text `Helius_API_Key`. |
-| `RELAYER_SECRET_KEY` | yes | `iff/keys/relayer.json` (JSON byte array). Address `BZdSF6gtBiopkracGsQdyvPsbcyQXBE9ngbi4VqM3cU4`, funded with 0.75 devnet SOL. It pays fees for `/api/relay`, plus ATA rent and the practice-wallet SOL top-up for `/api/faucet`. |
+| `RELAYER_SECRET_KEY` | yes | `iff/keys/relayer.json` (JSON byte array). Address `BZdSF6gtBiopkracGsQdyvPsbcyQXBE9ngbi4VqM3cU4`, It pays fees for `/api/relay`, world-account rent through `open_account_v2` / `land_v2` (swept back by the keeper), and the USDC account rent for `/api/faucet` and the Blink (shared budgets, `web/lib/server/grants.ts`). |
 | `FAUCET_SECRET_KEY` | yes | `iff/keys/faucet.json` (JSON byte array). Address `4Rd7rr9T1HFw6Q7UK7w5StiPKfuuBdUES8W2Y7ZMbLFB`. It is the test-USDC mint authority and has no program role: it is not the keeper, the admin or the relayer, and it holds no SOL. The faucet only signs `mint_to` with it; the relayer pays. The keeper and bots on the VM mint their top-ups with the same key (`FAUCET_KEYPAIR`). |
 | `IFONLY_PROGRAM_ID` | no | `HnUBnTfGvLezvU7VgsZu9y6bb3yhzK8CaMWrCkwh8ngt` (`deployments/devnet.json` → `programId`) |
 | `NEXT_PUBLIC_IFONLY_PROGRAM_ID` | no | same as above |
@@ -20,13 +20,17 @@ This file lists names only. All secret values are already in `iff/web/.env.local
 
 ## Relayer SOL policy
 These values are `RELAYER_POLICY` in `web/lib/server/env.ts`.
-- **Rent for practice wallets.** `/api/faucet` sends a nearly empty practice wallet 0.012 SOL for account rent. It only does this while the relayer keeps at least 0.1 SOL afterwards.
-  - Below that, the faucet still mints. Its answer then carries a polite `notice` that the rent top-up was skipped.
-- **Fees.** `/api/relay` keeps paying fees down to a 0.05 SOL reserve.
+- **Rent grants** (`web/lib/server/grants.ts`, all refused when Firestore does not answer):
+  - USDC account rent (faucet and Blink): a few times per wallet ever, 15 per network per hour, 40 per hour and 200 per day in all.
+  - World-account rent (relay and Blink): 12 per wallet and 30 per network per hour, 150 per hour and 1,200 per day in all.
+  - `/api/rent/vault`: once per wallet ever, only with 10+ practice USDC and no LP position; 3 per network per day, 6 per hour, 40 per day.
+  - The faucet's SOL top-up (0.012 SOL) is sent only when the client asks with `rent: true` (program v1 clients); web and Android send `rent: false`.
+- **Fees.** `/api/relay` keeps paying fees down to a 0.05 SOL reserve. The relay never pays token-account rent.
   - Below it, both routes answer `503` with a polite message saying sponsored transactions are paused for now.
-- **Monitoring.** `/api/health` reports both balances.
+- **RPC proxy.** `/api/rpc` serves read methods only (no `sendTransaction`), `getProgramAccounts` for our program only, our sites' browsers or clients without an Origin (the Android app), with per-network budgets.
+- **Monitoring.** `/api/health` reports both balances and the runway the keeper measures (`iff_meta/relayer`, `iff_meta/keeper`); `/api/runway` drives the site's notice below 6 hours.
   - `relayer.sol` and `relayer.status`: `ok`, `low` (rent top-ups paused) or `paused`.
-  - `keeper.sol`, flagged below 0.1 SOL.
+  - `keeper.sol`, flagged below 0.1 SOL; `keeper.runway.level` is the event cadence level the keeper chose for its runway (0 = full cadence).
 - **Refill.** Top up the relayer from the admin key with `solana transfer` on devnet.
 
 ## Vercel project settings

@@ -206,6 +206,22 @@ The Event tail was re-laid in place: `last_risk_slot` is now `[u32; 3]` (low 32 
 
 **Fees and legacy trade (R3-foundation fix 2, R3-risk fix 4).** `set_guards` already accepts a late swap-fee cap up to 1,000 bps (`tests/v4.ts` runs ramp 900% / cap 300 bps, which reaches 273 bps at 90% of the life). `set_flags(legacy_trade_off)` refuses the legacy `trade` instruction (`LegacyTradeDisabled`); turn it on once the bots and the docs sample use `trade_v2`.
 
+## Operator rules (off-chain, program frozen at v4)
+
+The program is frozen at v4 for judging. Three R4 findings are closed by the keeper and the web services instead of on chain; each rule below is enforced by our own code only, so a different keeper key holder would not be bound by it. They move into the program at the next upgrade.
+
+**`reprice_pool` discipline (R4 G2).** On chain, one call moves the pool at most `reprice_max_bps` (1,000 bps), and calls can be chained. The keeper (`keeper/src/bots.ts`, `repriceOnce`) holds itself to:
+- at most **5 points of probability per event in any 60 seconds**, summed over all its reprices (`BOT_REPRICE_MAX_60S`); a larger gap is closed over several minutes;
+- **no move under 0.1 point** (`BOT_REPRICE_MIN_MOVE`), and none that rounds to the current pool price;
+- **never in a slot with someone else's swap or trade**: it reprices only when no other transaction wrote the event in the last 2 slots, and checks every reprice afterwards for another transaction in its slot (counts and any hit in Firestore `iff_meta/reprice_audit`).
+The bands that trigger a reprice (0.3%, flash 0.8%) stay below two swap fees, so routine reprices are not worth bracketing; the per-minute cap bounds what a bracket around a large move can take. Planned on chain: `last_reprice_ts` and `reprice_moved_bps` on the Event with the same cap, a refusal in a slot that has a swap, and a separate reprice key.
+
+**Unblockable landing (R4 G1).** A cash landing goes only to a plain USDC account (no extension but ImmutableOwner, not frozen). If the program's push is refused anyway (for example after the owner turns on Token-2022 required memos), the keeper lands the same account without `cashTo`, through Reality, which nothing the owner does to their token account can block. Every fallback, and any account no path could land after three tries, is recorded in Firestore `iff_meta/landing` and logged, so `land_vault` is never held back silently. Planned on chain: a claimable landed balance instead of a push.
+
+**Relayer SOL grants (R3 F1/F5, R4 top fix 1).** The relayer pays rent only through budgets shared in Firestore that fail closed: a wallet's USDC account (a few times per wallet ever, per-network, hourly and daily caps, shared by the faucet and the Blink), world-account rent through `open_account_v2` / `land_v2` (refunded to it by `sweep_rent`), and the LP account rent of `/api/rent/vault` (once per wallet ever, 10 practice USDC and no LP position, 40 a day). The relay refuses a token account paid by the relayer, the faucet sends SOL only when asked with `rent: true`, the Blink counts its grants only after its simulation passes within a spend bound, and `/api/rpc` serves reads only.
+
+**SOL runway.** The keeper publishes the relayer's and its own balance, burn and runway every 10 minutes (`iff_meta/relayer`, `iff_meta/keeper`, shown in `/api/health`); the site shows a notice when the relayer has under 6 hours left. Event accounts cannot be closed, so their rent (about 0.0036 SOL each) is most of the keeper's burn: the keeper picks its event cadence each hour so its SOL lasts to the end of judging (flash events every 20 minutes by day and 30 at night at full cadence, fewer when the runway is short; `KEEPER_CADENCE_LEVEL` fixes it).
+
 ## Build and test
 
 - **The deployed binary is SBPF v3; the tests run v0.** Devnet now rejects deployments of SBPF v0, v1 and v2 (SIMD-0500, active since epoch 1224), and solana-bankrun 0.4 can only execute v0.

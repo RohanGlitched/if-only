@@ -89,6 +89,64 @@ const REPRICE_BAND_FLASH = Number(process.env.BOT_REPRICE_BAND_FLASH ?? 0.008);
 const REPRICE_MIN_S = Number(process.env.BOT_REPRICE_MIN_S ?? 60);
 const REPRICE_MIN_S_FLASH = Number(process.env.BOT_REPRICE_MIN_S_FLASH ?? 20);
 const lastReprice = new Map<string, number>();
+/**
+ * Operator rules for reprice_pool (R4 G2; the program only bounds one call to config.repriceMaxBps, so these live
+ * here and in DESIGN-NOTES.md):
+ * - the total pool move per event is at most BOT_REPRICE_MAX_60S (5 points of probability) in any 60 seconds;
+ * - a move smaller than BOT_REPRICE_MIN_MOVE (0.1 point) is not sent;
+ * - no reprice while the event's account was written in the last REPRICE_QUIET_SLOTS slots by anyone else (a swap or
+ *   a trade), and every reprice is checked afterwards for another transaction in its slot (iff_meta/reprice_audit).
+ */
+const REPRICE_MAX_60S = Number(process.env.BOT_REPRICE_MAX_60S ?? 0.05);
+const REPRICE_MIN_MOVE = Number(process.env.BOT_REPRICE_MIN_MOVE ?? 0.001);
+const REPRICE_QUIET_SLOTS = 2;
+const repriceMoves = new Map<string, { t: number; d: number }[]>();
+const ourSigs = new Set<string>();
+type RepriceAudit = { reprices: number; deferred: number; capped: number; skippedNoop: number; sharedSlot: { eventId: number; slot: number; sig: string; other: string; at: number }[] };
+const audit: RepriceAudit = { reprices: 0, deferred: 0, capped: 0, skippedNoop: 0, sharedSlot: [] };
+let auditDirty = false;
+let auditAt = 0;
+
+/** True when someone other than the keeper wrote the event in the last few slots (so a reprice now could share it). */
+async function eventBusy(id: bigint): Promise<boolean> {
+  const [sigs, slot] = await Promise.all([conn.getSignaturesForAddress(sdk.eventPda(id), { limit: 6 }, "confirmed"), conn.getSlot("confirmed")]);
+  return sigs.some((x) => !ourSigs.has(x.signature) && x.slot >= slot - REPRICE_QUIET_SLOTS);
+}
+
+/** After a reprice: any other transaction on the event in the same slot is recorded (should never happen). */
+async function auditSlot(id: bigint, sig: string) {
+  const tx = await conn.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }).catch(() => null);
+  if (!tx) return;
+  const sigs = await conn.getSignaturesForAddress(sdk.eventPda(id), { limit: 20 }, "confirmed").catch(() => []);
+  for (const x of sigs) {
+    if (x.slot === tx.slot && x.signature !== sig && !ourSigs.has(x.signature)) {
+      audit.sharedSlot = [{ eventId: Number(id), slot: tx.slot, sig, other: x.signature, at: nowS() }, ...audit.sharedSlot].slice(0, 50);
+      log(`reprice #${id} shared slot ${tx.slot} with ${x.signature.slice(0, 10)}`);
+    }
+  }
+}
+
+async function flushAudit() {
+  if (!auditDirty || nowS() - auditAt < 300) return;
+  auditDirty = false;
+  auditAt = nowS();
+  await commit([
+    {
+      col: "iff_meta",
+      id: "reprice_audit",
+      data: {
+        json: JSON.stringify({
+          ...audit,
+          rules: { maxMovePer60s: REPRICE_MAX_60S, minMove: REPRICE_MIN_MOVE, quietSlots: REPRICE_QUIET_SLOTS },
+          note: "Counts since the bots service started. sharedSlot lists any reprice that landed in a slot with another transaction on the same event.",
+        }),
+        reprices: audit.reprices,
+        sharedSlot: audit.sharedSlot.length,
+        updatedAt: nowS(),
+      },
+    },
+  ]).catch((err) => log("reprice audit", errMsg(err)));
+}
 const MIN_SOL = 0.006 * 1e9;
 const USDC_FLOOR = 3_000n * USD;
 const USDC_TOPUP = 25_000n * USD;
@@ -425,18 +483,48 @@ async function repriceOnce(live: Ev[], max = 3): Promise<number> {
   cands.sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
   let n = 0;
   for (const c of cands.slice(0, max)) {
-    const bps = Math.max(100, Math.min(9900, Math.round(c.target * 1e4)));
+    const k = String(c.e.id);
+    const p = poolPrice(c.e.a as any);
+    // at most REPRICE_MAX_60S of total move per event in any 60 s
+    const moves = (repriceMoves.get(k) ?? []).filter((m) => m.t > t - 60);
+    const room = Math.max(0, REPRICE_MAX_60S - moves.reduce((a, m) => a + m.d, 0));
+    let target = c.target;
+    if (Math.abs(target - p) > room) {
+      target = p + Math.sign(target - p) * room;
+      audit.capped++;
+      auditDirty = true;
+    }
+    const bps = Math.max(100, Math.min(9900, Math.round(target * 1e4)));
+    const move = Math.abs(bps / 1e4 - p);
+    if (move < REPRICE_MIN_MOVE || bps === Math.round(p * 1e4)) {
+      audit.skippedNoop++;
+      auditDirty = true;
+      continue;
+    }
     try {
+      // never in a slot with someone else's swap or trade on this event: wait for a quiet moment (next loop)
+      if (await eventBusy(c.e.id)) {
+        audit.deferred++;
+        auditDirty = true;
+        continue;
+      }
       const sig = await send([await (sdk as any).repricePoolIx(keeper.publicKey, c.e.id, bps)], [keeper], { cu: 300_000 });
+      ourSigs.add(sig);
+      if (ourSigs.size > 2000) ourSigs.delete(ourSigs.values().next().value as string);
       n++;
-      lastReprice.set(String(c.e.id), nowS());
-      log(`reprice #${c.e.id} ${poolPrice(c.e.a as any).toFixed(4)} → ${(bps / 1e4).toFixed(4)} (p_fair ${c.target.toFixed(4)})`, sig.slice(0, 10));
+      audit.reprices++;
+      auditDirty = true;
+      repriceMoves.set(k, [...moves, { t: nowS(), d: move }]);
+      lastReprice.set(k, nowS());
+      log(`reprice #${c.e.id} ${p.toFixed(4)} → ${(bps / 1e4).toFixed(4)} (p_fair ${c.target.toFixed(4)}${target !== c.target ? ", capped" : ""})`, sig.slice(0, 10));
+      auditSlot(c.e.id, sig).catch(() => {});
     } catch (err) {
       const m = errMsg(err);
       log(`reprice #${c.e.id} failed`, m);
       if (/creator|NotVault|not vault|Unauthorized|InstructionFallbackNotFound|Fallback functions are not supported/i.test(m)) repriceOff.add(String(c.e.id));
     }
   }
+  await flushAudit();
   return n;
 }
 

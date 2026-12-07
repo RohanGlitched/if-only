@@ -3,7 +3,9 @@
 //
 // Env: IFONLY_RPC, KEEPER_KEYPAIR, FAUCET_KEYPAIR (test-USDC mint authority, used for vault top-ups),
 //      ADMIN_KEYPAIR (optional: enables vault_reclaim),
-//      KEEPER_EVENTS=0 to stop creating rolling events, KEEPER_SAMPLE_MS (10000), KEEPER_BURST_S (20),
+//      KEEPER_EVENTS=0 to stop creating rolling events, KEEPER_SAMPLE_MS (30000 outside resolution windows), KEEPER_BURST_S (20),
+//      KEEPER_FLASH_DAY_MIN (20), KEEPER_FLASH_NIGHT_MIN (30, 18:00-03:00 UTC), KEEPER_RUNWAY_UNTIL (2026-12-16T00:00Z),
+//      KEEPER_CADENCE_LEVEL (0-3: fixes the cadence level instead of choosing it from the runway),
 //      RELAYER_ADDRESS (the web relayer; its runway doc is iff_meta/relayer). The keeper sweeps the rent the relayer
 //      sponsored back to it with sweep_rent (program v4), so the relayer's key never sits on this machine.
 //
@@ -14,10 +16,13 @@
 // event's model doc (iff_model/{id}.resolution) and iff_resolutions/all.
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import {
+  ExtensionType,
   TOKEN_2022_PROGRAM_ID,
   createAssociatedTokenAccountIdempotentInstruction,
   createMintToInstruction,
   getAssociatedTokenAddressSync,
+  getExtensionTypes,
+  unpackAccount,
 } from "@solana/spl-token";
 import { Transaction } from "@solana/web3.js";
 import { conn, sdk, send, log, errMsg, sleep, nowS, big, keyPath, loadKey, guardProcess, USD } from "./common";
@@ -40,7 +45,9 @@ const relayer = { publicKey: new PublicKey(process.env.RELAYER_ADDRESS ?? "BZdSF
 const MEMO = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 const memoIx = (text: string) => new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from(text) });
 
-const SAMPLE_MS = Number(process.env.KEEPER_SAMPLE_MS ?? 10_000);
+/** Outside the resolution windows (where the feed is read every second) a sample every 30 s is plenty: trades refresh
+ *  the oracles they touch themselves, and liquidations accept prices up to 600 s old. */
+const SAMPLE_MS = Number(process.env.KEEPER_SAMPLE_MS ?? 30_000);
 const CREATE_EVENTS = process.env.KEEPER_EVENTS !== "0";
 const SAMPLE_ONLY = process.env.KEEPER_SAMPLE_ONLY === "1";
 
@@ -304,12 +311,97 @@ async function recordResolution(e: Ev, sig: string) {
 const LAND_OWNER_WINDOW = 600;
 
 /**
- * v4: an account with no positions in the winning world is landed in cash to the owner's USDC account (no
- * Reality account, so the keeper pays no rent for it); otherwise its positions move into Reality.
+ * Only a plain USDC account receives a cash landing: no extension but ImmutableOwner, and not frozen. An owner can add
+ * required memos (MemoTransfer), a CPI guard and so on to their own Token-2022 account, and any of them can make the
+ * program's push fail, which would block the landing and with it land_vault (R4 G1).
  */
-async function landFor(e: Ev, owner: PublicKey, reality?: EventAccount) {
-  const cashTo = typeof (sdk as any).cashLandTarget === "function" ? await (sdk as any).cashLandTarget(e.id, owner, e.a).catch(() => undefined) : undefined;
-  return cashTo ? (sdk as any).landIx(keeper.publicKey, e.id, owner, reality, e.a, { cashTo }) : sdk.landIx(keeper.publicKey, e.id, owner, reality);
+async function plainUsdcAccount(ata: PublicKey): Promise<boolean> {
+  const info = await conn.getAccountInfo(ata, "confirmed").catch(() => null);
+  if (!info) return false;
+  try {
+    const acc = unpackAccount(ata, info, info.owner);
+    if (acc.isFrozen) return false;
+    return getExtensionTypes(acc.tlvData).every((t) => t === ExtensionType.ImmutableOwner);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * v4: an account with no positions in the winning world is landed in cash to the owner's USDC account (no
+ * Reality account, so the keeper pays no rent for it); otherwise, or when the owner's USDC account is not a plain
+ * one, or `noCash`, its balance and positions move into Reality (the path nothing the owner does can block).
+ */
+async function landFor(e: Ev, owner: PublicKey, reality?: EventAccount, opts: { noCash?: boolean } = {}): Promise<{ ix: TransactionInstruction; cash: boolean; skipped: boolean }> {
+  let cashTo: PublicKey | undefined =
+    !opts.noCash && typeof (sdk as any).cashLandTarget === "function" ? await (sdk as any).cashLandTarget(e.id, owner, e.a).catch(() => undefined) : undefined;
+  let skipped = false;
+  if (cashTo && !(await plainUsdcAccount(cashTo))) {
+    cashTo = undefined;
+    skipped = true;
+  }
+  const ix = cashTo ? await (sdk as any).landIx(keeper.publicKey, e.id, owner, reality, e.a, { cashTo }) : await sdk.landIx(keeper.publicKey, e.id, owner, reality);
+  return { ix, cash: !!cashTo, skipped };
+}
+
+/** Network trouble, not a refusal: retried on the next tick as it is. */
+const TRANSIENT = /blockhash|block height exceeded|not confirmed|timed? ?out|429|Too Many|fetch failed|ECONNRESET|ETIMEDOUT|socket|Node is behind|502|503|504/i;
+
+/** Landings that went another way, and accounts no path could land (iff_meta/landing). */
+type LandNote = { eventId: number; owner: string; at: number; what: "cash refused, landed in Reality" | "cash skipped (USDC account has extensions)" | "cannot land"; error?: string; sig?: string };
+let landNotes: LandNote[] = [];
+let landNotesDirty = false;
+let landNotesLoaded = false;
+const landFails = new Map<string, number>();
+function noteLanding(n: LandNote) {
+  landNotes = [n, ...landNotes.filter((x) => !(x.eventId === n.eventId && x.owner === n.owner && x.what === n.what))].slice(0, 200);
+  landNotesDirty = true;
+}
+async function flushLandNotes() {
+  if (!landNotesLoaded) {
+    landNotesLoaded = true;
+    const d = await getDoc("iff_meta", "landing").catch(() => null);
+    const old: LandNote[] = d?.json ? JSON.parse(d.json).notes ?? [] : [];
+    for (const n of old) if (!landNotes.some((x) => x.eventId === n.eventId && x.owner === n.owner && x.what === n.what)) landNotes.push(n);
+    landNotes = landNotes.slice(0, 200);
+  }
+  if (!landNotesDirty) return;
+  landNotesDirty = false;
+  const stuck = landNotes.filter((n) => n.what === "cannot land").length;
+  await commit([
+    {
+      col: "iff_meta",
+      id: "landing",
+      data: {
+        json: JSON.stringify({
+          notes: landNotes,
+          rule: "A cash landing goes only to a plain USDC account (no extension but ImmutableOwner, not frozen). If it is refused anyway, the keeper lands the same account through Reality, which no owner action can block, so every event reaches land_vault. Accounts no path could land are listed as 'cannot land'.",
+        }),
+        n: landNotes.length,
+        stuck,
+        updatedAt: nowS(),
+      },
+    },
+  ]).catch((err) => log("landing notes", errMsg(err)));
+}
+
+/** Lands one account: cash if it can, Reality if the cash landing is refused. Returns how it landed. */
+async function landOne(e: Ev, owner: PublicKey, reality?: EventAccount): Promise<"cash" | "reality"> {
+  const first = await landFor(e, owner, reality);
+  if (first.skipped) noteLanding({ eventId: Number(e.id), owner: owner.toBase58(), at: nowS(), what: "cash skipped (USDC account has extensions)" });
+  try {
+    await send([first.ix], [keeper], { cu: 300_000 });
+    return first.cash ? "cash" : "reality";
+  } catch (err) {
+    const m = errMsg(err);
+    if (!first.cash || TRANSIENT.test(m)) throw err;
+    // the owner's USDC account refused the push (e.g. Token-2022 required memos): land through Reality instead
+    const again = await landFor(e, owner, reality, { noCash: true });
+    const sig = await send([again.ix], [keeper], { cu: 300_000 });
+    log(`land ${e.id}/${owner.toBase58().slice(0, 6)}: cash landing refused (${m}), landed in Reality`, sig.slice(0, 12));
+    noteLanding({ eventId: Number(e.id), owner: owner.toBase58(), at: nowS(), what: "cash refused, landed in Reality", error: m, sig });
+    return "reality";
+  }
 }
 
 async function landResolved(evs: Ev[]) {
@@ -325,21 +417,33 @@ async function landResolved(evs: Ev[]) {
     for (let i = 0; i < open.length; i += 2) {
       const batch = open.slice(i, i + 2);
       try {
-        const ixs = await Promise.all(batch.map((x) => landFor(e, x.account.owner, reality)));
-        await send(ixs, [keeper], { cu: 400_000 });
+        const built = await Promise.all(batch.map((x) => landFor(e, x.account.owner, reality)));
+        if (built.some((b) => b.skipped)) throw new Error("one at a time");
+        await send(built.map((b) => b.ix), [keeper], { cu: 400_000 });
         landed += batch.length;
-      } catch (err) {
-        // fall back to one at a time
+      } catch {
+        // one at a time, each with the Reality fallback
         for (const x of batch) {
+          const k = `${e.id}/${x.account.owner.toBase58()}`;
           try {
-            await send([await landFor(e, x.account.owner, reality)], [keeper], { cu: 300_000 });
+            await landOne(e, x.account.owner, reality);
             landed++;
+            landFails.delete(k);
           } catch (err2) {
-            log(`land ${e.id}/${x.account.owner.toBase58().slice(0, 6)} failed`, errMsg(err2));
+            const m = errMsg(err2);
+            const n = (landFails.get(k) ?? 0) + 1;
+            landFails.set(k, n);
+            log(`land ${e.id}/${x.account.owner.toBase58().slice(0, 6)} failed (${n})`, m);
+            // not network trouble, three times running: every path refused it, so it holds land_vault back
+            if (n >= 3 && !TRANSIENT.test(m)) {
+              if (n === 3 || n % 40 === 0) log(`CANNOT LAND ${k}: land_vault for event ${e.id} waits on it`, m);
+              noteLanding({ eventId: Number(e.id), owner: x.account.owner.toBase58(), at: nowS(), what: "cannot land", error: m });
+            }
           }
         }
       }
     }
+    await flushLandNotes();
     if (landed) log(`landed ${landed}/${open.length} accounts of event ${e.id}`);
     const fresh = await sdk.event(e.id);
     if (fresh.status === STATUS.RESOLVED && fresh.nOpen === 0) {
@@ -426,8 +530,68 @@ function fmtUsd(v: bigint): string {
   return n >= 1000 ? `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}` : `$${n.toFixed(2)}`;
 }
 
-const FLASH_EVERY = Number(process.env.KEEPER_FLASH_EVERY_MIN ?? 20) * 60;
 const FLASH_LEN = Number(process.env.KEEPER_FLASH_LEN_MIN ?? 15) * 60;
+
+// ------------------------------------------------------------------ cadence (SOL runway governor)
+//
+// Every event the keeper creates locks about 0.0036 SOL of rent for good (no close_event), which is ~90% of its burn.
+// The cadence is chosen once an hour so the keeper's SOL lasts until KEEPER_RUNWAY_UNTIL (the end of judging): the
+// richest level whose projected burn fits, from the measured cost per event and the measured burn of everything else.
+// Every flash cadence divides the hour, so a change at the top of an hour never shifts a slot that already exists.
+const FLASH_DAY_MIN = Number(process.env.KEEPER_FLASH_DAY_MIN ?? process.env.KEEPER_FLASH_EVERY_MIN ?? 20);
+const FLASH_NIGHT_MIN = Number(process.env.KEEPER_FLASH_NIGHT_MIN ?? 30);
+const NIGHT_FROM_H = 18;
+const NIGHT_TO_H = 3;
+const isNight = (t: number) => {
+  const h = new Date(t * 1000).getUTCHours();
+  return h >= NIGHT_FROM_H || h < NIGHT_TO_H;
+};
+const RUNWAY_UNTIL = Math.floor(Date.parse(process.env.KEEPER_RUNWAY_UNTIL ?? "2026-12-16T00:00:00Z") / 1000);
+const KEEPER_LOW_SOL = 0.1;
+type Level = { flashDay: number; flashNight: number; hourlyAtNight: boolean };
+const LEVELS: Level[] = [
+  { flashDay: FLASH_DAY_MIN, flashNight: FLASH_NIGHT_MIN, hourlyAtNight: true },
+  { flashDay: 30, flashNight: 60, hourlyAtNight: true },
+  { flashDay: 30, flashNight: 60, hourlyAtNight: false },
+  { flashDay: 60, flashNight: 60, hourlyAtNight: false },
+];
+const NIGHT_HOURS = (24 - NIGHT_FROM_H + NIGHT_TO_H) % 24;
+const eventsPerDay = (l: Level) => ((24 - NIGHT_HOURS) * 60) / l.flashDay + (NIGHT_HOURS * 60) / l.flashNight + (l.hourlyAtNight ? 24 : 24 - NIGHT_HOURS) + 1;
+let level = 0;
+let levelHour = -1;
+/** SOL per created event (rent + fee), measured around each create; 0.0036 measured on Dec 7. */
+let eventCostSol = 0.0036;
+/** Creates in the last few hours, to take them out of the measured burn. */
+let createdAt: number[] = [];
+/** Keeper burn per hour from everything but event creation (samples, landings, reprices, Reality rent). */
+let baseBurnSolH = 0.0015;
+let levelWhy = "";
+
+const flashEvery = (t: number) => 60 * (isNight(t) ? LEVELS[level].flashNight : LEVELS[level].flashDay);
+
+/** Picks the cadence level for this hour (see above). */
+function chooseLevel(t: number, sol: number) {
+  const hour = Math.floor(t / 3600);
+  if (hour === levelHour) return;
+  levelHour = hour;
+  const hoursLeft = (RUNWAY_UNTIL - t) / 3600;
+  const prev = level;
+  const forced = process.env.KEEPER_CADENCE_LEVEL;
+  if (forced !== undefined && forced !== "" && Number(forced) >= 0 && Number(forced) < LEVELS.length) {
+    level = Math.floor(Number(forced));
+    levelWhy = "set by KEEPER_CADENCE_LEVEL";
+  } else if (hoursLeft <= 0) {
+    level = 0;
+    levelWhy = "past the runway target";
+  } else {
+    const avail = Math.max(0, sol - KEEPER_LOW_SOL);
+    const fit = LEVELS.findIndex((l) => avail / (baseBurnSolH + (eventsPerDay(l) / 24) * eventCostSol) >= hoursLeft);
+    level = fit < 0 ? LEVELS.length - 1 : fit;
+    const burn = baseBurnSolH + (eventsPerDay(LEVELS[level]) / 24) * eventCostSol;
+    levelWhy = `${avail.toFixed(3)} SOL above the low mark, ${hoursLeft.toFixed(0)} h to go: level ${level} burns ~${burn.toFixed(4)} SOL/h (${eventsPerDay(LEVELS[level]).toFixed(0)} events/day at ${eventCostSol.toFixed(4)} SOL + ${baseBurnSolH.toFixed(4)} SOL/h), lasts ${(avail / burn).toFixed(0)} h`;
+  }
+  if (level !== prev || hour % 6 === 0) log(`cadence level ${level} (flash every ${LEVELS[level].flashDay} min by day, ${LEVELS[level].flashNight} at night; hourly at night ${LEVELS[level].hourlyAtNight ? "on" : "off"}): ${levelWhy}`);
+}
 // Pool and vault allocation per rolling event, sized to the demand each kind has shown (indexer iff_event_stats,
 // Dec 7): flash events trade $0–$870 outside the house (most $0), hourly events a few hundred to a few thousand,
 // and the daily pool's depth only paid arbitrage (event 1's $300k pool lost $39k in the odds pool). A pm-AMM pool's
@@ -440,10 +604,11 @@ const VAULT_FREE_FLOOR_BPS = BigInt(process.env.KEEPER_VAULT_FREE_FLOOR_BPS ?? 1
 
 function plans(t: number): Plan[] {
   const out: Plan[] = [];
-  // Flash: resolve at slot + FLASH_LEN, created in the slot's first 6 minutes.
-  const slot = Math.floor(t / FLASH_EVERY) * FLASH_EVERY;
-  for (const s of [slot, slot + FLASH_EVERY]) {
-    const idx = Math.floor(s / FLASH_EVERY);
+  // Flash: resolve at slot + FLASH_LEN, created in the slot's first 6 minutes (cadence: see chooseLevel).
+  const every = flashEvery(t);
+  const slot = Math.floor(t / every) * every;
+  for (const s of [slot, slot + every]) {
+    const idx = Math.floor(s / every);
     const cond = idx % 3; // rotate SOL, BTC, ETH
     // cross-asset only: the condition asset is never a branch market (a same-asset branch is a free option)
     const markets = [0, 1, 2].filter((a) => a !== cond);
@@ -460,9 +625,10 @@ function plans(t: number): Plan[] {
       label: "flash",
     });
   }
-  // Hourly: resolve at the top of the next hour, created in the first 15 minutes of the hour.
+  // Hourly: resolve at the top of the next hour, created in the first 15 minutes of the hour (not at night on the
+  // leaner cadence levels).
   const hour = Math.floor(t / 3600) * 3600;
-  {
+  if (LEVELS[level].hourlyAtNight || !isNight(hour)) {
     const idx = Math.floor(hour / 3600);
     const kind = idx % 2;
     // even hours: condition on BTC, trade SOL + ETH; odd: condition on ETH, trade SOL + BTC
@@ -537,7 +703,8 @@ async function createRolling(evs: Ev[]) {
   for (const p of plans(t)) {
     if (t < p.createFrom || t >= p.createBy) continue;
     if (p.closeTs <= t + 60) continue;
-    const exists = mine.some((e) => Number(big(e.a.resolveTs)) === p.resolveTs && e.a.condAsset === p.condAsset);
+    // a flash slot is one event whatever its condition asset (the rotation depends on the cadence)
+    const exists = mine.some((e) => Number(big(e.a.resolveTs)) === p.resolveTs && (p.key === "flash" || e.a.condAsset === p.condAsset));
     if (exists) continue;
     const px = spot[p.condAsset];
     if (px <= 0n || p.markets.some((a) => spot[a] <= 0n)) continue;
@@ -565,7 +732,12 @@ async function createRolling(evs: Ev[]) {
         p0,
         l0: p.l0,
       });
+      const before = await conn.getBalance(keeper.publicKey, "confirmed").catch(() => null);
       const sig = await send([ix], [keeper], { cu: 400_000 });
+      createdAt.push(nowS());
+      const after = before === null ? null : await conn.getBalance(keeper.publicKey, "confirmed").catch(() => null);
+      // the sampler may spend a fee in between; keep plausible readings only
+      if (before !== null && after !== null && before - after > 1e6 && before - after < 2e7) eventCostSol = eventCostSol * 0.7 + ((before - after) / 1e9) * 0.3;
       log(`created ${p.label} event ${eventId}: ${question} p0 ${(p0 / 1e6).toFixed(4)} (σ ${vw.vol[p.condAsset].toFixed(3)} ${vw.interval})`, sig.slice(0, 12));
       evs.push({ id: eventId, pk: sdk.eventPda(eventId), a: await sdk.event(eventId) });
     } catch (err) {
@@ -706,6 +878,60 @@ async function relayerRunway() {
   await commit([{ col: "iff_meta", id: "relayer", data: { json: JSON.stringify(body), sol: body.sol, burnSolPerHour: body.burnSolPerHour, runwayHours: body.runwayHours, status, updatedAt: t } }]);
 }
 
+/** Keeper balance, burn and hours of runway to its low mark, in iff_meta/keeper (shown in /api/health), and the
+ *  measured burn of everything but event creation, for the cadence governor. */
+type KeeperPoint = { t: number; sol: number; creates: number };
+let keeperHist: KeeperPoint[] = [];
+let keeperLoaded = false;
+let createsTotal = 0;
+async function keeperRunway() {
+  if (!keeperLoaded) {
+    keeperLoaded = true;
+    const d = await getDoc("iff_meta", "keeper").catch(() => null);
+    if (d?.json) {
+      const j = JSON.parse(d.json);
+      keeperHist = (j.history ?? []).map((p: any) => ({ t: p.t, sol: p.sol, creates: p.creates ?? 0 }));
+      createsTotal = keeperHist.length ? keeperHist[keeperHist.length - 1].creates : 0;
+      if (Number.isFinite(j.eventCostSol)) eventCostSol = j.eventCostSol;
+    }
+  }
+  const t = nowS();
+  createsTotal += createdAt.length;
+  createdAt = [];
+  const sol = (await conn.getBalance(keeper.publicKey)) / 1e9;
+  keeperHist.push({ t, sol, creates: createsTotal });
+  keeperHist = keeperHist.filter((p) => p.t >= t - 48 * 3600).slice(-600);
+  const win = keeperHist.filter((p) => p.t >= t - 3 * 3600);
+  const first = win[0];
+  let burn: number | null = null;
+  if (first && t - first.t >= 1800) {
+    const h = (t - first.t) / 3600;
+    burn = Math.max(0, (first.sol - sol) / h);
+    const creates = createsTotal - first.creates;
+    baseBurnSolH = Math.max(0.0005, (first.sol - sol - creates * eventCostSol) / h);
+  }
+  const runwayH = burn === null ? null : burn <= 1e-9 ? null : Math.max(0, (sol - KEEPER_LOW_SOL) / burn);
+  const status = sol <= KEEPER_LOW_SOL ? "low" : runwayH !== null && runwayH < 12 ? "warn" : burn === null ? "measuring" : "ok";
+  const lv = LEVELS[level];
+  const body = {
+    address: keeper.publicKey.toBase58(),
+    sol: Math.round(sol * 1e6) / 1e6,
+    lowSol: KEEPER_LOW_SOL,
+    burnSolPerHour: burn === null ? null : Math.round(burn * 1e6) / 1e6,
+    baseBurnSolPerHour: Math.round(baseBurnSolH * 1e6) / 1e6,
+    eventCostSol: Math.round(eventCostSol * 1e6) / 1e6,
+    runwayHours: runwayH === null ? null : Math.round(runwayH * 10) / 10,
+    runwayUntil: new Date(RUNWAY_UNTIL * 1000).toISOString(),
+    cadence: { level, flashEveryMinDay: lv.flashDay, flashEveryMinNight: lv.flashNight, nightUtc: `${NIGHT_FROM_H}:00-${NIGHT_TO_H}:00`, hourlyAtNight: lv.hourlyAtNight, eventsPerDay: Math.round(eventsPerDay(lv)), why: levelWhy },
+    status,
+    method: "burn = drop in the keeper's balance over the last 3 hours; runway = (balance − 0.1 SOL) / burn. Event rent (no close_event) is most of it, so the cadence level is chosen hourly to last until runwayUntil.",
+    history: keeperHist.filter((_, i, a) => i % Math.max(1, Math.floor(a.length / 150)) === 0 || i === a.length - 1),
+    updatedAt: t,
+  };
+  if (status === "warn" || status === "low") log(`keeper ${status}: ${body.runwayHours ?? "?"} h of SOL left at ${body.burnSolPerHour} SOL/h`);
+  await commit([{ col: "iff_meta", id: "keeper", data: { json: JSON.stringify(body), sol: body.sol, burnSolPerHour: body.burnSolPerHour, runwayHours: body.runwayHours, status, level, updatedAt: t } }]);
+}
+
 // ------------------------------------------------------------------ main
 
 async function mainLoop() {
@@ -720,13 +946,17 @@ async function mainLoop() {
       watch = evs.filter((e) => e.a.kind === KIND.ORACLE && e.a.status === STATUS.OPEN).map((e) => ({ id: e.id, ts: Number(big(e.a.resolveTs)), asset: e.a.condAsset as number }));
       await resolveDue(evs);
       await landResolved(evs);
-      if (CREATE_EVENTS) await createRolling(evs);
+      if (CREATE_EVENTS) {
+        if (levelHour !== Math.floor(nowS() / 3600)) chooseLevel(nowS(), (await conn.getBalance(keeper.publicKey, "confirmed")) / 1e9);
+        await createRolling(evs);
+      }
       await reclaim(evs);
       if (relayer && Date.now() - lastRent > 10 * 60_000) {
         lastRent = Date.now();
         await loadRelayerDoc().catch(() => {});
         await sweepSponsoredRent(evs).catch((e) => log("sweep_rent", errMsg(e)));
         await relayerRunway().catch((e) => log("relayer runway", errMsg(e)));
+        await keeperRunway().catch((e) => log("keeper runway", errMsg(e)));
       }
       if (Date.now() - lastLiq > 15_000) {
         lastLiq = Date.now();
