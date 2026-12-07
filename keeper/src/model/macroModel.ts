@@ -50,7 +50,11 @@ export function macroImpact(spec: MacroSpec, assets: number[], sides: Record<str
     outcome:
       spec.kind === "fomc"
         ? { yes: "hike", no: "hold or cut, mixed by the reference odds", split: "actual decision at each scheduled FOMC meeting since 2018" }
-        : { yes: `first print ≥ ${spec.threshold!.toFixed(1)}%`, no: `first print < ${spec.threshold!.toFixed(1)}%`, split: "first-published CPI-U m/m (SA) at each release since 2018" },
+        : {
+            yes: `first print ≥ ${spec.threshold!.toFixed(1)}%, the hot side: priced as a print hotter than the previous month's first print`,
+            no: `first print < ${spec.threshold!.toFixed(1)}%, the cool side: priced as a print the same as or cooler than the previous month's`,
+            split: "first-published CPI-U m/m (SA) at each release since 2018 against the previous release's first print (a surprise proxy: consensus forecasts are not public). The literal split by the threshold is under robustness.",
+          },
     assets: {},
   };
   for (const a of assets) {
@@ -64,11 +68,13 @@ export function macroImpact(spec: MacroSpec, assets: number[], sides: Record<str
       const w = wHold + wCut;
       mNo = w > 0 ? ((buckets.hold?.shrunk ?? 0) * wHold + (buckets.cut?.shrunk ?? 0) * wCut) / w : buckets.hold?.shrunk ?? 0;
     } else {
+      // YES (a print at or above the threshold) is the hot side, NO the cool side. What moves prices is the surprise, so
+      // the buckets are hotter vs same-or-cooler than the previous month's first print.
       const thr = spec.threshold!;
-      buckets = bucketsFor<CpiRow>(d.cpi, sym, (r) => (r.momFirstPrint >= thr - 1e-9 ? "yes" : "no"), (r) => r.release, (r) => r.moves);
-      mYes = buckets.yes?.shrunk ?? 0;
-      mNo = buckets.no?.shrunk ?? 0;
-      (out.robustness ??= {})[sym] = bucketsFor<CpiRow>(d.cpi, sym, (r) => r.vsPrior, (r) => r.release, (r) => r.moves);
+      buckets = bucketsFor<CpiRow>(d.cpi, sym, (r) => (r.vsPrior === null ? null : r.vsPrior === "hotter" ? "hotter" : "same_or_cooler"), (r) => r.release, (r) => r.moves);
+      mYes = buckets.hotter?.shrunk ?? 0;
+      mNo = buckets.same_or_cooler?.shrunk ?? 0;
+      (out.robustness ??= {})[sym] = bucketsFor<CpiRow>(d.cpi, sym, (r) => (r.momFirstPrint >= thr - 1e-9 ? `at_or_above_${thr}` : `below_${thr}`), (r) => r.release, (r) => r.moves);
     }
     out.assets[a] = { buckets, mYes, mNo, delta: mYes - mNo };
   }
