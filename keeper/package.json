@@ -1,0 +1,13 @@
+{
+  "name": "if-only-keeper",
+  "version": "0.1.0",
+  "private": true,
+  "description": "If Only keeper, bots and indexer for the devnet program. Bundled with esbuild to single files for Node 22.",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

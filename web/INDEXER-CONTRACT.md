@@ -18,9 +18,33 @@ Accounts give the web app the present (balances, marks, pool reserves). The inde
 
 ## Transport
 
-The web server calls `${IFONLY_INDEXER_URL}` (no trailing slash) with plain `GET` requests and an 8 second timeout. Answer `200` with `content-type: application/json`. On error, answer a non-2xx status with `{ "error": "One plain sentence." }`. The browser never calls the indexer directly; it goes through `/api/indexer/*` on the web app.
+As built, there is no HTTP indexer service. The keeper's indexer (`iff/keeper/src/indexer.ts`, systemd `ifonly-indexer` on the GCP VM) writes every answer below **pre-aggregated into Firestore**. The web route `/api/indexer/*` (`app/api/indexer/[...path]/route.ts`) reads those documents through `lib/data/indexerFirestore.ts` and returns the response shapes below unchanged.
+- **Auth.** On Vercel the route uses OIDC → Google STS workload identity federation (`GCP_WIF_AUDIENCE`). Locally it uses gcloud.
+- **Switch.** The Firestore path is on when `IFONLY_FIRESTORE=1` or `GCP_WIF_AUDIENCE` is set and `IFONLY_INDEXER_URL` is unset.
+- **HTTP indexer.** If `IFONLY_INDEXER_URL` is set, the route proxies `GET ${IFONLY_INDEXER_URL}/{route}?…` with an 8 second timeout, as before. An HTTP indexer must answer `200` with `content-type: application/json`. On error it answers a non-2xx status with `{ "error": "One plain sentence." }`.
+- The browser never calls Firestore or the indexer directly.
 
 Empty results are `200` with an empty array, not `404`.
+
+### Firestore documents (project `project-5523359e-5941-4df4-998`, database `(default)`)
+
+Each document holds the response JSON as a string in a `json` field, plus `n` (the item count) and `updatedAt` (unix seconds). The indexer flushes changed documents every ~3 s.
+
+| Document | `json` holds | Route reads |
+|---|---|---|
+| `iff_activity/all` | `{ rows }`, newest 200 overall | `activity` with no filter |
+| `iff_activity/event_{id}` | `{ rows }`, newest 200 of the event | `activity?event=` |
+| `iff_activity/owner_{address}` | `{ rows }`, newest 200 of the wallet | `activity?owner=` (filtered by `event` if given) |
+| `iff_premium/{eventId}_{utcDayStart}` | `{ points }` of that UTC day | `premium`, one doc per day in range, downsampled to 1,500 |
+| `iff_candles/{eventId}_{world}_{market}_{interval}_{chunkStart}` | `{ candles }` | `candles`. Chunks: `1m` 1 day, `5m` 7 days, `1h` 60 days (chunk start = floor(t / size)·size). |
+| `iff_stats/hourly_{chunkStart}` | `{ points }`, hourly buckets of a 30-day chunk | `stats?bucket=1h` |
+| `iff_stats/daily` | `{ points }`, all daily buckets | `stats?bucket=1d` |
+| `iff_event_stats/all` | `{ rows }` | `event-stats` |
+| `iff_leaderboard/all` | `{ rows }`, top 200 by volume | `leaderboard` |
+| `iff_bots/all` | `{ rows }` | `bots` |
+| `iff_meta/indexer` | (plain fields) `updatedAt`, `processed`, `lastSig`, `events`, `activity` | health checks |
+
+The per-row `iff_*/{…}_{t}` collections named under each endpoint below were the original plan. They are **not** written; the documents in this table replace them.
 
 ## Endpoints
 
@@ -133,6 +157,25 @@ One row per event, lifetime totals.
 - `feesYes` / `feesNo` should match the Event account's `fees_total[0]` / `fees_total[1]` divided by 1e6; read them from the account when in doubt.
 - `traders` is distinct owners with a `Traded`, `Swapped`, `Split` or `Merged` in the event.
 - **Firestore:** `iff_event_stats/{eventId}`.
+
+### `GET /leaderboard?limit={n}` (added)
+
+Wallet leaderboard, lifetime. `limit` defaults to 100, max 200. Sorted by volume.
+
+```json
+{ "rows": [ { "owner": "9h6W…", "name": "Bridge arb bot", "bot": true, "volume": 12406.54, "trades": 9, "fees": 11.18, "pnl": -3.2, "liquidations": 0, "lands": 1, "events": 6, "lastT": 1796624547 } ] }
+```
+
+- `volume` is trade notional plus swap `amount_in`. `trades` counts trades plus swaps. `fees` is fees paid.
+- `pnl` is realised pnl from trades, liquidations (after the penalty) and landing nets. It does not include open uPnL.
+- `events` is the number of distinct events the wallet touched.
+- `bot` and `name` come from `iff_bots`. **Bots are automated wallets run by the team. The UI must label them as bots and should offer a "hide bots" filter.**
+
+### `GET /bots` (added)
+
+```json
+{ "rows": [ { "address": "7eXp…", "name": "Atlas MM bot", "style": "mm", "blurb": "Market maker: small two-sided swaps and branch quotes.", "bot": true } ] }
+```
 
 ## Which program events feed what
 

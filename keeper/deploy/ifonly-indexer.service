@@ -1,0 +1,25 @@
+# Installed by keeper/deploy/deploy.sh as /etc/systemd/system/ifonly-indexer.service
+[Unit]
+Description=If Only indexer (program logs to Firestore iff_* documents)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rohan
+WorkingDirectory=/home/rohan/ifonly
+Environment=NODE_ENV=production
+Environment=IFONLY_ENV=/home/rohan/ifonly/.env
+Environment=IFONLY_ROLE=indexer
+Environment="NODE_OPTIONS=--max-old-space-size=200 --no-deprecation"
+MemoryHigh=260M
+MemoryMax=320M
+ExecStart=/usr/bin/node /home/rohan/ifonly/dist/indexer.js
+Restart=always
+RestartSec=10
+TimeoutStopSec=20
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

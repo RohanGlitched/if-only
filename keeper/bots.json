@@ -1,0 +1,58 @@
+[
+  {
+    "address": "7eXpLGvUtTpW7s2apUJuAgHXjEYLKMTRaGxb4qCpbWP8",
+    "name": "Atlas MM bot",
+    "style": "mm",
+    "blurb": "Market maker: small two-sided swaps and branch quotes.",
+    "bot": true
+  },
+  {
+    "address": "9h6W5vnSb9YWL42wymsmzcEEx9YCfLeLyosogbhFDgHD",
+    "name": "Bridge arb bot",
+    "style": "arb",
+    "blurb": "Arbitrageur: keeps the perp-implied odds next to the pool odds.",
+    "bot": true
+  },
+  {
+    "address": "FfmZmowY99Fn4LPNQnrDyVvT1tywEzpopx6s2mRoTtQg",
+    "name": "Comet trend bot",
+    "style": "trend",
+    "blurb": "Momentum: leans with the last few minutes of price.",
+    "bot": true
+  },
+  {
+    "address": "CTJfNKjhmmJ57Mrc5LjDA6FK6u8MY4uefLKD7531cvTN",
+    "name": "Anchor value bot",
+    "style": "value",
+    "blurb": "Contrarian: fades short-term moves.",
+    "bot": true
+  },
+  {
+    "address": "DDumgaphzN8HCiY5RT3s5bEEk7oD5PV25RUuiSUf5KP",
+    "name": "Hawk macro bot",
+    "style": "macro",
+    "blurb": "Macro: expects tighter policy and thinks it hurts crypto.",
+    "bot": true
+  },
+  {
+    "address": "DEpWn9vwjtqzieX9CxT9yn3R6FkBFnCn3Tm1X92CTtye",
+    "name": "Dove macro bot",
+    "style": "macro",
+    "blurb": "Macro: expects easier policy and thinks it helps crypto.",
+    "bot": true
+  },
+  {
+    "address": "HTFcDCkgGC2hQefdjxV7JfJg9DEyqRTLXU9gwah45kN6",
+    "name": "Orbit lander bot",
+    "style": "lander",
+    "blurb": "Holds branch positions through resolution so they land in Reality.",
+    "bot": true
+  },
+  {
+    "address": "42BhbJbTSRmVj7zmxgufC36Q3KMnqPQNZUBZczfKujoj",
+    "name": "Flick scalper bot",
+    "style": "scalper",
+    "blurb": "Scalps the Reality perps.",
+    "bot": true
+  }
+]
