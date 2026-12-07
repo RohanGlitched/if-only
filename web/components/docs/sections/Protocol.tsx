@@ -1,0 +1,194 @@
+import { DocSection, FieldTable, H3, P, UL, LI, Note } from "../Layout";
+import { LiveParams } from "../LiveParams";
+import { C } from "../Code";
+
+const explorer = (a: string) => `https://explorer.solana.com/address/${a}?cluster=devnet`;
+
+function Seeds({ seeds }: { seeds: string }) {
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-2">
+      <span>PDA seeds</span>
+      <code className="rounded-[6px] border border-line bg-raised px-2 py-0.5 font-mono text-[12.5px] text-ink">{seeds}</code>
+    </div>
+  );
+}
+
+export function FeesSection() {
+  return (
+    <DocSection id="fees" title="Fees" lede="Four small fees, all booked inside the world where they are paid. Splitting and merging are free.">
+      <FieldTable
+        code={false}
+        nameLabel="Fee"
+        typeLabel="Rate"
+        fields={[
+          { name: "Branch taker fee", type: "6 bps", desc: "Of the notional of every branch perp trade, in that world's dollars." },
+          { name: "Swap fee", type: "30 bps", desc: "Of the input to a pm-AMM swap, in the input world's dollars." },
+          { name: "Landing fee", type: "2 bps", desc: "Of the winning-world balance moved into Reality when it lands." },
+          { name: "Split and merge", type: "Free", desc: "Moving between USDC and conditional dollars costs nothing." },
+          { name: "Liquidation penalty", type: "1%", desc: "Of the notional closed. It goes to the World Vault, and 20% of it goes to whoever called the liquidation." },
+        ]}
+      />
+      <H3 id="fee-split">Where fees go</H3>
+      <P>
+        Every fee is split three ways: 70% to the World Vault, the liquidity providers who take the other side of every trade; 20% to the protocol; and 10% to the event&apos;s creator. Fees are booked per world, so the fees earned in the
+        world that does not happen are void at resolution. That is why the stats page reports expected revenue, <C>p · fees_yes + (1 − p) · fees_no</C>, alongside fees booked.
+      </P>
+      <P>
+        Anyone can list an event by posting a bond in USDC and naming a resolution source. The bond is returned when the event resolves cleanly, and the creator earns 10% of the event&apos;s fees: this is how the catalogue grows across
+        crypto, macro, sports and elections.
+      </P>
+      <LiveParams />
+    </DocSection>
+  );
+}
+
+export function AccountsSection() {
+  return (
+    <DocSection
+      id="accounts"
+      title="Program accounts"
+      lede="All state lives in program-derived accounts. Amounts are 6-decimal integers; world index 0 is YES and 1 is NO."
+    >
+      <H3 id="acct-config">Config</H3>
+      <Seeds seeds='["config"]' />
+      <FieldTable
+        fields={[
+          { name: "admin, keeper", type: "Pubkey", desc: "Admin sets parameters; the keeper key may post fallback prices on local validators only." },
+          { name: "usdc_mint, vault_usdc", type: "Pubkey", desc: "The practice USDC mint and the vault's token account (PDA [\"vault_usdc\"])." },
+          { name: "protocol", type: "Pubkey", desc: "Collects the protocol share of fees." },
+          { name: "taker_fee_bps, swap_fee_bps, land_fee_bps", type: "u16", desc: "6, 30 and 2." },
+          { name: "fee_split", type: "[u16; 3]", desc: "Vault, protocol and creator shares: 70 / 20 / 10." },
+          { name: "im_bps, mm_bps, liq_penalty_bps", type: "u16", desc: "1000 (10x), 500 and 100." },
+          { name: "max_premium_bps", type: "u16", desc: "1500: no world may trade more than 15% from spot." },
+          { name: "bond_usdc", type: "u64", desc: "Bond for permissionless events." },
+        ]}
+      />
+      <H3 id="acct-oracle">Oracle</H3>
+      <Seeds seeds='["oracle", asset_id: u8]' />
+      <FieldTable
+        fields={[
+          { name: "asset_id, symbol", type: "u8, [u8; 8]", desc: "0 SOL, 1 BTC, 2 ETH." },
+          { name: "feed_id, pyth_account", type: "[u8; 32], Pubkey", desc: "The Pyth feed and its sponsored PriceUpdateV2 account." },
+          { name: "price, conf, publish_ts", type: "u64, u64, i64", desc: "The latest verified price, in 6 decimals." },
+          { name: "history", type: "ring of 128", desc: "The last 128 (ts, price) samples, used to resolve oracle events and to draw charts." },
+        ]}
+      />
+      <H3 id="acct-vault">Vault and LP positions</H3>
+      <Seeds seeds='["vault"] and ["lp", owner]' />
+      <FieldTable
+        fields={[
+          { name: "total_shares", type: "u128", desc: "LP shares outstanding." },
+          { name: "free_usdc, allocated", type: "u64", desc: "USDC not yet given to events, and USDC allocated to event escrows." },
+          { name: "fees_earned_yes/no", type: "u64", desc: "Aggregate fees earned in each world." },
+          { name: "pnl_realized", type: "i64", desc: "Realized profit or loss against traders." },
+          { name: "LpPosition.shares", type: "u128", desc: "An owner's shares. Share value is (free + allocated) / shares, updated when allocations are reclaimed." },
+        ]}
+      />
+      <H3 id="acct-event">Event</H3>
+      <Seeds seeds='["event", id: u64 le]' />
+      <FieldTable
+        fields={[
+          { name: "id, creator, question, category, source_url", type: "", desc: "What the event is and who listed it." },
+          { name: "kind", type: "u8", desc: "0 oracle condition (asset, ≥ or <, threshold), 1 manual resolver, 2 Reality." },
+          { name: "close_ts, resolve_ts", type: "i64", desc: "Trading in the worlds and the pool stops at close; resolution opens at resolve_ts." },
+          { name: "status, outcome", type: "u8", desc: "0 open, 1 resolved, 2 landed; outcome 0 YES or 1 NO." },
+          { name: "escrow, total_split", type: "PDA, u64", desc: "Token account [\"escrow\", id] that holds every split dollar." },
+          {
+            name: "markets[3]",
+            type: "Market",
+            desc: "Per market: asset_id, skew_scale, and per world skew, oi_long, oi_short, volume_usd and entry_sum (used for the vault's unrealised profit).",
+          },
+          { name: "vault_bal, protocol_bal, creator_bal", type: "[u64; 2]", desc: "Ledger balances in each world." },
+          { name: "pool_x, pool_y, pool_l0, pool_t0", type: "", desc: "pm-AMM reserves (YES$, NO$), starting liquidity and creation time." },
+          { name: "pool_volume, pool_fees_yes/no", type: "u64", desc: "Pool statistics." },
+          { name: "n_accounts, n_open, fees_total[2], trades", type: "", desc: "Event statistics. Landing the vault requires n_open to reach zero." },
+        ]}
+      />
+      <H3 id="acct-world">WorldAccount</H3>
+      <Seeds seeds='["acct", event_id: u64 le, owner]' />
+      <FieldTable
+        fields={[
+          { name: "owner, event_id", type: "", desc: "One account per trader per event. Reality is event 0." },
+          { name: "bal", type: "[i64; 2]", desc: "Conditional dollars in the YES and NO worlds." },
+          { name: "pos", type: "[[Pos; 3]; 2]", desc: "Positions by world and market. Pos is a signed size and an entry price." },
+          { name: "landed", type: "bool", desc: "Set once the winning world has moved to Reality." },
+          { name: "realized_pnl, fees_paid", type: "[i64; 2], u64", desc: "Running totals for the portfolio page." },
+        ]}
+      />
+    </DocSection>
+  );
+}
+
+export function InstructionsSection() {
+  return (
+    <DocSection id="instructions" title="Instructions" lede="What each instruction does, who can call it, and what the program checks before it changes anything.">
+      <FieldTable
+        code="name"
+        nameLabel="Instruction"
+        typeLabel="Who can call"
+        fields={[
+          { name: "split", type: "Owner", desc: "USDC in, one YES$ and one NO$ out per dollar. On a resolved event or Reality, only the winning world is credited." },
+          { name: "merge", type: "Owner", desc: "One of each back to one USDC. Checks margin in each world after the withdrawal." },
+          { name: "swap", type: "Owner", desc: "YES$ for NO$ or back through the pm-AMM, with min_out. Stops at close_ts. Checks margin in the paying world." },
+          { name: "trade", type: "Owner", desc: "Opens, adds, reduces or flips a branch perp. Checks oracle freshness (120 s), the premium cap, max slippage, initial margin and the vault solvency guard." },
+          { name: "liquidate", type: "Anyone", desc: "Closes a world's positions when its equity is below maintenance. Pays the penalty to the vault and a fifth of it to the caller." },
+          { name: "resolve_oracle", type: "Anyone", desc: "After resolve_ts: reads the first history sample in [resolve_ts, resolve_ts + 300] and compares it to the threshold." },
+          { name: "resolve_manual", type: "Resolver", desc: "After resolve_ts, by the resolver named at creation." },
+          { name: "land", type: "Anyone", desc: "Moves an owner's winning-world balance (minus 2 bps) and positions into their Reality account at entry prices." },
+          { name: "land_vault", type: "Anyone", desc: "Once every account has landed: moves the vault, protocol and creator balances and the escrow remainder to Reality." },
+          { name: "create_event", type: "Anyone", desc: "Lists an event with markets, a pool seeded at p0 and a vault allocation. Non-admins post the bond." },
+          { name: "open_account", type: "Owner", desc: "Creates the trader's WorldAccount for an event." },
+          { name: "vault_deposit, vault_withdraw", type: "LP", desc: "Mint or burn vault shares. Withdrawals draw only on free USDC." },
+          { name: "claim_fees, claim_bond", type: "Protocol, creator", desc: "Withdraw fee balances from Reality ledgers, and the creator's bond after a clean resolution." },
+          { name: "sample", type: "Anyone", desc: "Reads the Pyth account and appends to the oracle's history. The keeper calls it about every 10 s." },
+          { name: "quote_swap", type: "View", desc: "Returns the exact swap result at the current time, for simulation." },
+          { name: "init_config, set_params, init_oracle, set_oracle, vault_allocate, vault_reclaim, create_reality", type: "Admin", desc: "Setup and parameter changes." },
+          { name: "post_price", type: "Keeper", desc: "Fallback price source for local validators and tests. Disabled on devnet by config." },
+        ]}
+      />
+      <Note>
+        Every instruction that needs a price receives the Pyth account and reads it fresh, so there is no stored price to go stale between trades. If the update is older than 120 seconds, the instruction stops instead of using it.
+      </Note>
+    </DocSection>
+  );
+}
+
+const PYTH = [
+  { sym: "SOL", account: "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE", feed: "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d" },
+  { sym: "BTC", account: "4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo", feed: "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43" },
+  { sym: "ETH", account: "42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC", feed: "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace" },
+];
+
+export function OracleSection() {
+  return (
+    <DocSection id="oracle" title="Oracle" lede="Prices come from Pyth's sponsored price accounts on Solana devnet. No API key is involved.">
+      <div className="my-5 overflow-hidden rounded-[10px] border border-line bg-surface">
+        {PYTH.map((p) => (
+          <div key={p.sym} className="grid gap-1.5 border-b border-line px-4 py-3.5 last:border-b-0 md:grid-cols-[64px_1fr] md:gap-4">
+            <div className="text-sm font-medium text-ink">{p.sym}/USD</div>
+            <div className="min-w-0">
+              <a href={explorer(p.account)} target="_blank" rel="noreferrer" className="link font-mono text-[13px] break-all">
+                {p.account}
+              </a>
+              <div className="mt-1 font-mono text-[12px] break-all text-ink-3">feed {p.feed}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <UL>
+        <LI>
+          The accounts are <C>PriceUpdateV2</C> accounts owned by the Pyth receiver <C>rec5EKMG…LtFJ</C>. The program parses them by hand, requires full Wormhole verification, checks the owner and the feed id, and converts the price to 6
+          decimals using the exponent.
+        </LI>
+        <LI>A price older than 120 seconds is rejected.</LI>
+        <LI>
+          Each oracle keeps a ring buffer of the last 128 samples. A new sample is added when the publish time is more than 5 seconds after the last one, during any instruction that reads the price and through the permissionless{" "}
+          <C>sample</C> crank.
+        </LI>
+        <LI>
+          Oracle events resolve from that history: the first sample with a timestamp from <C>resolve_ts</C> to <C>resolve_ts + 300</C> decides the outcome. If the keeper is briefly away, anyone can call <C>sample</C> to fill the window.
+        </LI>
+      </UL>
+    </DocSection>
+  );
+}

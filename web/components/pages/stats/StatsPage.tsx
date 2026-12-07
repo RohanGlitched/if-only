@@ -1,0 +1,328 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { useData } from "@/components/data/DataProvider";
+import { EmptyState, Segmented, Term } from "@/components/ui/primitives";
+import { FEE_SPLIT } from "@/lib/math/perp";
+import { compactUsd, odds, usd } from "@/lib/format";
+import type { StatsPoint } from "@/lib/data/indexer";
+import { Figures, PageHeader, PageShell, PreviewNote, Section, TableSkeleton, useIndexed } from "../common";
+import { FeesChart, FeesLegend, VolumeChart } from "./charts";
+
+type Range = "48h" | "30d";
+
+const TIPS = {
+  volume: "Dollar value traded across both worlds of every event, the odds pools and Reality perps.",
+  feesYes: "Fees paid inside YES worlds. They count only for events where YES happens.",
+  feesNo: "Fees paid inside NO worlds. They count only for events where NO happens.",
+  feesReality: "Fees from Reality perps. Reality already happened, so these are final.",
+  expected: "p × fees in YES worlds + (1 − p) × fees in NO worlds, summed over events, plus Reality fees. This is the fee income the business expects to keep.",
+  creator: "Event creators earn 10% of their event's fees.",
+  protocol: "The protocol keeps 20% of fees. The World Vault keeps 70%.",
+  traders: "Wallets with an account in at least one event.",
+};
+
+export function StatsPage() {
+  const { views, snapshot, now } = useData();
+  const [range, setRange] = useState<Range>("48h");
+  const bucket = range === "48h" ? "1h" : "1d";
+  const span = range === "48h" ? 48 * 3600 : 30 * 86400;
+  const hourKey = Math.floor((now || 0) / 3600);
+  const { data: series, error } = useIndexed(
+    (ix) => (now ? ix.stats({ bucket, fromSec: now - span, toSec: now }) : Promise.resolve(null as unknown as StatsPoint[])),
+    [bucket, span, hourKey, !!now],
+    60_000,
+  );
+
+  const k = useMemo(() => {
+    const evs = views.filter((v) => v.event.id !== 0);
+    const reality = views.find((v) => v.event.id === 0);
+    const feesYes = evs.reduce((s, v) => s + v.feesYes, 0);
+    const feesNo = evs.reduce((s, v) => s + v.feesNo, 0);
+    const feesReality = reality?.feesYes ?? 0;
+    const expected = views.reduce((s, v) => s + v.expectedRevenue, 0);
+    const creator = evs.reduce((s, v) => s + v.creatorExpected, 0);
+    const volume = views.reduce((s, v) => s + v.volume, 0);
+    const traders = views.reduce((s, v) => s + v.event.stats.nAccounts, 0);
+    return { feesYes, feesNo, feesReality, expected, creator, protocol: expected * FEE_SPLIT.protocol, volume, traders, n: evs.length };
+  }, [views]);
+
+  const rows = useMemo(
+    () =>
+      views
+        .filter((v) => v.event.id !== 0)
+        .map((v) => ({ v, p: v.event.status === "open" ? (v.pAmm ?? 0.5) : v.event.outcome === 0 ? 1 : 0 }))
+        .sort((a, b) => b.v.expectedRevenue - a.v.expectedRevenue),
+    [views],
+  );
+
+  const seriesTotals = useMemo(() => {
+    if (!series) return null;
+    return series.reduce(
+      (a, p) => ({ fees: a.fees + p.feesReality + p.feesYes + p.feesNo, volume: a.volume + p.volume, trades: a.trades + p.trades }),
+      { fees: 0, volume: 0, trades: 0 },
+    );
+  }, [series]);
+
+  return (
+    <PageShell>
+      <PageHeader
+        title="Stats and revenue"
+        lede="How much trades, what it earns and who earns it. Fees are booked per world, so revenue is counted the way it will settle: weighted by the odds of each world."
+      />
+
+      <div className="mt-10">
+        {!snapshot ? (
+          <div className="skeleton h-[184px] rounded-[14px]" />
+        ) : (
+          <Figures
+            cols={4}
+            items={[
+              { label: <Term tip={TIPS.expected}>Expected revenue</Term>, value: <span className="num">{compactUsd(k.expected)}</span>, sub: "All fees, odds-weighted" },
+              { label: <Term tip={TIPS.volume}>Total volume</Term>, value: <span className="num">{compactUsd(k.volume)}</span>, sub: `${k.n} events and Reality` },
+              { label: <Term tip={TIPS.feesYes}>Fees in YES worlds</Term>, value: <span className="num">{compactUsd(k.feesYes)}</span>, sub: "Kept where YES happens" },
+              { label: <Term tip={TIPS.feesNo}>Fees in NO worlds</Term>, value: <span className="num">{compactUsd(k.feesNo)}</span>, sub: "Kept where NO happens" },
+              { label: <Term tip={TIPS.feesReality}>Fees in Reality</Term>, value: <span className="num">{compactUsd(k.feesReality)}</span>, sub: "Final" },
+              { label: <Term tip={TIPS.creator}>Creator earnings</Term>, value: <span className="num">{compactUsd(k.creator)}</span>, sub: "10% of event fees, expected" },
+              { label: <Term tip={TIPS.protocol}>Protocol share</Term>, value: <span className="num">{compactUsd(k.protocol)}</span>, sub: "20% of expected revenue" },
+              { label: <Term tip={TIPS.traders}>Trader accounts</Term>, value: <span className="num">{k.traders.toLocaleString("en-US")}</span>, sub: "Across all events" },
+            ]}
+          />
+        )}
+        <PreviewNote />
+      </div>
+
+      <Section
+        id="fees"
+        title="Fees by world"
+        lede="Fees booked in each period, stacked by where they were paid. Hover a column for the split."
+        aside={
+          <Segmented
+            label="Time range"
+            size="sm"
+            value={range}
+            onChange={setRange}
+            options={[
+              { value: "48h", label: "48 hours" },
+              { value: "30d", label: "30 days" },
+            ]}
+          />
+        }
+      >
+        <div className="rounded-[14px] border border-line bg-surface p-5 md:p-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <FeesLegend />
+            {seriesTotals && <div className="num text-xs text-ink-2">{usd(seriesTotals.fees, 0)} in this range</div>}
+          </div>
+          <div className="mt-5">
+            {series ? (
+              series.length ? (
+                <FeesChart points={series} bucket={bucket} />
+              ) : (
+                <EmptyState title="No fees in this range yet" body="Fees appear here as soon as the first trade settles." />
+              )
+            ) : error ? (
+              <EmptyState title="Fee history is not available right now" body={error} />
+            ) : (
+              <div className="skeleton h-[280px]" />
+            )}
+          </div>
+          {series && series.length > 0 && <SeriesTable points={series} bucket={bucket} />}
+        </div>
+      </Section>
+
+      <Section id="volume" title="Volume" lede="Dollar volume per period across events, odds pools and Reality.">
+        <div className="rounded-[14px] border border-line bg-surface p-5 md:p-6">
+          {seriesTotals && (
+            <div className="num mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+              <span className="text-ink">
+                {usd(seriesTotals.volume, 0)} <span className="text-ink-2">traded</span>
+              </span>
+              <span className="text-ink">
+                {seriesTotals.trades.toLocaleString("en-US")} <span className="text-ink-2">trades</span>
+              </span>
+            </div>
+          )}
+          {series ? series.length ? <VolumeChart points={series} bucket={bucket} /> : <EmptyState title="No volume in this range yet" /> : <div className="skeleton h-[220px]" />}
+        </div>
+      </Section>
+
+      <Section id="by-event" title="Revenue by event" lede="Each event's fees in both worlds, the odds today, and what it is expected to earn.">
+        <div className="overflow-hidden rounded-[14px] border border-line bg-surface">
+          <div className="hidden grid-cols-[minmax(0,1fr)_100px_100px_80px_120px_110px] gap-6 border-b border-line px-6 py-3 text-xs text-ink-2 lg:grid">
+            <span>Event</span>
+            <span className="text-right">Fees, YES</span>
+            <span className="text-right">Fees, NO</span>
+            <span className="text-right">Odds</span>
+            <span className="text-right">
+              <Term tip={TIPS.expected}>Expected</Term>
+            </span>
+            <span className="text-right">
+              <Term tip={TIPS.creator}>Creator</Term>
+            </span>
+          </div>
+          {!snapshot ? (
+            <TableSkeleton rows={6} />
+          ) : (
+            <ul>
+              {rows.map(({ v, p }) => {
+                const open = v.event.status === "open";
+                return (
+                  <li key={v.event.id} className="border-b border-line last:border-b-0">
+                    <Link
+                      href={`/trade/${v.event.id}`}
+                      className="grid gap-3 px-5 py-4 transition-colors hover:bg-raised/60 lg:grid-cols-[minmax(0,1fr)_100px_100px_80px_120px_110px] lg:items-center lg:gap-6 lg:px-6"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm text-ink lg:truncate">{v.event.question}</div>
+                        <div className="mt-0.5 text-xs text-ink-3">{open ? `${compactUsd(v.volume)} volume` : v.event.outcome === 0 ? "Resolved YES, YES fees kept" : "Resolved NO, NO fees kept"}</div>
+                      </div>
+                      <div className="num grid grid-cols-3 gap-3 text-sm sm:grid-cols-5 lg:contents">
+                        <Cell label="Fees, YES" v={usd(v.feesYes, 0)} dim={!open && v.event.outcome !== 0} dot="yes" />
+                        <Cell label="Fees, NO" v={usd(v.feesNo, 0)} dim={!open && v.event.outcome !== 1} dot="no" />
+                        <Cell label="Odds" v={open ? odds(p) : p === 1 ? "YES" : "NO"} />
+                        <Cell label="Expected" v={usd(v.expectedRevenue, 0)} strong />
+                        <Cell label="Creator" v={usd(v.creatorExpected, 2)} />
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </Section>
+
+      <Section id="why" title="Why revenue is weighted by odds" lede="A fee paid inside a world is paid in that world's dollars. If the world does not happen, those dollars, and the fee, are void.">
+        <WhyWeighted />
+      </Section>
+    </PageShell>
+  );
+}
+
+function Cell({ label, v, strong, dim, dot }: { label: string; v: string; strong?: boolean; dim?: boolean; dot?: "yes" | "no" }) {
+  return (
+    <div className="min-w-0 lg:text-right">
+      <div className="text-xs text-ink-3 lg:hidden">{label}</div>
+      <div className={`flex items-center gap-1.5 truncate lg:justify-end ${strong ? "font-semibold text-ink" : dim ? "text-ink-3 line-through decoration-[color:var(--line-2)]" : "text-ink"}`}>
+        {dot && <span className={`h-1.5 w-1.5 shrink-0 rounded-full lg:hidden ${dot === "yes" ? "bg-yes" : "bg-no"}`} aria-hidden="true" />}
+        {v}
+      </div>
+    </div>
+  );
+}
+
+function SeriesTable({ points, bucket }: { points: StatsPoint[]; bucket: "1h" | "1d" }) {
+  return (
+    <details className="mt-5 border-t border-line pt-4">
+      <summary className="cursor-pointer text-sm text-ink-2 hover:text-ink">Show as a table</summary>
+      <div className="scroll-quiet mt-3 max-h-[320px] overflow-auto">
+        <table className="num w-full text-sm">
+          <thead className="sticky top-0 bg-surface">
+            <tr className="text-left text-xs text-ink-2">
+              <th className="py-2 font-normal">{bucket === "1h" ? "Hour" : "Day"}</th>
+              <th className="py-2 text-right font-normal">YES worlds</th>
+              <th className="py-2 text-right font-normal">NO worlds</th>
+              <th className="py-2 text-right font-normal">Reality</th>
+              <th className="hidden py-2 text-right font-normal sm:table-cell">Volume</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[...points].reverse().map((p) => (
+              <tr key={p.t} className="border-t border-line">
+                <td className="py-2 text-ink-2">
+                  {new Date(p.t * 1000).toLocaleString("en-US", bucket === "1h" ? { month: "short", day: "numeric", hour: "2-digit", hour12: false } : { month: "short", day: "numeric" })}
+                </td>
+                <td className="py-2 text-right text-ink">{usd(p.feesYes, 2)}</td>
+                <td className="py-2 text-right text-ink">{usd(p.feesNo, 2)}</td>
+                <td className="py-2 text-right text-ink">{usd(p.feesReality, 2)}</td>
+                <td className="hidden py-2 text-right text-ink sm:table-cell">{compactUsd(p.volume)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
+function WhyWeighted() {
+  const [p, setP] = useState(0.6);
+  const [fy, setFy] = useState("1200");
+  const [fn, setFn] = useState("800");
+  const a = Number(fy) || 0;
+  const b = Number(fn) || 0;
+  const e = p * a + (1 - p) * b;
+  const inCls = "num h-10 w-full rounded-[10px] border border-line bg-raised px-3 text-sm text-ink outline-none focus-visible:border-line-2";
+  return (
+    <div className="grid gap-8 lg:grid-cols-[minmax(0,6fr)_minmax(0,6fr)] lg:gap-12">
+      <div className="flex flex-col gap-4 text-sm leading-[22px] text-ink-2 md:text-base md:leading-[26px]">
+        <p>
+          Traders in the YES world pay fees in YES dollars, and traders in the NO world pay in NO dollars. Both are booked as they happen. At resolution only one world becomes real, so only that world&apos;s fees turn into USDC.
+        </p>
+        <p>
+          Before an event resolves, the honest estimate of what the business earns is the probability-weighted sum. The odds pool supplies that probability live, so the number updates with every trade.
+        </p>
+        <p className="rounded-[10px] border border-line bg-surface px-4 py-3 font-mono text-[13px] text-ink">expected = p × fees_yes + (1 − p) × fees_no</p>
+        <p>
+          Volume in both worlds grows the expected number either way: the business earns whichever world happens.
+        </p>
+      </div>
+      <div className="rounded-[14px] border border-line bg-surface p-5 md:p-6">
+        <div className="text-sm font-medium text-ink">Try it</div>
+        <p className="mt-1 text-xs text-ink-3">An example with numbers you choose.</p>
+        <div className="mt-5 grid grid-cols-2 gap-4">
+          <label className="block text-xs text-ink-2">
+            <span className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-yes" aria-hidden="true" />
+              Fees in the YES world
+            </span>
+            <input inputMode="decimal" value={fy} onChange={(ev) => setFy(ev.target.value.replace(/[^0-9.]/g, ""))} className={`${inCls} mt-1.5`} />
+          </label>
+          <label className="block text-xs text-ink-2">
+            <span className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-no" aria-hidden="true" />
+              Fees in the NO world
+            </span>
+            <input inputMode="decimal" value={fn} onChange={(ev) => setFn(ev.target.value.replace(/[^0-9.]/g, ""))} className={`${inCls} mt-1.5`} />
+          </label>
+        </div>
+        <label htmlFor="why-p" className="mt-5 flex items-baseline justify-between text-xs text-ink-2">
+          <span>Odds of YES</span>
+          <span className="num text-sm text-ink">{odds(p)}</span>
+        </label>
+        <input
+          id="why-p"
+          type="range"
+          min={0}
+          max={100}
+          value={Math.round(p * 100)}
+          onChange={(ev) => setP(Number(ev.target.value) / 100)}
+          className="range mt-1"
+          style={{ ["--accent" as string]: "var(--yes)", ["--fill" as string]: `${p * 100}%` }}
+        />
+        <dl className="num mt-5 flex flex-col gap-2 border-t border-line pt-4 text-sm">
+          <div className="flex justify-between">
+            <dt className="text-ink-2">If YES happens</dt>
+            <dd className="text-ink">{usd(a, 2)}</dd>
+          </div>
+          <div className="flex justify-between">
+            <dt className="text-ink-2">If NO happens</dt>
+            <dd className="text-ink">{usd(b, 2)}</dd>
+          </div>
+          <div className="flex justify-between">
+            <dt className="font-medium text-ink">Expected revenue</dt>
+            <dd className="text-base font-semibold text-ink">{usd(e, 2)}</dd>
+          </div>
+          <div className="flex justify-between text-xs">
+            <dt className="text-ink-3">Vault 70%, protocol 20%, creator 10%</dt>
+            <dd className="text-ink-2">
+              {usd(e * FEE_SPLIT.vault, 2)}, {usd(e * FEE_SPLIT.protocol, 2)}, {usd(e * FEE_SPLIT.creator, 2)}
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+  );
+}

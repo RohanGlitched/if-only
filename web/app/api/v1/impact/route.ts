@@ -1,0 +1,59 @@
+/**
+ * Event Impact API, compact form: what each open event is worth to each market right now.
+ * impact_usd = C_yes - C_no. Implied odds two ways: p_amm (pm-AMM pool) and p_perp = (S - C_no) / (C_yes - C_no).
+ */
+import { CORS, deriveAll, serverSnapshot } from "@/lib/server/data";
+import { clientIp, json } from "@/lib/server/env";
+import { allow } from "@/lib/server/rateLimit";
+
+export const dynamic = "force-dynamic";
+
+const r6 = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? null : Math.round(v * 1e6) / 1e6);
+
+function summary(impact: number, symbol: string): string {
+  const amt = Math.abs(impact).toFixed(2);
+  return impact >= 0 ? `The market prices YES at +${amt} USD on ${symbol} versus NO.` : `The market prices YES at -${amt} USD on ${symbol} versus NO.`;
+}
+
+export async function GET(req: Request) {
+  if (!allow(`v1:${clientIp(req)}`, 60, 2)) return json({ error: "Too many requests. Wait a few seconds." }, 429, CORS);
+  try {
+    const q = new URL(req.url).searchParams;
+    const evParam = q.get("event");
+    const evId = evParam === null ? null : Number(evParam);
+    if (evId !== null && (!Number.isInteger(evId) || evId < 0)) return json({ error: "Pass a whole-number event id, for example ?event=1." }, 400, CORS);
+    const snap = await serverSnapshot();
+    const rows = deriveAll(snap)
+      .filter((v) => v.event.kind !== "reality" && (evId === null ? v.event.status === "open" : v.event.id === evId))
+      .flatMap((v) =>
+        v.markets.map((m) => ({
+          event_id: v.event.id,
+          question: v.event.question,
+          status: v.event.status,
+          resolve_ts: v.event.resolveTs,
+          symbol: m.symbol,
+          spot: r6(m.spot),
+          c_yes: r6(m.cYes),
+          c_no: r6(m.cNo),
+          impact_usd: r6(m.impact),
+          impact_pct: r6(m.impactPct * 100),
+          p_amm: r6(v.pAmm),
+          p_perp: r6(m.pPerp),
+          gap: m.pPerp != null && v.pAmm != null ? r6(m.pPerp - v.pAmm) : null,
+          summary: summary(m.impact, m.symbol),
+        })),
+      );
+    if (evId !== null && rows.length === 0) return json({ error: `There is no event ${evId} with markets.` }, 404, CORS);
+    return json(
+      { data: snap.mode === "chain" ? "live" : "preview", generated_at: snap.now, slot: snap.slot ?? null, count: rows.length, impact: rows },
+      200,
+      { ...CORS, "cache-control": "public, s-maxage=3, stale-while-revalidate=15" },
+    );
+  } catch (e) {
+    return json({ error: e instanceof Error ? e.message : "Could not compute impact right now." }, 503, CORS);
+  }
+}
+
+export function OPTIONS() {
+  return new Response(null, { status: 204, headers: CORS });
+}

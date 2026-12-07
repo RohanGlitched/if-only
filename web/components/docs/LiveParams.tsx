@@ -1,0 +1,39 @@
+"use client";
+
+import { useData } from "@/components/data/DataProvider";
+import { usd } from "@/lib/format";
+
+/** The parameters the program is running with right now, read from the Config account. */
+export function LiveParams() {
+  const { snapshot, mode } = useData();
+  const c = snapshot?.config;
+  const rows: [string, string][] = c
+    ? [
+        ["Branch taker fee", `${c.takerFeeBps} bps`],
+        ["Swap fee", `${c.swapFeeBps} bps`],
+        ["Landing fee", `${c.landFeeBps} bps`],
+        ["Fee split", `${c.feeSplit.vault} / ${c.feeSplit.protocol} / ${c.feeSplit.creator}`],
+        ["Initial margin", `${c.imBps / 100}% (${Math.round(10_000 / c.imBps)}x)`],
+        ["Maintenance margin", `${c.mmBps / 100}%`],
+        ["Liquidation penalty", `${c.liqPenaltyBps / 100}%`],
+        ["Premium cap", `${c.maxPremiumBps / 100}%`],
+        ["Event bond", usd(c.bondUsdc, 0)],
+      ]
+    : [];
+  return (
+    <div className="my-6 min-w-0 overflow-hidden rounded-[10px] border border-line bg-surface">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-4 py-2.5">
+        <span className="text-sm font-medium text-ink">Parameters in force</span>
+        <span className="text-xs text-ink-2">{mode === "mock" ? "Preview data" : "Read from the Config account on devnet"}</span>
+      </div>
+      <dl className="grid sm:grid-cols-3">
+        {(rows.length ? rows : Array.from({ length: 9 }, () => ["", ""] as [string, string])).map(([k, v], i) => (
+          <div key={i} className="border-b border-line px-4 py-3 sm:border-r sm:[&:nth-child(3n)]:border-r-0 sm:[&:nth-last-child(-n+3)]:border-b-0 max-sm:last:border-b-0">
+            <dt className="text-xs text-ink-2">{k || <span className="skeleton block h-3 w-20" />}</dt>
+            <dd className="num mt-1 text-sm font-medium text-ink">{v || <span className="skeleton block h-4 w-14" />}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}

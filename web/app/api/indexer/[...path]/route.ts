@@ -1,0 +1,79 @@
+/**
+ * Browser-facing indexer proxy (/api/indexer/premium, /activity, /candles, /stats, /event-stats).
+ * Live: forwards to IFONLY_INDEXER_URL. Preview mode or no indexer: answers from the preview simulator
+ * and says so in the x-ifonly-data header.
+ */
+import { dataMode } from "@/lib/data/source";
+import { mockActivity, mockCandles, mockEventStats, mockPremiumSeries, mockStats } from "@/lib/data/mock";
+import { indexerUrl } from "@/lib/data/serverIndexer";
+import { clientIp, json } from "@/lib/server/env";
+import { allow } from "@/lib/server/rateLimit";
+
+export const dynamic = "force-dynamic";
+
+const ROUTES = new Set(["premium", "activity", "candles", "stats", "event-stats"]);
+const MAX_SPAN = 31 * 86400;
+
+function int(v: string | null, d: number): number {
+  const n = Number(v);
+  return Number.isFinite(n) && v !== null && v !== "" ? Math.floor(n) : d;
+}
+
+export async function GET(req: Request, { params }: { params: Promise<{ path: string[] }> }) {
+  const { path } = await params;
+  const route = (path ?? []).join("/");
+  if (!ROUTES.has(route)) return json({ error: "Unknown indexer route. Use premium, activity, candles, stats or event-stats." }, 404);
+  if (!allow(`idx:${clientIp(req)}`, 60, 4)) return json({ error: "Too many requests. Wait a few seconds." }, 429);
+  const url = new URL(req.url);
+  const q = url.searchParams;
+  const base = indexerUrl();
+
+  if (dataMode() === "chain" && base) {
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 8000);
+      const res = await fetch(`${base}/${route}${url.search}`, { cache: "no-store", signal: ctl.signal });
+      clearTimeout(timer);
+      const body = await res.text();
+      return new Response(body, {
+        status: res.status,
+        headers: { "content-type": "application/json", "cache-control": "public, s-maxage=5, stale-while-revalidate=30", "x-ifonly-data": "live" },
+      });
+    } catch {
+      return json({ error: "The indexer did not answer. History will fill in shortly." }, 503);
+    }
+  }
+  if (dataMode() === "chain" && !base) {
+    return json({ error: "The indexer is not configured on this server yet." }, 503);
+  }
+
+  // preview simulator
+  const now = Math.floor(Date.now() / 1000);
+  const to = Math.min(int(q.get("to"), now), now);
+  const from = Math.max(int(q.get("from"), to - 6 * 3600), to - MAX_SPAN);
+  const H = { "cache-control": "no-store", "x-ifonly-data": "preview" };
+  try {
+    switch (route) {
+      case "premium":
+        return json({ points: mockPremiumSeries(int(q.get("event"), 1), from, to, Math.max(60, Math.round((to - from) / 720))) }, 200, H);
+      case "activity": {
+        const ev = q.get("event");
+        return json({ rows: mockActivity({ eventId: ev === null ? undefined : int(ev, 0), owner: q.get("owner") ?? undefined, limit: Math.min(200, int(q.get("limit"), 50)) }) }, 200, H);
+      }
+      case "candles": {
+        const interval = (["1m", "5m", "1h"].includes(q.get("interval") ?? "") ? q.get("interval") : "5m") as "1m" | "5m" | "1h";
+        return json(
+          { candles: mockCandles({ eventId: int(q.get("event"), 1), world: int(q.get("world"), 0) === 1 ? 1 : 0, marketIdx: int(q.get("market"), 0), interval, fromSec: from, toSec: to }) },
+          200,
+          H,
+        );
+      }
+      case "stats":
+        return json({ points: mockStats(q.get("bucket") === "1h" ? "1h" : "1d", Math.max(from, to - 60 * 86400), to) }, 200, H);
+      default:
+        return json({ rows: mockEventStats(now) }, 200, H);
+    }
+  } catch {
+    return json({ error: "Could not build that series." }, 500);
+  }
+}
