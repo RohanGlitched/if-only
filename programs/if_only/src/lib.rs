@@ -38,6 +38,11 @@ pub mod if_only {
         admin::handle_set_params(ctx, args)
     }
 
+    /// Admin: v2 risk guards (oracle freshness for risk-increasing actions, keeper limits, resolver allowlist).
+    pub fn set_guards(ctx: Context<SetParams>, args: GuardsArgs) -> Result<()> {
+        admin::handle_set_guards(ctx, args)
+    }
+
     pub fn init_oracle(ctx: Context<InitOracle>, asset_id: u8, symbol: [u8; 8], feed_id: [u8; 32], source: u8) -> Result<()> {
         admin::handle_init_oracle(ctx, asset_id, symbol, feed_id, source)
     }
@@ -88,6 +93,7 @@ pub mod if_only {
         lifecycle::handle_open_account(ctx)
     }
 
+    /// Remaining account 0: the Pyth PriceUpdateV2 with prev_publish_time < resolve_ts <= publish_time.
     pub fn resolve_oracle(ctx: Context<ResolveOracle>) -> Result<()> {
         lifecycle::handle_resolve_oracle(ctx)
     }
@@ -102,6 +108,14 @@ pub mod if_only {
 
     pub fn claim_bond(ctx: Context<ClaimBond>) -> Result<()> {
         lifecycle::handle_claim_bond(ctx)
+    }
+
+    pub fn slash_bond(ctx: Context<SlashBond>) -> Result<()> {
+        lifecycle::handle_slash_bond(ctx)
+    }
+
+    pub fn close_account(ctx: Context<CloseWorldAccount>) -> Result<()> {
+        lifecycle::handle_close_account(ctx)
     }
 
     // ------------------------------------------------------------ trading
@@ -138,7 +152,8 @@ pub mod if_only {
 
     // ------------------------------------------------------------ landing
 
-    pub fn land(ctx: Context<Land>) -> Result<()> {
+    /// Remaining accounts (when positions move): Reality's price accounts.
+    pub fn land<'info>(ctx: Context<'_, '_, 'info, 'info, Land<'info>>) -> Result<()> {
         land::handle_land(ctx)
     }
 

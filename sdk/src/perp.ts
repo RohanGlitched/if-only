@@ -127,56 +127,89 @@ export function quoteFill(event: EventLike, w: number, m: number, q: bigint, pri
 }
 
 export type WorldRisk = {
+  /** Equity at the price that closes each position now (fill for −size at the current skew): what it can realise. */
   equity: bigint;
+  /** Equity at the oracle price (no skew). Liquidation uses this, so nobody can trade someone into liquidation. */
+  equityOracle: bigint;
+  /** IM and MM on the oracle notional. */
   im: bigint;
   mm: bigint;
+  /** Price impact of closing everything from zero skew: Σ notional·|size|/(2·skew_scale). Added to MM. */
+  impact: bigint;
   bal: bigint;
+  /** equity − bal (exit valuation). */
   upnl: bigint;
+  /** Oracle notional. */
   notional: bigint;
   /** notional / equity (0 if flat). */
   leverage: number;
-  /** equity − IM: what can still be withdrawn or used. */
+  /** Margin headroom: min(equity − IM, equityOracle − impact − IM). Negative = risk-increasing actions fail. */
   free: bigint;
+  /** equityOracle < MM + impact, as the program's liquidate. */
   liquidatable: boolean;
 };
 
-/** Equity and margin of an account in world `w`, exactly as the program computes them. */
+/** Exit price of a position of `size` in a market with `skew`: the fill for −size. */
+export function exitPrice(price: bigint, skew: bigint, size: bigint, skewScale: bigint): bigint {
+  return fillPrice(price, skew, -size, skewScale);
+}
+
+/** Equity and margin of an account in world `w`, exactly as the program computes them (perp.rs world_risk, margin_ok, liquidatable). */
 export function worldRisk(event: EventLike, acct: AcctLike, w: number, prices: Prices, cfg: ConfigLike): WorldRisk {
   const { im: imBps, mm: mmBps } = marginBps(event, cfg);
   const bal = big(acct.bal[w]);
-  let upnl = 0n;
-  let im = 0n;
-  let mm = 0n;
+  let upExit = 0n;
+  let upOr = 0n;
+  let imOr = 0n;
+  let mmOr = 0n;
+  let impact = 0n;
   let tot = 0n;
   for (let m = 0; m < event.nMarkets; m++) {
     const size = big(acct.pos[w][m].size);
     if (size === 0n) continue;
     const entry = big(acct.pos[w][m].entry);
-    const mk = marketMark(event, w, m, prices);
-    upnl += divFloor(size * (mk - entry), ONE);
-    const n = notional(size, mk);
-    tot += n;
-    im += (n * BigInt(imBps)) / BPS;
-    mm += (n * BigInt(mmBps)) / BPS;
+    const mk = event.markets[m];
+    const ss = big(mk.skewScale);
+    const S = prices[m];
+    const ex = exitPrice(S, big(mk.worlds[w].skew), size, ss);
+    upExit += divFloor(size * (ex - entry), ONE);
+    upOr += divFloor(size * (S - entry), ONE);
+    const nOr = notional(size, S);
+    tot += nOr;
+    imOr += (nOr * BigInt(imBps)) / BPS;
+    mmOr += (nOr * BigInt(mmBps)) / BPS;
+    impact += (nOr * abs(size)) / (2n * ss);
   }
-  const equity = bal + upnl;
+  const equity = bal + upExit;
+  const equityOracle = bal + upOr;
   const hasPos = tot > 0n;
+  const a = equity - imOr;
+  const b = equityOracle - impact - imOr;
   return {
     equity,
-    im,
-    mm,
+    equityOracle,
+    im: imOr,
+    mm: mmOr,
+    impact,
     bal,
-    upnl,
+    upnl: upExit,
     notional: tot,
     leverage: hasPos && equity > 0n ? Number(tot) / Number(equity) : 0,
-    free: equity - im,
-    liquidatable: hasPos && equity < mm,
+    free: hasPos ? (a < b ? a : b) : bal,
+    liquidatable: hasPos && equityOracle < mmOr + impact,
   };
 }
 
+/** True if a risk-increasing action leaves world `w` within initial margin (the program's margin_ok). */
+export function marginOk(event: EventLike, acct: AcctLike, w: number, prices: Prices, cfg: ConfigLike): boolean {
+  const r = worldRisk(event, acct, w, prices, cfg);
+  return r.notional === 0n || r.free >= 0n;
+}
+
 /**
- * Oracle price of market `m` at which the account's world-`w` equity hits maintenance, holding the
- * other markets' prices and all skews fixed. Null if flat or no positive solution.
+ * Oracle price of market `m` at which the account's world-`w` position becomes liquidatable, holding the
+ * other markets' prices fixed. Liquidation is valued at the oracle price, so skew does not enter.
+ * Null if flat or no positive solution.
  */
 export function liquidationPrice(event: EventLike, acct: AcctLike, w: number, m: number, prices: Prices, cfg: ConfigLike): number | null {
   const size = Number(big(acct.pos[w][m].size));
@@ -184,36 +217,38 @@ export function liquidationPrice(event: EventLike, acct: AcctLike, w: number, m:
   const { mm: mmBps } = marginBps(event, cfg);
   const mmr = mmBps / 10_000;
   let other = 0;
-  let otherMm = 0;
+  let otherReq = 0;
   for (let k = 0; k < event.nMarkets; k++) {
     if (k === m) continue;
     const s = Number(big(acct.pos[w][k].size));
     if (s === 0) continue;
-    const mk = Number(marketMark(event, w, k, prices));
-    other += (s * (mk - Number(big(acct.pos[w][k].entry)))) / 1e6;
-    otherMm += ((Math.abs(s) * mk) / 1e6) * mmr;
+    const S = Number(prices[k]);
+    const n = (Math.abs(s) * S) / 1e6;
+    other += (s * (S - Number(big(acct.pos[w][k].entry)))) / 1e6;
+    otherReq += n * mmr + (n * Math.abs(s)) / (2 * Number(big(event.markets[k].skewScale)));
   }
   const bal = Number(big(acct.bal[w]));
   const entry = Number(big(acct.pos[w][m].entry));
-  // bal + other + size(M − entry)/1e6 = otherMm + |size|·M·mmr/1e6, solve for the mark M.
-  const denom = size - Math.abs(size) * mmr;
+  const ss = Number(big(event.markets[m].skewScale));
+  // bal + other + size(S − entry)/1e6 = otherReq + |size|·S/1e6 · (mmr + |size|/(2·ss)), solve for S.
+  const k = (Math.abs(size) / 1e6) * (mmr + Math.abs(size) / (2 * ss));
+  const denom = size / 1e6 - k;
   if (denom === 0) return null;
-  const M = ((otherMm - bal - other) * 1e6 + size * entry) / denom;
-  const mk = event.markets[m];
-  const onePlusPrem = 1 + Number(big(mk.worlds[w].skew)) / Number(big(mk.skewScale));
-  const S = M / onePlusPrem;
+  const S = (otherReq - bal - other + (size * entry) / 1e6) / denom;
   return S > 0 ? S : null;
 }
 
-/** Aggregate trader uPnL in world `w` (positive = owed by the world vault). */
+/** Aggregate trader uPnL in world `w` at the price that closes the whole net skew (positive = owed by the world vault). */
 export function tradersUpnl(event: EventLike, w: number, prices: Prices): bigint {
   let total = 0n;
   for (let m = 0; m < event.nMarkets; m++) {
-    const mw = event.markets[m].worlds[w];
+    const mk = event.markets[m];
+    const mw = mk.worlds[w];
     const skew = big(mw.skew);
     const es = big(mw.entrySum);
     if (skew === 0n && es === 0n) continue;
-    total += divFloor(skew * marketMark(event, w, m, prices) - es, ONE);
+    const px = fillPrice(prices[m], skew, -skew, big(mk.skewScale));
+    total += divFloor(skew * px - es, ONE);
   }
   return total;
 }

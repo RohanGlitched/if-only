@@ -4,12 +4,14 @@ use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
 use crate::errors::IfOnlyError;
 use crate::events::*;
 use crate::oracle;
-use crate::perp;
+use crate::perp::{self, u2i};
 use crate::state::*;
-use crate::util::{now, pull, push};
+use crate::util::{check_token_delta, now, pull, push};
 
+/// free + allocated (book cost) + the expected pnl of events resolved but not landed yet, floored at 0.
 fn book_value(v: &Vault) -> u64 {
-    v.free_usdc.saturating_add(v.allocated)
+    let b = v.free_usdc as i128 + v.allocated as i128 + v.pending_pnl as i128;
+    b.clamp(0, u64::MAX as i128) as u64
 }
 
 #[derive(Accounts)]
@@ -41,11 +43,14 @@ pub struct VaultDeposit<'info> {
 
 pub fn handle_vault_deposit(ctx: Context<VaultDeposit>, usdc: u64) -> Result<()> {
     require!(usdc > 0, IfOnlyError::ZeroAmount);
+    let t = now()?;
     let a = &ctx.accounts;
     pull(&a.owner_usdc, &a.vault_usdc, &a.owner, &a.usdc_mint, &a.token_program, usdc)?;
     let v = &mut ctx.accounts.vault;
     let book = book_value(v);
-    let shares: u128 = if v.total_shares == 0 || book == 0 {
+    // Shares outstanding with no book value behind them would make a deposit a gift to existing LPs.
+    require!(!(book == 0 && v.total_shares > 0), IfOnlyError::VaultBookEmpty);
+    let shares: u128 = if v.total_shares == 0 {
         usdc as u128
     } else {
         (usdc as u128).checked_mul(v.total_shares).ok_or(IfOnlyError::Overflow)? / book as u128
@@ -62,13 +67,14 @@ pub fn handle_vault_deposit(ctx: Context<VaultDeposit>, usdc: u64) -> Result<()>
     }
     lp.shares = lp.shares.checked_add(shares).ok_or(IfOnlyError::Overflow)?;
     lp.deposited = lp.deposited.saturating_add(usdc);
+    lp.last_deposit_ts = t;
     emit!(VaultDeposited {
         owner: lp.owner,
         usdc,
         shares,
         total_shares: v.total_shares,
         book_value: book_value(v),
-        ts: now()?
+        ts: t
     });
     Ok(())
 }
@@ -95,6 +101,7 @@ pub struct VaultWithdraw<'info> {
 pub fn handle_vault_withdraw(ctx: Context<VaultWithdraw>, shares: u128) -> Result<()> {
     require!(shares > 0, IfOnlyError::ZeroAmount);
     require!(ctx.accounts.lp.shares >= shares, IfOnlyError::InsufficientShares);
+    require!(now()? >= ctx.accounts.lp.last_deposit_ts.saturating_add(LP_LOCK), IfOnlyError::LpLocked);
     let v = &mut ctx.accounts.vault;
     let book = book_value(v);
     let usdc = u64::try_from(shares.checked_mul(book as u128).ok_or(IfOnlyError::Overflow)? / v.total_shares)
@@ -137,6 +144,10 @@ pub struct VaultAllocate<'info> {
 pub fn handle_vault_allocate(ctx: Context<VaultAllocate>, amount: u64) -> Result<()> {
     require!(amount > 0, IfOnlyError::ZeroAmount);
     require!(ctx.accounts.event.status != STATUS_LANDED, IfOnlyError::EventLanded);
+    require!(!ctx.accounts.event.creator_funded, IfOnlyError::CreatorFundedEvent);
+    let amt = u2i(amount)?;
+    let escrow_before = ctx.accounts.escrow.amount;
+    let before = perp::snap(&ctx.accounts.event, &[]);
     {
         let v = &mut ctx.accounts.vault;
         require!(v.free_usdc >= amount, IfOnlyError::VaultInsufficientFree);
@@ -147,16 +158,21 @@ pub fn handle_vault_allocate(ctx: Context<VaultAllocate>, amount: u64) -> Result
         let e = &mut ctx.accounts.event;
         let worlds: &[usize] = if e.status == STATUS_OPEN { &[0, 1] } else { if e.outcome == 0 { &[0] } else { &[1] } };
         for &w in worlds {
-            e.vault_bal[w] = e.vault_bal[w].checked_add(amount as i64).ok_or(IfOnlyError::Overflow)?;
+            e.vault_bal[w] = e.vault_bal[w].checked_add(amt).ok_or(IfOnlyError::Overflow)?;
         }
         e.vault_alloc = e.vault_alloc.checked_add(amount).ok_or(IfOnlyError::Overflow)?;
         e.total_split = e.total_split.checked_add(amount).ok_or(IfOnlyError::Overflow)?;
+        perp::check_conservation(&before, e, &[], worlds)?;
     }
+    {
+        let a = &ctx.accounts;
+        push(&a.vault_usdc, &a.escrow, &a.config, &a.usdc_mint, &a.token_program, amount)?;
+    }
+    check_token_delta(&mut ctx.accounts.escrow, escrow_before, amount as i128)?;
     let a = &ctx.accounts;
-    push(&a.vault_usdc, &a.escrow, &a.config, &a.usdc_mint, &a.token_program, amount)?;
     emit!(VaultAllocated {
         event_id: a.event.id,
-        amount: amount as i64,
+        amount: amt,
         vault_bal_yes: a.event.vault_bal[0],
         vault_bal_no: a.event.vault_bal[1],
         free_usdc: a.vault.free_usdc,
@@ -172,29 +188,38 @@ pub fn handle_vault_allocate(ctx: Context<VaultAllocate>, amount: u64) -> Result
 pub fn handle_vault_reclaim<'info>(ctx: Context<'_, '_, 'info, 'info, VaultAllocate<'info>>, amount: u64) -> Result<()> {
     require!(amount > 0, IfOnlyError::ZeroAmount);
     let t = now()?;
+    let amt = u2i(amount)?;
+    let escrow_before = ctx.accounts.escrow.amount;
     {
         let e = &mut ctx.accounts.event;
         require!(e.status != STATUS_LANDED, IfOnlyError::EventLanded);
+        require!(!e.creator_funded, IfOnlyError::CreatorFundedEvent);
+        let before = perp::snap(e, &[]);
         let worlds: &[usize] = if e.status == STATUS_OPEN { &[0, 1] } else { if e.outcome == 0 { &[0] } else { &[1] } };
         let prices = oracle::load_prices(e, ctx.remaining_accounts, ctx.program_id, t, ctx.accounts.config.max_staleness)?;
         for &w in worlds {
-            require!(e.vault_bal[w] >= amount as i64, IfOnlyError::InsufficientBalance);
-            e.vault_bal[w] -= amount as i64;
-            require!(perp::vault_guard_ok(e, w, &prices)?, IfOnlyError::VaultGuard);
+            require!(e.vault_bal[w] >= amt, IfOnlyError::InsufficientBalance);
+            e.vault_bal[w] -= amt;
+            require!(perp::vault_guard_ok(e, w, &prices.px)?, IfOnlyError::VaultGuard);
         }
         e.total_split = e.total_split.checked_sub(amount).ok_or(IfOnlyError::InsufficientBalance)?;
+        perp::check_conservation(&before, e, &[], worlds)?;
         let dec = amount.min(e.vault_alloc);
         e.vault_alloc -= dec;
         let v = &mut ctx.accounts.vault;
         v.allocated = v.allocated.saturating_sub(dec);
         v.free_usdc = v.free_usdc.checked_add(amount).ok_or(IfOnlyError::Overflow)?;
-        v.pnl_realized = v.pnl_realized.saturating_add((amount - dec) as i64);
+        v.pnl_realized = v.pnl_realized.saturating_add(u2i(amount - dec)?);
     }
+    {
+        let a = &ctx.accounts;
+        push(&a.escrow, &a.vault_usdc, &a.config, &a.usdc_mint, &a.token_program, amount)?;
+    }
+    check_token_delta(&mut ctx.accounts.escrow, escrow_before, -(amount as i128))?;
     let a = &ctx.accounts;
-    push(&a.escrow, &a.vault_usdc, &a.config, &a.usdc_mint, &a.token_program, amount)?;
     emit!(VaultAllocated {
         event_id: a.event.id,
-        amount: -(amount as i64),
+        amount: -amt,
         vault_bal_yes: a.event.vault_bal[0],
         vault_bal_no: a.event.vault_bal[1],
         free_usdc: a.vault.free_usdc,

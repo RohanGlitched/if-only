@@ -235,3 +235,18 @@ pub struct BondClaimed {
     pub amount: u64,
     pub ts: i64,
 }
+
+#[event]
+pub struct BondSlashed {
+    pub event_id: u64,
+    pub creator: Pubkey,
+    pub amount: u64,
+    pub ts: i64,
+}
+
+#[event]
+pub struct AccountClosed {
+    pub event_id: u64,
+    pub owner: Pubkey,
+    pub ts: i64,
+}

@@ -169,6 +169,7 @@ export function solveG(target: number, start: number): number | null {
   let z = start > lo && start < hi ? start : 0.5 * (lo + hi);
   for (let i = 0; i < MAX_ITERS; i++) {
     const f = g(z) - target;
+    if (f === 0) return z;
     if (f < 0) lo = z;
     else hi = z;
     const d = cdf(z);
@@ -189,6 +190,7 @@ export function solveH(target: number, start: number): number | null {
   let z = start > lo && start < hi ? start : 0.5 * (lo + hi);
   for (let i = 0; i < MAX_ITERS; i++) {
     const f = h(z) - target;
+    if (f === 0) return z;
     if (f > 0) lo = z;
     else hi = z;
     const d = cdf(-z);
@@ -250,13 +252,14 @@ export type SwapResult = { out: bigint; x: bigint; y: bigint };
 /** dir 0: `delta` NO$ in, YES$ out. dir 1: `delta` YES$ in, NO$ out. Null if the swap is impossible. */
 export function swap(x: bigint, y: bigint, l: number, dir: 0 | 1, delta: bigint): SwapResult | null {
   if (!(l > 0) || x === 0n || y === 0n) return null;
+  if (!(Number(delta) / l <= 50)) return null;
   const u0 = (Number(y) - Number(x)) / l;
   if (dir === 0) {
     const y2 = y + delta;
     const z = solveG(Number(y2) / l, u0);
     if (z === null) return null;
     const x2 = Number(y2) - l * z;
-    if (!(x2 > 0)) return null;
+    if (!(x2 >= 1)) return null;
     const raw = Number(x) - x2;
     const out = raw > 0 ? f2u(raw) : 0n;
     if (out >= x) return null;
@@ -266,7 +269,7 @@ export function swap(x: bigint, y: bigint, l: number, dir: 0 | 1, delta: bigint)
     const z = solveH(Number(x2) / l, u0);
     if (z === null) return null;
     const y2 = Number(x2) + l * z;
-    if (!(y2 > 0)) return null;
+    if (!(y2 >= 1)) return null;
     const raw = Number(y) - y2;
     const out = raw > 0 ? f2u(raw) : 0n;
     if (out >= y) return null;
@@ -311,6 +314,8 @@ export function quoteSwap(pool: PoolLike, dir: 0 | 1, amountIn: bigint, swapFeeB
   if (x === 0n || y === 0n || amountIn <= 0n) return null;
   const lT = liquidityAt(pool.poolL0, Number(big(pool.poolT0)), Number(big(pool.resolveTs)), now);
   const d = decay(x, y, pool.poolLLast, lT);
+  // The program caps the input at MAX_SWAP_RESERVE_MULT x the (decayed) reserves.
+  if (amountIn > MAX_SWAP_RESERVE_MULT * (d.x + d.y)) return null;
   const fee = (amountIn * BigInt(swapFeeBps)) / 10_000n;
   const r = swap(d.x, d.y, d.l, dir, amountIn - fee);
   if (!r) return null;
@@ -324,6 +329,22 @@ export function quoteSwap(pool: PoolLike, dir: 0 | 1, amountIn: bigint, swapFeeB
     poolL: d.l,
     avgPrice: r.out > 0n ? Number(amountIn) / Number(r.out) : Infinity,
   };
+}
+
+export const MAX_SWAP_RESERVE_MULT = 4n;
+const KIND_ORACLE = 0;
+
+/**
+ * When swaps stop (unix seconds), as the program's Event::swap_cutoff: close_ts, and for oracle events also
+ * the last quarter of the pool's life (between 60 s and 2 h before resolve_ts).
+ */
+export function swapCutoff(e: { kind: number; closeTs: any; resolveTs: any; poolT0: any }): number {
+  const close = Number(big(e.closeTs));
+  if (e.kind !== KIND_ORACLE) return close;
+  const resolve = Number(big(e.resolveTs));
+  const life = Math.max(0, resolve - Number(big(e.poolT0)));
+  const lead = Math.min(7_200, Math.max(60, Math.trunc(life / 4)));
+  return Math.min(close, resolve - lead);
 }
 
 /** P(YES) of a pool right now (decay does not change the price). */

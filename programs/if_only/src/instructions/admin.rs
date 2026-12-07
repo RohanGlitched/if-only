@@ -211,8 +211,12 @@ pub fn handle_set_oracle(ctx: Context<SetOracle>, source: u8, feed_id: [u8; 32])
     o.feed_id = feed_id;
     o.pyth_account = ctx.accounts.pyth_account.key();
     if source == SOURCE_PYTH {
-        // Validate the account now so a typo fails here, not on the next trade.
-        oracle::read_pyth(&ctx.accounts.pyth_account.to_account_info(), &feed_id)?;
+        // Validate the account now so a typo fails here, not on the next trade, and restart the cache from
+        // it (a new feed whose publish time is behind the old one would otherwise never be read).
+        let p = oracle::read_pyth(&ctx.accounts.pyth_account.to_account_info(), &feed_id)?;
+        o.price = p.price;
+        o.conf = p.conf;
+        o.publish_ts = p.publish_ts;
     }
     emit!(OracleUpdated { asset_id: o.asset_id, source, pyth_account: o.pyth_account, ts: now()? });
     Ok(())
@@ -257,8 +261,33 @@ pub fn handle_sample(ctx: Context<SampleOracle>) -> Result<()> {
     let mut o = ctx.accounts.oracle.load_mut()?;
     require!(o.source == SOURCE_PYTH, IfOnlyError::BadParams);
     let before = (o.hist_len, o.hist_head);
-    oracle::refresh(&mut o, Some(&ctx.accounts.pyth_account.to_account_info()), now()?, i64::MAX)?;
+    oracle::refresh(&mut o, Some(&ctx.accounts.pyth_account.to_account_info()))?;
     let sampled = before != (o.hist_len, o.hist_head);
     emit!(PricePosted { asset_id: o.asset_id, price: o.price, conf: o.conf, publish_ts: o.publish_ts, sampled, source: o.source });
+    Ok(())
+}
+
+/// Risk guards added in v2 (kept out of ParamsArgs so set_params keeps its signature).
+#[derive(AnchorSerialize, AnchorDeserialize, Clone)]
+pub struct GuardsArgs {
+    /// Oracle age limit for risk-increasing actions, seconds (0 = 120 s default).
+    pub max_staleness_risk: i64,
+    /// Largest conf/price for risk-increasing actions, bps (0 = 200 bps default).
+    pub max_conf_bps: u16,
+    /// Largest vault allocation of a keeper event, USDC 6dp (0 = 60,000 USDC default).
+    pub max_alloc_keeper: u64,
+    /// Allowlisted manual resolver besides the admin and keeper (Pubkey::default() = none).
+    pub resolver_allow: Pubkey,
+}
+
+pub fn handle_set_guards(ctx: Context<SetParams>, a: GuardsArgs) -> Result<()> {
+    require!(a.max_staleness_risk >= 0 && a.max_staleness_risk <= 3_600, IfOnlyError::BadParams);
+    require!(a.max_conf_bps <= 10_000, IfOnlyError::BadParams);
+    let c = &mut ctx.accounts.config;
+    c.max_staleness_risk = a.max_staleness_risk;
+    c.max_conf_bps = a.max_conf_bps;
+    c.max_alloc_keeper = a.max_alloc_keeper;
+    c.resolver_allow = a.resolver_allow;
+    emit!(ConfigUpdated { admin: c.admin, keeper: c.keeper, protocol: c.protocol, paused: c.paused, ts: now()? });
     Ok(())
 }

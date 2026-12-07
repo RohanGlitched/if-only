@@ -3,9 +3,11 @@ use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
 
 use crate::errors::IfOnlyError;
 use crate::events::*;
+use crate::oracle;
+use crate::perp::{self, to_i64, u2i};
 use crate::pmamm;
 use crate::state::*;
-use crate::util::{now, pull, push, write_text};
+use crate::util::{check_token_delta, check_url, now, pull, push, write_text};
 
 pub const REALITY_ID_BYTES: [u8; 8] = [0u8; 8];
 
@@ -111,7 +113,7 @@ pub fn handle_create_reality(ctx: Context<CreateReality>, args: CreateRealityArg
     e.outcome = YES;
     e.escrow = ctx.accounts.escrow.key();
     set_markets(e, &args.markets)?;
-    e.vault_bal[YES as usize] = args.alloc as i64;
+    e.vault_bal[YES as usize] = u2i(args.alloc)?;
     e.vault_alloc = args.alloc;
     e.total_split = args.alloc;
     let mut ids = [u8::MAX; 3];
@@ -178,58 +180,92 @@ pub struct CreateEvent<'info> {
     pub system_program: Program<'info, System>,
 }
 
+/// Who may create what:
+/// - admin: any event, funded by the LP vault, no bond.
+/// - keeper (rolling events): oracle events only, p0 within 25%-75%, threshold within 0.5% of the oracle price,
+///   resolving within 2 days, vault allocation up to `max_alloc_keeper`. Remaining account 0: the Oracle of
+///   `cond_asset`.
+/// - anyone else: pays the bond and funds the pool and the vault ledgers from their own USDC (`alloc`, at most
+///   `max_alloc_public`; 0 disables public events). The vault never puts money in a public event; at land_vault
+///   the vault ledger goes to the creator. p0 between 10% and 90%.
+/// Manual events need an allowed resolver (admin, keeper or `resolver_allow`). Oracle events cannot list a
+/// branch market on their condition asset.
 pub fn handle_create_event(ctx: Context<CreateEvent>, args: CreateEventArgs) -> Result<()> {
     let t = now()?;
-    // The admin and the keeper (rolling oracle events) create events without a bond or allocation cap.
     let creator_key = ctx.accounts.creator.key();
-    let is_admin = creator_key == ctx.accounts.config.admin || creator_key == ctx.accounts.config.keeper;
-    require!(!ctx.accounts.config.paused, IfOnlyError::Paused);
+    let cfg = &ctx.accounts.config;
+    let is_admin = creator_key == cfg.admin;
+    let is_keeper = !is_admin && creator_key == cfg.keeper;
+    let public = !is_admin && !is_keeper;
+    require!(!cfg.paused, IfOnlyError::Paused);
     require!(args.kind == KIND_ORACLE || args.kind == KIND_MANUAL, IfOnlyError::BadParams);
     if args.kind == KIND_ORACLE {
         require!(args.cond_asset < N_ASSETS, IfOnlyError::BadAsset);
         require!(args.cond_cmp <= CMP_LT && args.cond_threshold > 0, IfOnlyError::BadParams);
+        require!(args.markets.iter().all(|m| m.asset_id != args.cond_asset), IfOnlyError::CondAssetMarket);
     } else {
-        require!(args.resolver != Pubkey::default(), IfOnlyError::BadParams);
+        require!(cfg.resolver_allowed(&args.resolver), IfOnlyError::ResolverNotAllowed);
     }
     require!(args.close_ts > t && args.close_ts <= args.resolve_ts, IfOnlyError::BadTimes);
-    require!(args.p0 >= 10_000 && args.p0 <= 990_000, IfOnlyError::BadProbability);
+    require!(args.resolve_ts <= t.saturating_add(MAX_EVENT_HORIZON), IfOnlyError::BadTimes);
+    require!(args.resolve_ts - args.close_ts <= MAX_CLOSE_GAP, IfOnlyError::BadTimes);
+    require!(args.p0 >= P0_MIN && args.p0 <= P0_MAX, IfOnlyError::BadProbability);
+    if public {
+        require!(args.p0 >= P0_MIN_PUBLIC && args.p0 <= P0_MAX_PUBLIC, IfOnlyError::BadProbability);
+        require!(args.alloc <= cfg.max_alloc_public, IfOnlyError::AllocTooLarge);
+    }
+    check_url(&args.source_url)?;
     require!(args.l0 > 0, IfOnlyError::AllocTooSmall);
-    if !is_admin {
-        require!(args.alloc <= ctx.accounts.config.max_alloc_public, IfOnlyError::AllocTooLarge);
+    if is_keeper {
+        require!(
+            args.kind == KIND_ORACLE
+                && args.p0 >= KEEPER_P0_MIN
+                && args.p0 <= KEEPER_P0_MAX
+                && args.alloc <= cfg.alloc_keeper()
+                && args.resolve_ts <= t.saturating_add(MAX_KEEPER_HORIZON),
+            IfOnlyError::KeeperLimits
+        );
+        let oi = ctx.remaining_accounts.first().ok_or(IfOnlyError::MissingPriceAccounts)?;
+        let px = oracle::cached_oracle(oi, ctx.program_id, args.cond_asset)?;
+        require!(t.saturating_sub(px.publish_ts) <= cfg.max_staleness, IfOnlyError::StalePrice);
+        let diff = args.cond_threshold.abs_diff(px.price);
+        require!((diff as u128) * (KEEPER_ATM_DIV as u128) <= px.price as u128, IfOnlyError::KeeperLimits);
     }
 
     // Pool seed.
     let l0 = args.l0 as f64;
     let (x, y) = pmamm::init_reserves(l0, args.p0 as f64 / 1_000_000.0);
     require!(x > 0 && y > 0 && x <= args.alloc && y <= args.alloc, IfOnlyError::AllocTooSmall);
+    let alloc_i = u2i(args.alloc)?;
 
-    // Vault allocation.
-    {
+    // Vault allocation (admin and keeper events only).
+    if !public {
         let v = &mut ctx.accounts.vault;
         require!(v.free_usdc >= args.alloc, IfOnlyError::VaultInsufficientFree);
         v.free_usdc -= args.alloc;
         v.allocated = v.allocated.checked_add(args.alloc).ok_or(IfOnlyError::Overflow)?;
     }
 
-    // Bond from non-admin creators.
-    let bond = if is_admin { 0 } else { ctx.accounts.config.bond_usdc };
-    if bond > 0 {
+    // Public creators: bond into the vault (held, not LP money) and their own allocation into the escrow.
+    let bond = if public { ctx.accounts.config.bond_usdc } else { 0 };
+    if public {
         let a = &ctx.accounts;
         let from = a.creator_usdc.as_ref().ok_or(IfOnlyError::InsufficientBalance)?;
         pull(from, &a.vault_usdc, &a.creator, &a.usdc_mint, &a.token_program, bond)?;
+        pull(from, &a.escrow, &a.creator, &a.usdc_mint, &a.token_program, args.alloc)?;
         let v = &mut ctx.accounts.vault;
         v.bonds_held = v.bonds_held.checked_add(bond).ok_or(IfOnlyError::Overflow)?;
     }
 
     let id = ctx.accounts.config.next_event_id;
-    ctx.accounts.config.next_event_id = id + 1;
+    ctx.accounts.config.next_event_id = id.checked_add(1).ok_or(IfOnlyError::Overflow)?;
 
     let e = &mut ctx.accounts.event;
     e.version = VERSION;
     e.bump = ctx.bumps.event;
     e.escrow_bump = ctx.bumps.escrow;
     e.id = id;
-    e.creator = ctx.accounts.creator.key();
+    e.creator = creator_key;
     e.question = write_text::<160>(&args.question)?;
     e.category = args.category;
     e.source_url = write_text::<96>(&args.source_url)?;
@@ -237,22 +273,26 @@ pub fn handle_create_event(ctx: Context<CreateEvent>, args: CreateEventArgs) -> 
     e.cond_asset = args.cond_asset;
     e.cond_cmp = args.cond_cmp;
     e.cond_threshold = args.cond_threshold;
-    e.resolver = args.resolver;
+    e.resolver = if args.kind == KIND_MANUAL { args.resolver } else { Pubkey::default() };
     e.close_ts = args.close_ts;
     e.resolve_ts = args.resolve_ts;
     e.created_ts = t;
     e.status = STATUS_OPEN;
     e.escrow = ctx.accounts.escrow.key();
     e.bond = bond;
-    e.vault_alloc = args.alloc;
+    e.vault_alloc = if public { 0 } else { args.alloc };
+    e.creator_funded = public;
+    e.creator_alloc = if public { args.alloc } else { 0 };
     set_markets(e, &args.markets)?;
-    e.vault_bal = [(args.alloc - x) as i64, (args.alloc - y) as i64];
+    e.vault_bal = [alloc_i - u2i(x)?, alloc_i - u2i(y)?];
     e.total_split = args.alloc;
     e.pool_x = x;
     e.pool_y = y;
     e.pool_l0 = l0;
     e.pool_l_last = l0;
     e.pool_t0 = t;
+    // Both worlds start with ledgers equal to the allocation.
+    require!(perp::event_ledger(e, 0) == args.alloc as i128 && perp::event_ledger(e, 1) == args.alloc as i128, IfOnlyError::Conservation);
 
     let mut ids = [u8::MAX; 3];
     for i in 0..e.n_markets as usize {
@@ -261,11 +301,14 @@ pub fn handle_create_event(ctx: Context<CreateEvent>, args: CreateEventArgs) -> 
     let p_yes = pmamm::to_ppm(pmamm::price(x, y, l0));
     let (kind, category, close_ts, resolve_ts, n_markets) = (e.kind, e.category, e.close_ts, e.resolve_ts, e.n_markets);
 
-    let a = &ctx.accounts;
-    push(&a.vault_usdc, &a.escrow, &a.config, &a.usdc_mint, &a.token_program, args.alloc)?;
+    if !public {
+        let a = &ctx.accounts;
+        push(&a.vault_usdc, &a.escrow, &a.config, &a.usdc_mint, &a.token_program, args.alloc)?;
+    }
+    check_token_delta(&mut ctx.accounts.escrow, 0, args.alloc as i128)?;
     emit!(EventCreated {
         event_id: id,
-        creator: a.creator.key(),
+        creator: creator_key,
         kind,
         category,
         close_ts,
@@ -306,9 +349,18 @@ pub fn init_world_account(acct: &mut WorldAccount, event: &mut Event, owner: Pub
     acct.owner = owner;
     acct.event_id = event.id;
     acct.created_ts = t;
+    // New event accounts start idle: they count in n_open only once they hold something (mark_funded).
+    acct.idle = !event.is_reality();
     event.n_accounts = event.n_accounts.saturating_add(1);
-    if !event.is_reality() {
-        event.n_open = event.n_open.saturating_add(1);
+}
+
+/// Counts an account in `event.n_open` the first time it receives value (split, liquidation reward).
+pub fn mark_funded(acct: &mut WorldAccount, event: &mut Event) {
+    if acct.idle {
+        acct.idle = false;
+        if !event.is_reality() {
+            event.n_open = event.n_open.saturating_add(1);
+        }
     }
 }
 
@@ -322,15 +374,24 @@ pub fn handle_open_account(ctx: Context<OpenAccount>) -> Result<()> {
     Ok(())
 }
 
-fn finish_resolution(e: &mut Event, outcome: u8, t: i64) -> Result<u64> {
+/// Ends the event: the winning world's pool reserve returns to its vault ledger, and the expected vault pnl
+/// (winning vault ledger − allocation) is added to the vault's book value until land_vault realises it.
+fn finish_resolution(e: &mut Event, v: &mut Vault, outcome: u8, t: i64) -> Result<u64> {
     let w = outcome as usize;
+    let before = perp::snap(e, &[]);
     let reserve = if outcome == YES { e.pool_x } else { e.pool_y };
-    e.vault_bal[w] = e.vault_bal[w].checked_add(reserve as i64).ok_or(IfOnlyError::Overflow)?;
+    e.vault_bal[w] = e.vault_bal[w].checked_add(u2i(reserve)?).ok_or(IfOnlyError::Overflow)?;
     e.pool_x = 0;
     e.pool_y = 0;
     e.status = STATUS_RESOLVED;
     e.outcome = outcome;
     e.resolved_ts = t;
+    perp::check_conservation(&before, e, &[], &[w])?;
+    if !e.creator_funded {
+        let est = to_i64(e.vault_bal[w] as i128 - e.vault_alloc as i128)?;
+        e.res_vault_pnl = est;
+        v.pending_pnl = v.pending_pnl.saturating_add(est);
+    }
     Ok(reserve)
 }
 
@@ -339,37 +400,53 @@ pub struct ResolveOracle<'info> {
     #[account(mut, seeds = [SEED_EVENT, event.id.to_le_bytes().as_ref()], bump = event.bump)]
     pub event: Box<Account<'info, Event>>,
     pub oracle: AccountLoader<'info, Oracle>,
+    #[account(mut, seeds = [SEED_VAULT], bump = vault.bump)]
+    pub vault: Box<Account<'info, Vault>>,
 }
 
-/// Anyone, after resolve_ts: uses the earliest oracle sample in [resolve_ts, resolve_ts + 300].
+/// Anyone, after resolve_ts.
+/// - Canonical: remaining account 0 is a Full-verified PriceUpdateV2 for the condition feed (any account owned
+///   by the Pyth receiver) with prev_publish_time < resolve_ts <= publish_time. Exactly one Pyth update meets
+///   that rule (the first one at or after resolve_ts), so nobody can choose the resolution price.
+/// - Without it: the first oracle history sample in [resolve_ts, resolve_ts + RESOLVE_WINDOW], i.e. the first
+///   reading of the pinned feed at or after resolve_ts (its predecessor in history is before resolve_ts).
 pub fn handle_resolve_oracle(ctx: Context<ResolveOracle>) -> Result<()> {
     let t = now()?;
     let e = &mut ctx.accounts.event;
     require!(e.kind == KIND_ORACLE, IfOnlyError::NotOracleEvent);
     require!(e.status == STATUS_OPEN, IfOnlyError::EventNotOpen);
     require!(t >= e.resolve_ts, IfOnlyError::TooEarlyToResolve);
-    let o = ctx.accounts.oracle.load()?;
-    require!(o.asset_id == e.cond_asset, IfOnlyError::OracleMismatch);
-    let mut best: Option<PriceSample> = None;
-    for i in 0..o.hist_len as usize {
-        let s = o.history[i];
-        if s.ts >= e.resolve_ts && s.ts <= e.resolve_ts + RESOLVE_WINDOW {
-            if best.map_or(true, |b| s.ts < b.ts) {
-                best = Some(s);
+    let (price, sample_ts) = {
+        let o = ctx.accounts.oracle.load()?;
+        require!(o.asset_id == e.cond_asset, IfOnlyError::OracleMismatch);
+        if let Some(pu) = ctx.remaining_accounts.first() {
+            let p = oracle::read_pyth(pu, &o.feed_id)?;
+            require!(p.prev_publish_ts < e.resolve_ts && e.resolve_ts <= p.publish_ts, IfOnlyError::NotResolutionUpdate);
+            (p.price, p.publish_ts)
+        } else {
+            let end = e.resolve_ts.saturating_add(RESOLVE_WINDOW);
+            let mut best: Option<PriceSample> = None;
+            for i in 0..(o.hist_len as usize).min(HISTORY_LEN) {
+                let s = o.history[i];
+                if s.ts >= e.resolve_ts && s.ts <= end && best.map_or(true, |b| s.ts < b.ts) {
+                    best = Some(s);
+                }
             }
+            let s = best.ok_or(IfOnlyError::NoResolutionSample)?;
+            (s.price, s.ts)
         }
-    }
-    let s = best.ok_or(IfOnlyError::NoResolutionSample)?;
-    let yes = if e.cond_cmp == CMP_GTE { s.price >= e.cond_threshold } else { s.price < e.cond_threshold };
+    };
+    let p = oracle::Px { price, conf: 0, publish_ts: sample_ts };
+    let yes = if e.cond_cmp == CMP_GTE { p.price >= e.cond_threshold } else { p.price < e.cond_threshold };
     let outcome = if yes { YES } else { NO };
-    e.resolved_price = s.price;
-    let to_vault = finish_resolution(e, outcome, t)?;
+    e.resolved_price = p.price;
+    let to_vault = finish_resolution(e, &mut ctx.accounts.vault, outcome, t)?;
     emit!(Resolved {
         event_id: e.id,
         outcome,
         kind: e.kind,
-        resolved_price: s.price,
-        sample_ts: s.ts,
+        resolved_price: p.price,
+        sample_ts: p.publish_ts,
         pool_to_vault: to_vault,
         by: Pubkey::default(),
         ts: t
@@ -384,28 +461,35 @@ pub struct ResolveManual<'info> {
     pub config: Box<Account<'info, Config>>,
     #[account(mut, seeds = [SEED_EVENT, event.id.to_le_bytes().as_ref()], bump = event.bump)]
     pub event: Box<Account<'info, Event>>,
+    #[account(mut, seeds = [SEED_VAULT], bump = vault.bump)]
+    pub vault: Box<Account<'info, Vault>>,
 }
 
-/// Manual events: the resolver, after resolve_ts. Oracle events: the admin, only if nobody
-/// resolved from the oracle within an hour of resolve_ts (fallback when history was missed).
+/// Manual events: the resolver after resolve_ts, or the admin once MANUAL_FALLBACK_DELAY has passed (a
+/// resolver that never acts). Oracle events: the admin, only if nobody resolved from Pyth within an hour.
 pub fn handle_resolve_manual(ctx: Context<ResolveManual>, outcome: u8) -> Result<()> {
     let t = now()?;
     require!(outcome <= NO, IfOnlyError::BadOutcome);
     let signer = ctx.accounts.resolver.key();
+    let admin = ctx.accounts.config.admin;
     let e = &mut ctx.accounts.event;
     require!(e.status == STATUS_OPEN, IfOnlyError::EventNotOpen);
     match e.kind {
         KIND_MANUAL => {
-            require_keys_eq!(signer, e.resolver, IfOnlyError::NotResolver);
-            require!(t >= e.resolve_ts, IfOnlyError::TooEarlyToResolve);
+            if signer == e.resolver {
+                require!(t >= e.resolve_ts, IfOnlyError::TooEarlyToResolve);
+            } else {
+                require_keys_eq!(signer, admin, IfOnlyError::NotResolver);
+                require!(t >= e.resolve_ts.saturating_add(MANUAL_FALLBACK_DELAY), IfOnlyError::TooEarlyToResolve);
+            }
         }
         KIND_ORACLE => {
-            require_keys_eq!(signer, ctx.accounts.config.admin, IfOnlyError::NotResolver);
-            require!(t >= e.resolve_ts + ORACLE_FALLBACK_DELAY, IfOnlyError::TooEarlyToResolve);
+            require_keys_eq!(signer, admin, IfOnlyError::NotResolver);
+            require!(t >= e.resolve_ts.saturating_add(ORACLE_FALLBACK_DELAY), IfOnlyError::TooEarlyToResolve);
         }
         _ => return err!(IfOnlyError::NotManualEvent),
     }
-    let to_vault = finish_resolution(e, outcome, t)?;
+    let to_vault = finish_resolution(e, &mut ctx.accounts.vault, outcome, t)?;
     emit!(Resolved {
         event_id: e.id,
         outcome,
@@ -448,6 +532,7 @@ pub fn handle_claim_fees(ctx: Context<ClaimFees>) -> Result<()> {
     let w = e.outcome as usize;
     let mut p = 0u64;
     let mut cr = 0u64;
+    let before = perp::snap(e, &[]);
     if is_protocol && e.protocol_bal[w] > 0 {
         p = e.protocol_bal[w] as u64;
         e.protocol_bal[w] = 0;
@@ -456,12 +541,18 @@ pub fn handle_claim_fees(ctx: Context<ClaimFees>) -> Result<()> {
         cr = e.creator_bal[w] as u64;
         e.creator_bal[w] = 0;
     }
-    let total = p + cr;
+    let ds = (p as i128) + (cr as i128);
+    require!(before.l[w] - perp::event_ledger(e, w) == ds, IfOnlyError::Conservation);
+    let total = p.checked_add(cr).ok_or(IfOnlyError::Overflow)?;
     require!(total > 0, IfOnlyError::NothingToClaim);
     e.total_split = e.total_split.checked_sub(total).ok_or(IfOnlyError::Overflow)?;
     let id = e.id;
-    let a = &ctx.accounts;
-    push(&a.escrow, &a.claimant_usdc, &a.config, &a.usdc_mint, &a.token_program, total)?;
+    let escrow_before = ctx.accounts.escrow.amount;
+    {
+        let a = &ctx.accounts;
+        push(&a.escrow, &a.claimant_usdc, &a.config, &a.usdc_mint, &a.token_program, total)?;
+    }
+    check_token_delta(&mut ctx.accounts.escrow, escrow_before, -(total as i128))?;
     emit!(FeesClaimed { event_id: id, claimant: c, protocol_amount: p, creator_amount: cr, ts: t });
     Ok(())
 }
@@ -489,6 +580,7 @@ pub fn handle_claim_bond(ctx: Context<ClaimBond>) -> Result<()> {
     let t = now()?;
     let e = &mut ctx.accounts.event;
     require!(e.status != STATUS_OPEN, IfOnlyError::EventNotResolved);
+    require!(t >= e.resolved_ts.saturating_add(BOND_DISPUTE_WINDOW), IfOnlyError::BondLocked);
     let amount = e.bond;
     require!(amount > 0, IfOnlyError::NothingToClaim);
     e.bond = 0;
@@ -498,5 +590,85 @@ pub fn handle_claim_bond(ctx: Context<ClaimBond>) -> Result<()> {
     let a = &ctx.accounts;
     push(&a.vault_usdc, &a.creator_usdc, &a.config, &a.usdc_mint, &a.token_program, amount)?;
     emit!(BondClaimed { event_id: id, creator: a.creator.key(), amount, ts: t });
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct SlashBond<'info> {
+    pub admin: Signer<'info>,
+    #[account(seeds = [SEED_CONFIG], bump = config.bump, has_one = admin @ IfOnlyError::NotAdmin)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(mut, seeds = [SEED_VAULT], bump = vault.bump)]
+    pub vault: Box<Account<'info, Vault>>,
+    #[account(mut, seeds = [SEED_EVENT, event.id.to_le_bytes().as_ref()], bump = event.bump)]
+    pub event: Box<Account<'info, Event>>,
+}
+
+/// Admin: takes a creator's bond into the LP vault, while the event is open or within the dispute window
+/// after resolution (a misleading question, a bad source, an abusive event).
+pub fn handle_slash_bond(ctx: Context<SlashBond>) -> Result<()> {
+    let t = now()?;
+    let e = &mut ctx.accounts.event;
+    let amount = e.bond;
+    require!(amount > 0, IfOnlyError::NothingToClaim);
+    if e.status != STATUS_OPEN {
+        require!(t < e.resolved_ts.saturating_add(BOND_DISPUTE_WINDOW), IfOnlyError::DisputeWindowOver);
+    }
+    e.bond = 0;
+    let v = &mut ctx.accounts.vault;
+    v.bonds_held = v.bonds_held.checked_sub(amount).ok_or(IfOnlyError::Overflow)?;
+    v.free_usdc = v.free_usdc.checked_add(amount).ok_or(IfOnlyError::Overflow)?;
+    v.pnl_realized = v.pnl_realized.saturating_add(u2i(amount)?);
+    emit!(BondSlashed { event_id: e.id, creator: e.creator, amount, ts: t });
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct CloseWorldAccount<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(mut, seeds = [SEED_EVENT, event.id.to_le_bytes().as_ref()], bump = event.bump)]
+    pub event: Box<Account<'info, Event>>,
+    #[account(
+        mut,
+        close = owner,
+        seeds = [SEED_ACCT, event.id.to_le_bytes().as_ref(), owner.key().as_ref()],
+        bump = acct.bump,
+        has_one = owner @ IfOnlyError::NotOwner
+    )]
+    pub acct: Box<Account<'info, WorldAccount>>,
+}
+
+/// Owner: closes an account that holds nothing in any live world (landed, never funded, or emptied) and
+/// refunds its rent. Losing-world balances are void and do not count.
+pub fn handle_close_account(ctx: Context<CloseWorldAccount>) -> Result<()> {
+    let t = now()?;
+    let e = &mut ctx.accounts.event;
+    let a = &ctx.accounts.acct;
+    let live: &[usize] = if a.landed {
+        &[]
+    } else if e.is_reality() {
+        &[0]
+    } else {
+        match e.status {
+            STATUS_OPEN => &[0, 1],
+            STATUS_RESOLVED => {
+                if e.outcome == YES {
+                    &[0]
+                } else {
+                    &[1]
+                }
+            }
+            _ => &[],
+        }
+    };
+    for &w in live {
+        require!(a.bal[w] == 0 && !a.has_positions(w), IfOnlyError::AccountNotEmpty);
+    }
+    if !a.landed && !a.idle && !e.is_reality() && e.status != STATUS_LANDED {
+        e.n_open = e.n_open.saturating_sub(1);
+    }
+    e.n_accounts = e.n_accounts.saturating_sub(1);
+    emit!(AccountClosed { event_id: e.id, owner: a.owner, ts: t });
     Ok(())
 }

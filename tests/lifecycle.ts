@@ -15,30 +15,34 @@ describe("resolution", () => {
     await h.seedVault();
   });
 
-  it("oracle resolution uses the earliest sample in [resolve_ts, resolve_ts + 300]", async () => {
+  it("oracle resolution takes the first Pyth update at or after resolve_ts, and only that one", async () => {
     // YES if BTC >= 61,000 one hour from now.
     const id = await h.createEvent({ kind: 0, assets: [0], condAsset: 1, condCmp: 0, condThreshold: 61_000n * USD, resolveIn: HOUR, closeIn: HOUR });
     const e0 = await h.fetchEvent(id);
     const R = Number(big(e0.resolveTs));
-    const sample = async () => h.ok(await h.send([await h.sdk.sampleIx(1)], [h.admin]));
+    const resolve = async (pu: PublicKey) => h.send([await h.sdk.resolveOracleIx(id, pu)], [h.admin]);
 
     await h.setTime(R - 30);
-    h.setPrice(1, 62_000); // before the window: ignored
-    await sample();
-    h.fails(await h.send([await h.sdk.resolveOracleIx(id)], [h.admin]), "TooEarlyToResolve");
+    h.fails(await resolve(h.priceUpdate(1, 62_000, R - 31, R - 32)), "TooEarlyToResolve");
 
-    await h.setTime(R + 10);
-    h.setPrice(1, 60_000); // first in-window sample: decides (NO)
-    await sample();
-    await h.setTime(R + 20);
-    h.setPrice(1, 63_000); // later sample: ignored
-    await sample();
+    await h.setTime(R + 30);
+    // Before resolve_ts: not the resolution update.
+    h.fails(await resolve(h.priceUpdate(1, 62_000, R - 2, R - 3)), "NotResolutionUpdate");
+    // A later update (its predecessor is already past resolve_ts): rejected, so nobody can pick a favourable one.
+    h.fails(await resolve(h.priceUpdate(1, 63_000, R + 20, R + 3)), "NotResolutionUpdate");
+    // Not Full-verified, wrong feed, or not owned by the receiver.
+    h.fails(await resolve(h.priceUpdate(1, 60_000, R + 3, R - 1, { partial: true })), "PythNotVerified");
+    h.fails(await resolve(h.priceUpdate(1, 60_000, R + 3, R - 1, { feedHex: "11".repeat(32) })), "PythFeedMismatch");
+    h.fails(await resolve(h.priceUpdate(1, 60_000, R + 3, R - 1, { owner: Keypair.generate().publicKey })), "PythNotPriceUpdate");
+    // Nothing passed.
+    h.fails(await h.send([await h.sdk.resolveOracleIx(id)], [h.admin]), "NoResolutionSample");
 
-    const r = h.ok(await h.send([await h.sdk.resolveOracleIx(id)], [h.admin]));
+    // The unique update with prev_publish_time < R <= publish_time decides (NO).
+    const r = h.ok(await resolve(h.priceUpdate(1, 60_000, R + 3, R - 1)));
     const ev = h.event(r, "Resolved");
     expect(ev.outcome).to.equal(1);
     expect(big(ev.resolvedPrice)).to.equal(60_000n * USD);
-    expect(Number(big(ev.sampleTs))).to.equal(R + 10);
+    expect(Number(big(ev.sampleTs))).to.equal(R + 3);
     const e = await h.fetchEvent(id);
     expect(e.status).to.equal(1);
     expect(e.outcome).to.equal(1);
@@ -46,14 +50,34 @@ describe("resolution", () => {
     expect(big(e.poolX)).to.equal(0n);
     expect(big(e.poolY)).to.equal(0n);
     expect(big(e.vaultBal[1])).to.equal(big(e0.vaultBal[1]) + big(e0.poolY));
+    // The expected vault pnl joins the LP book value until land_vault.
+    expect(big((await h.sdk.vault()).pendingPnl)).to.equal(big(e.vaultBal[1]) - big(e.vaultAlloc));
     await h.checkEvent(id, []);
-    // Second resolution attempt fails.
-    h.fails(await h.send([await h.sdk.resolveOracleIx(id)], [h.admin]), "EventNotOpen");
+    // An update published exactly at resolve_ts also qualifies, but the event is already resolved.
+    h.fails(await resolve(h.priceUpdate(1, 62_000, R, R - 1)), "EventNotOpen");
   });
 
-  it("oracle resolution needs a sample in the window", async () => {
-    const id = await h.createEvent({ kind: 0, assets: [0], condAsset: 0, condThreshold: 100n * USD, resolveIn: HOUR, closeIn: HOUR });
-    await h.advance(HOUR + 400); // no samples taken around resolve_ts
+  it("without the canonical update, the first sample at or after resolve_ts decides", async () => {
+    const id = await h.createEvent({ kind: 0, assets: [0], condAsset: 1, condCmp: 0, condThreshold: 61_000n * USD, resolveIn: HOUR, closeIn: HOUR });
+    const R = Number(big((await h.fetchEvent(id)).resolveTs));
+    const sample = async () => h.ok(await h.send([await h.sdk.sampleIx(1)], [h.admin]));
+    await h.setTime(R - 30);
+    h.setPrice(1, 62_000); // before the window: ignored
+    await sample();
+    await h.setTime(R + 10);
+    h.setPrice(1, 60_000); // first in-window sample: decides (NO)
+    await sample();
+    await h.setTime(R + 20);
+    h.setPrice(1, 63_000); // later sample: ignored
+    await sample();
+    const ev = h.event(h.ok(await h.send([await h.sdk.resolveOracleIx(id)], [h.admin])), "Resolved");
+    expect(ev.outcome).to.equal(1);
+    expect(Number(big(ev.sampleTs))).to.equal(R + 10);
+  });
+
+  it("with neither, only the admin resolves, an hour later", async () => {
+    const id = await h.createEvent({ kind: 0, assets: [1], condAsset: 0, condThreshold: 150n * USD, resolveIn: HOUR, closeIn: HOUR });
+    await h.advance(HOUR + 400);
     h.fails(await h.send([await h.sdk.resolveOracleIx(id)], [h.admin]), "NoResolutionSample");
     // The admin fallback only opens an hour after resolve_ts.
     h.fails(await h.send([await h.sdk.resolveManualIx(h.admin.publicKey, id, 0)], [h.admin]), "TooEarlyToResolve");
@@ -63,10 +87,21 @@ describe("resolution", () => {
 
   it("manual resolution: only the resolver, only after resolve_ts", async () => {
     const resolver = h.wallet();
+    // Only allowlisted resolvers (admin, keeper, config.resolver_allow) can be named.
+    let named = false;
+    try {
+      await h.createEvent({ kind: 1, assets: [0], resolver: resolver.publicKey, resolveIn: HOUR, closeIn: HOUR });
+      named = true;
+    } catch (e: any) {
+      expect(String(e.message)).to.contain("ResolverNotAllowed");
+    }
+    expect(named).to.equal(false);
+    await h.allowResolver(resolver.publicKey);
     const id = await h.createEvent({ kind: 1, assets: [0], resolver: resolver.publicKey, resolveIn: HOUR, closeIn: HOUR });
     h.fails(await h.send([await h.sdk.resolveManualIx(resolver.publicKey, id, 0)], [resolver]), "TooEarlyToResolve");
     await h.advance(HOUR);
-    h.fails(await h.send([await h.sdk.resolveManualIx(h.admin.publicKey, id, 0)], [h.admin]), "NotResolver");
+    // The admin is only a fallback, a day after resolve_ts.
+    h.fails(await h.send([await h.sdk.resolveManualIx(h.admin.publicKey, id, 0)], [h.admin]), "TooEarlyToResolve");
     const stranger = h.wallet();
     h.fails(await h.send([await h.sdk.resolveManualIx(stranger.publicKey, id, 0)], [stranger]), "NotResolver");
     h.fails(await h.send([await h.sdk.resolveManualIx(resolver.publicKey, id, 2 as any)], [resolver]), "BadOutcome");
@@ -86,6 +121,7 @@ describe("losing world, landing and land_vault", () => {
     h = await Harness.create();
     await h.seedVault();
     resolver = h.wallet();
+    await h.allowResolver(resolver.publicKey);
     id = await h.createEvent({ kind: 1, assets: [0, 1], resolver: resolver.publicKey, resolveIn: 2 * HOUR, closeIn: 2 * HOUR });
     ids.push(id);
     alice = await h.trader();
@@ -128,6 +164,9 @@ describe("losing world, landing and land_vault", () => {
   });
 
   it("land moves balance and positions into Reality at entry price", async () => {
+    // Only the owner may land in the first 10 minutes after resolution.
+    h.fails(await h.send([await h.sdk.landIx(liq.publicKey, id, alice.publicKey)], [liq]), "LandOwnerWindow");
+    await h.advance(600);
     const e0 = await h.fetchEvent(id);
     const re0 = await h.fetchEvent(0n);
     const a0 = await h.fetchAcct(id, alice.publicKey);
@@ -212,31 +251,52 @@ describe("losing world, landing and land_vault", () => {
     await h.checkGlobal(ids);
   });
 
-  it("public events take a bond and return it after resolution", async () => {
-    const creator = await h.trader(1_000n * USD);
-    const pubId = await h.createEvent({ kind: 1, assets: [0], resolver: creator.publicKey, creator, alloc: 20_000n * USD, l0: 5_000n * USD, resolveIn: HOUR, closeIn: HOUR });
+  it("public events fund themselves, take a bond and return it after the dispute window", async () => {
+    const creator = await h.trader(30_000n * USD);
+    const free0 = big((await h.sdk.vault()).freeUsdc);
+    const pubId = await h.createEvent({ kind: 1, assets: [0], creator, alloc: 20_000n * USD, l0: 5_000n * USD, resolveIn: HOUR, closeIn: HOUR });
     ids.push(pubId);
-    expect(await h.usdc(creator.publicKey)).to.equal(900n * USD);
+    // The creator paid the bond and the whole allocation; the LP vault put nothing in.
+    expect(await h.usdc(creator.publicKey)).to.equal(30_000n * USD - 100n * USD - 20_000n * USD);
+    expect(big((await h.sdk.vault()).freeUsdc)).to.equal(free0);
+    const pe = await h.fetchEvent(pubId);
+    expect(pe.creatorFunded).to.equal(true);
+    expect(big(pe.vaultAlloc)).to.equal(0n);
+    expect(big(pe.creatorAlloc)).to.equal(20_000n * USD);
     expect(big((await h.sdk.vault()).bondsHeld)).to.equal(100n * USD);
     await h.checkGlobal(ids);
     h.fails(await h.send([await h.sdk.claimBondIx(creator.publicKey, pubId)], [creator]), "EventNotResolved");
     await h.advance(HOUR);
-    h.ok(await h.send([await h.sdk.resolveManualIx(creator.publicKey, pubId, 0)], [creator]));
+    h.ok(await h.send([await h.sdk.resolveManualIx(h.admin.publicKey, pubId, 0)], [h.admin]));
+    // No pending vault pnl for a creator-funded event.
+    expect(big((await h.fetchEvent(pubId)).resVaultPnl)).to.equal(0n);
+    h.fails(await h.send([await h.sdk.claimBondIx(creator.publicKey, pubId)], [creator]), "BondLocked");
+    await h.advance(24 * HOUR);
     h.ok(await h.send([await h.sdk.claimBondIx(creator.publicKey, pubId)], [creator]));
-    expect(await h.usdc(creator.publicKey)).to.equal(1_000n * USD);
+    expect(await h.usdc(creator.publicKey)).to.equal(30_000n * USD - 20_000n * USD);
+    // land_vault returns the creator's vault-role ledger to the creator, not to the LPs.
+    h.ok(await h.send([await h.sdk.landVaultIx(pubId)], [h.admin]));
+    const le = await h.fetchEvent(pubId);
+    expect(big(le.creatorBal[0])).to.equal(20_000n * USD);
+    h.ok(await h.send([await h.sdk.claimFeesIx(creator.publicKey, pubId)], [creator]));
+    expect(await h.usdc(creator.publicKey)).to.equal(30_000n * USD);
+    expect(big((await h.sdk.vault()).freeUsdc)).to.equal(free0);
     await h.checkGlobal(ids);
-    // Public creators cannot over-allocate the vault.
-    const greedy = await h.trader(1_000n * USD);
+    // Public creators cannot over-allocate.
+    const greedy = await h.trader(100_000n * USD);
     let failed = false;
     try {
-      await h.createEvent({ kind: 1, assets: [0], resolver: greedy.publicKey, creator: greedy, alloc: 60_000n * USD });
+      await h.createEvent({ kind: 1, assets: [0], creator: greedy, alloc: 60_000n * USD });
     } catch (e: any) {
       failed = String(e.message).includes("AllocTooLarge");
     }
     expect(failed).to.equal(true);
-    // The keeper (rolling oracle events) creates without a bond or cap.
+    // The keeper (rolling oracle events) creates vault-funded events without a bond, within its limits.
     const bonds = big((await h.sdk.vault()).bondsHeld);
-    const kId = await h.createEvent({ kind: 0, assets: [0], condAsset: 0, condThreshold: 150n * USD, creator: h.keeper, alloc: 60_000n * USD, l0: 20_000n * USD, resolveIn: HOUR, closeIn: HOUR });
+    // Its at-the-money check reads the cached oracle price, so refresh it first.
+    h.setPrice(0, 150);
+    h.ok(await h.send([await h.sdk.sampleIx(0)], [h.admin]));
+    const kId = await h.createEvent({ kind: 0, assets: [1], condAsset: 0, condThreshold: 150n * USD, creator: h.keeper, alloc: 60_000n * USD, l0: 20_000n * USD, resolveIn: HOUR, closeIn: HOUR });
     ids.push(kId);
     expect(big((await h.sdk.vault()).bondsHeld)).to.equal(bonds);
     expect((await h.fetchEvent(kId)).creator.toBase58()).to.equal(h.keeper.publicKey.toBase58());
@@ -247,7 +307,7 @@ describe("losing world, landing and land_vault", () => {
     const v0 = await h.sdk.vault();
     const lp = await h.sdk.lp(h.admin.publicKey);
     const shares = big(lp!.shares) / 10n;
-    const book = big(v0.freeUsdc) + big(v0.allocated);
+    const book = big(v0.freeUsdc) + big(v0.allocated) + big(v0.pendingPnl);
     const expected = (shares * book) / big(v0.totalShares);
     const w0 = await h.usdc(h.admin.publicKey);
     h.ok(await h.send([await h.sdk.vaultWithdrawIx(h.admin.publicKey, shares)], [h.admin]));

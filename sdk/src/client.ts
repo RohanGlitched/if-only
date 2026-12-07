@@ -26,6 +26,7 @@ export type WorldAccount = IdlAccounts<IfOnly>["worldAccount"];
 export type LpPositionAccount = IdlAccounts<IfOnly>["lpPosition"];
 export type CreateEventArgs = IdlTypes<IfOnly>["createEventArgs"];
 export type ParamsArgs = IdlTypes<IfOnly>["paramsArgs"];
+export type GuardsArgs = IdlTypes<IfOnly>["guardsArgs"];
 export type MarketArgs = IdlTypes<IfOnly>["marketArgs"];
 
 type Num = number | bigint | BN;
@@ -82,8 +83,8 @@ export class IfOnlyClient {
   /**
    * Program events from transaction logs, with camelCase field names.
    * Names: Traded, Swapped, Split, Merged, Liquidated, Resolved, Landed, VaultLanded, EventCreated,
-   * AccountOpened, PricePosted, VaultDeposited, VaultWithdrawn, VaultAllocated, FeesClaimed, BondClaimed,
-   * ConfigUpdated, OracleUpdated.
+   * AccountOpened, AccountClosed, PricePosted, VaultDeposited, VaultWithdrawn, VaultAllocated, FeesClaimed,
+   * BondClaimed, BondSlashed, ConfigUpdated, OracleUpdated.
    */
   parseEvents(logs: string[]): { name: string; data: Record<string, any> }[] {
     const parser = new anchor.EventParser(this.programId, new anchor.BorshCoder(this.program.idl as any));
@@ -141,15 +142,18 @@ export class IfOnlyClient {
     for (const [k, v] of Object.entries(map)) this.pyth.set(Number(k), v);
   }
 
-  /** Remaining accounts the program needs for prices: [oracle, pyth] per event market, in order. */
-  async priceAccounts(event: { nMarkets: number; markets: { assetId: number }[] }): Promise<AccountMeta[]> {
+  /**
+   * Remaining accounts the program needs for prices: [oracle, pyth] per event market, in order.
+   * writable: true lets the program cache the price and sample history; false reads without a write lock.
+   */
+  async priceAccounts(event: { nMarkets: number; markets: { assetId: number }[] }, writable = true): Promise<AccountMeta[]> {
     const metas: AccountMeta[] = [];
     for (let m = 0; m < event.nMarkets; m++) {
       const a = event.markets[m].assetId;
       if (!this.pyth.has(a)) await this.loadOracles();
       const p = this.pyth.get(a);
       if (!p) throw new Error(`no oracle for asset ${a}`);
-      metas.push({ pubkey: this.oraclePda(a), isSigner: false, isWritable: true });
+      metas.push({ pubkey: this.oraclePda(a), isSigner: false, isWritable: writable });
       metas.push({ pubkey: p, isSigner: false, isWritable: false });
     }
     return metas;
@@ -204,6 +208,22 @@ export class IfOnlyClient {
   /** Full parameter set; start from paramsFromConfig(await config()) and change fields. */
   async setParamsIx(admin: PublicKey, args: ParamsArgs) {
     return this.program.methods.setParams(args).accountsPartial({ admin, config: this.configPda() }).instruction();
+  }
+
+  /** v2 guards. Zero values mean the defaults (120 s, 200 bps, 60,000 USDC); resolverAllow default = none. */
+  async setGuardsIx(
+    admin: PublicKey,
+    args: { maxStalenessRisk: Num; maxConfBps: number; maxAllocKeeper: Num; resolverAllow?: PublicKey },
+  ) {
+    return this.program.methods
+      .setGuards({
+        maxStalenessRisk: bn(args.maxStalenessRisk),
+        maxConfBps: args.maxConfBps,
+        maxAllocKeeper: bn(args.maxAllocKeeper),
+        resolverAllow: args.resolverAllow ?? PublicKey.default,
+      })
+      .accountsPartial({ admin, config: this.configPda() })
+      .instruction();
   }
 
   async initOracleIx(p: { admin: PublicKey; assetId: number; symbol: string; feedIdHex: string; source: number; pythAccount: PublicKey }) {
@@ -328,6 +348,8 @@ export class IfOnlyClient {
   /**
    * Creates the next event. The event id is config.next_event_id at send time; it is returned so you
    * can find the PDA (re-read config if several creators race).
+   * Oracle events pass the condition asset's Oracle as a remaining account (the keeper's at-the-money check).
+   * Creators other than the admin and keeper pay the bond and `alloc` from their own USDC ATA.
    */
   async createEventIx(
     creator: PublicKey,
@@ -381,6 +403,9 @@ export class IfOnlyClient {
         creatorUsdc: isAdmin ? null : getAssociatedTokenAddressSync(c.usdcMint, creator, true, c.tokenProgram),
         tokenProgram: c.tokenProgram,
       })
+      .remainingAccounts(
+        args.kind === 0 ? [{ pubkey: this.oraclePda(args.condAsset ?? 0), isSigner: false, isWritable: false }] : [],
+      )
       .instruction();
     return { ix, eventId: id };
   }
@@ -392,18 +417,40 @@ export class IfOnlyClient {
       .instruction();
   }
 
-  async resolveOracleIx(eventId: Num, event?: EventAccount) {
+  /**
+   * Permissionless after resolve_ts. `priceUpdate` is a Full-verified PriceUpdateV2 account for the condition
+   * feed holding the first Pyth update at or after resolve_ts (prev_publish_time < resolve_ts <= publish_time),
+   * e.g. posted from Hermes `/v2/updates/price/{resolve_ts}` through the Pyth receiver.
+   */
+  async resolveOracleIx(eventId: Num, priceUpdate?: PublicKey, event?: EventAccount) {
     const e = await this.ev(eventId, event);
     return this.program.methods
       .resolveOracle()
-      .accountsPartial({ event: this.eventPda(eventId), oracle: this.oraclePda(e.condAsset) })
+      .accountsPartial({ event: this.eventPda(eventId), oracle: this.oraclePda(e.condAsset), vault: this.vaultPda() })
+      .remainingAccounts(priceUpdate ? [{ pubkey: priceUpdate, isSigner: false, isWritable: false }] : [])
       .instruction();
   }
 
   async resolveManualIx(resolver: PublicKey, eventId: Num, outcome: 0 | 1) {
     return this.program.methods
       .resolveManual(outcome)
-      .accountsPartial({ resolver, config: this.configPda(), event: this.eventPda(eventId) })
+      .accountsPartial({ resolver, config: this.configPda(), event: this.eventPda(eventId), vault: this.vaultPda() })
+      .instruction();
+  }
+
+  /** Admin: takes a creator's bond into the vault (open event, or within a day of resolution). */
+  async slashBondIx(admin: PublicKey, eventId: Num) {
+    return this.program.methods
+      .slashBond()
+      .accountsPartial({ admin, config: this.configPda(), vault: this.vaultPda(), event: this.eventPda(eventId) })
+      .instruction();
+  }
+
+  /** Owner: closes an empty (or landed) WorldAccount and refunds its rent. */
+  async closeAccountIx(owner: PublicKey, eventId: Num) {
+    return this.program.methods
+      .closeAccount()
+      .accountsPartial({ owner, event: this.eventPda(eventId), acct: this.accountPda(eventId, owner) })
       .instruction();
   }
 
@@ -521,9 +568,13 @@ export class IfOnlyClient {
 
   // ---------------------------------------------------------------- landing
 
-  /** Permissionless: lands `owner`'s winning-world balance and positions into Reality. */
-  async landIx(cranker: PublicKey, eventId: Num, owner: PublicKey) {
+  /**
+   * Lands `owner`'s winning-world balance and positions into Reality. The owner can land at once; anyone
+   * else 10 minutes after resolution. Reality's price accounts are appended (read-only) for the guards.
+   */
+  async landIx(cranker: PublicKey, eventId: Num, owner: PublicKey, reality?: EventAccount) {
     const t = await this.tokenAccounts();
+    const re = reality ?? (await this.event(REALITY_ID));
     return this.program.methods
       .land()
       .accountsPartial({
@@ -539,6 +590,7 @@ export class IfOnlyClient {
         usdcMint: t.usdcMint,
         tokenProgram: t.tokenProgram,
       })
+      .remainingAccounts(await this.priceAccounts(re, false))
       .instruction();
   }
 

@@ -17,8 +17,9 @@ describe(`conservation fuzz (seed ${SEED}, ${STEPS} steps)`, () => {
     const h = await Harness.create();
     await h.seedVault(3_000_000n * USD, 600_000n * USD);
     const resolver = h.wallet();
+    await h.allowResolver(resolver.publicKey);
     const evA = await h.createEvent({ kind: 1, assets: [0, 1, 2], resolver: resolver.publicKey, resolveIn: 3 * HOUR, closeIn: 3 * HOUR, alloc: 300_000n * USD, l0: 80_000n * USD, p0: 400_000 });
-    const evB = await h.createEvent({ kind: 0, assets: [0, 2], condAsset: 0, condThreshold: 150n * USD, resolveIn: 48 * HOUR, closeIn: 48 * HOUR, alloc: 200_000n * USD, l0: 50_000n * USD });
+    const evB = await h.createEvent({ kind: 0, assets: [1, 2], condAsset: 0, condThreshold: 150n * USD, resolveIn: 48 * HOUR, closeIn: 48 * HOUR, alloc: 200_000n * USD, l0: 50_000n * USD });
     const live = [0n, evA, evB];
     const traders: Keypair[] = [];
     for (let i = 0; i < 6; i++) traders.push(await h.trader(200_000n * USD));
@@ -51,10 +52,19 @@ describe(`conservation fuzz (seed ${SEED}, ${STEPS} steps)`, () => {
         resolvedA = true;
         note("resolve", true);
       } else if (resolvedA && !landedA && step >= Math.floor(STEPS * 0.7)) {
-        // Land everyone, then the vault.
-        for (const o of [...traders, liq]) {
-          const a = await h.fetchAcct(evA, o.publicKey);
-          if (a && !a.landed) note("land", (await h.send([await h.sdk.landIx(liq.publicKey, evA, o.publicKey)], [liq])).ok);
+        // Land everyone (third-party landing opens 10 minutes after resolution), then the vault.
+        await h.advance(600);
+        const landAll = async () => {
+          for (const o of [...traders, liq]) {
+            const a = await h.fetchAcct(evA, o.publicKey);
+            if (a && !a.landed) note("land", (await h.send([await h.sdk.landIx(liq.publicKey, evA, o.publicKey)], [liq])).ok);
+          }
+        };
+        await landAll();
+        if ((await h.fetchEvent(evA)).nOpen > 0) {
+          // Lands blocked by Reality's premium cap or vault guard go through once LAND_FORCE_AFTER has passed.
+          await h.advance(24 * HOUR);
+          await landAll();
         }
         h.ok(await h.send([await h.sdk.landVaultIx(evA)], [h.admin]));
         landedA = true;

@@ -100,6 +100,9 @@ pub fn solve_g(target: f64, start: f64) -> Option<f64> {
     let mut z = if start > lo && start < hi { start } else { 0.5 * (lo + hi) };
     for _ in 0..MAX_ITERS {
         let f = g(z) - target;
+        if f == 0.0 {
+            return Some(z);
+        }
         if f < 0.0 {
             lo = z;
         } else {
@@ -129,6 +132,9 @@ pub fn solve_h(target: f64, start: f64) -> Option<f64> {
     let mut z = if start > lo && start < hi { start } else { 0.5 * (lo + hi) };
     for _ in 0..MAX_ITERS {
         let f = h(z) - target;
+        if f == 0.0 {
+            return Some(z);
+        }
         if f > 0.0 {
             lo = z;
         } else {
@@ -215,12 +221,16 @@ pub fn swap(x: u64, y: u64, l: f64, dir: u8, delta: u64) -> Option<SwapResult> {
         return None;
     }
     let lf = l;
+    // Swaps far larger than the liquidity are rejected outright (the caller also caps them by reserves).
+    if !((delta as f64) / lf <= 50.0) {
+        return None;
+    }
     let u0 = (y as f64 - x as f64) / lf;
     if dir == 0 {
         let y2 = y.checked_add(delta)?;
         let z = solve_g(y2 as f64 / lf, u0)?;
         let x2 = y2 as f64 - lf * z;
-        if !(x2 > 0.0) {
+        if !(x2 >= 1.0) {
             return None;
         }
         let raw = x as f64 - x2;
@@ -233,7 +243,7 @@ pub fn swap(x: u64, y: u64, l: f64, dir: u8, delta: u64) -> Option<SwapResult> {
         let x2 = x.checked_add(delta)?;
         let z = solve_h(x2 as f64 / lf, u0)?;
         let y2 = x2 as f64 + lf * z;
-        if !(y2 > 0.0) {
+        if !(y2 >= 1.0) {
             return None;
         }
         let raw = y as f64 - y2;

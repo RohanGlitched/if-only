@@ -35,6 +35,44 @@ pub const RESOLVE_WINDOW: i64 = 300;
 pub const ORACLE_FALLBACK_DELAY: i64 = 3_600;
 /// Minimum spacing of oracle history samples.
 pub const SAMPLE_SPACING: i64 = 5;
+/// After this long past `resolve_ts` with no resolution, the admin may resolve a manual event by hand.
+pub const MANUAL_FALLBACK_DELAY: i64 = 86_400;
+/// Events resolve at most this far in the future.
+pub const MAX_EVENT_HORIZON: i64 = 90 * 86_400;
+/// Longest gap between close_ts and resolve_ts.
+pub const MAX_CLOSE_GAP: i64 = 7 * 86_400;
+/// Keeper events resolve at most this far in the future.
+pub const MAX_KEEPER_HORIZON: i64 = 2 * 86_400;
+/// A creator's bond can be claimed this long after resolution; until then the admin may slash it.
+pub const BOND_DISPUTE_WINDOW: i64 = 86_400;
+/// For this long after resolution only the owner may land an account.
+pub const LAND_OWNER_WINDOW: i64 = 600;
+/// After this long past resolution, landing skips Reality's premium cap and vault guard.
+pub const LAND_FORCE_AFTER: i64 = 86_400;
+/// LP shares cannot be withdrawn for this long after a deposit.
+pub const LP_LOCK: i64 = 3_600;
+/// Smallest notional (USD 6dp) of a risk-increasing trade.
+pub const MIN_NOTIONAL: i128 = 1_000_000;
+/// A swap's input may be at most this many times the pool's reserves.
+pub const MAX_SWAP_RESERVE_MULT: u128 = 4;
+/// Oracle events stop swaps this share of their life before resolve_ts (1/4), between 60 s and 2 h.
+pub const SWAP_CUTOFF_DIV: i64 = 4;
+pub const SWAP_CUTOFF_MIN: i64 = 60;
+pub const SWAP_CUTOFF_MAX: i64 = 7_200;
+/// Defaults for Config fields that read as zero on accounts created before they existed.
+pub const DEFAULT_MAX_STALENESS_RISK: i64 = 120;
+pub const DEFAULT_MAX_CONF_BPS: u16 = 200;
+pub const DEFAULT_MAX_ALLOC_KEEPER: u64 = 60_000_000_000;
+/// Keeper oracle events must start near the money: |threshold - price| <= price / 200 (0.5%),
+/// with p0 (the keeper's fair-value seed) between 25% and 75%.
+pub const KEEPER_ATM_DIV: u64 = 200;
+pub const KEEPER_P0_MIN: u32 = 250_000;
+pub const KEEPER_P0_MAX: u32 = 750_000;
+/// Starting probability bounds (6dp): everyone, and creators other than the admin and keeper.
+pub const P0_MIN: u32 = 20_000;
+pub const P0_MAX: u32 = 980_000;
+pub const P0_MIN_PUBLIC: u32 = 100_000;
+pub const P0_MAX_PUBLIC: u32 = 900_000;
 
 pub const SEED_CONFIG: &[u8] = b"config";
 pub const SEED_VAULT: &[u8] = b"vault";
@@ -83,7 +121,40 @@ pub struct Config {
     /// Allows oracles with the manual source (post_price). Off on devnet.
     pub allow_manual_oracle: bool,
     pub paused: bool,
-    pub padding: [u8; 64],
+    /// Oracle age limit for risk-increasing actions (0 = DEFAULT_MAX_STALENESS_RISK).
+    /// `max_staleness` is the looser limit for risk-reducing actions and liquidations.
+    pub max_staleness_risk: i64,
+    /// Largest conf/price in bps for risk-increasing actions (0 = DEFAULT_MAX_CONF_BPS).
+    pub max_conf_bps: u16,
+    /// Largest vault allocation of a keeper event (0 = DEFAULT_MAX_ALLOC_KEEPER).
+    pub max_alloc_keeper: u64,
+    /// A resolver allowed for manual events besides the admin and the keeper (default = none).
+    pub resolver_allow: Pubkey,
+    pub padding: [u8; 14],
+}
+
+impl Config {
+    pub fn staleness_risk(&self) -> i64 {
+        let v = if self.max_staleness_risk > 0 { self.max_staleness_risk } else { DEFAULT_MAX_STALENESS_RISK };
+        v.min(self.max_staleness)
+    }
+    pub fn conf_bps(&self) -> u16 {
+        if self.max_conf_bps > 0 {
+            self.max_conf_bps
+        } else {
+            DEFAULT_MAX_CONF_BPS
+        }
+    }
+    pub fn alloc_keeper(&self) -> u64 {
+        if self.max_alloc_keeper > 0 {
+            self.max_alloc_keeper
+        } else {
+            DEFAULT_MAX_ALLOC_KEEPER
+        }
+    }
+    pub fn resolver_allowed(&self, k: &Pubkey) -> bool {
+        *k == self.admin || *k == self.keeper || (*k == self.resolver_allow && *k != Pubkey::default())
+    }
 }
 
 #[account]
@@ -103,7 +174,9 @@ pub struct Vault {
     pub pnl_realized: i64,
     pub total_deposited: u64,
     pub total_withdrawn: u64,
-    pub padding: [u8; 64],
+    /// Expected vault pnl of events that resolved but have not run land_vault yet (part of book value).
+    pub pending_pnl: i64,
+    pub padding: [u8; 56],
 }
 
 #[account]
@@ -115,7 +188,8 @@ pub struct LpPosition {
     pub shares: u128,
     pub deposited: u64,
     pub withdrawn: u64,
-    pub padding: [u8; 64],
+    pub last_deposit_ts: i64,
+    pub padding: [u8; 56],
 }
 
 #[zero_copy]
@@ -249,7 +323,13 @@ pub struct Event {
     pub n_open: u32,
     pub fees_total: [u64; 2],
     pub trades: u64,
-    pub padding: [u8; 64],
+    /// The creator, not the LP vault, funded the pool and the vault ledgers; land_vault pays them to creator_bal.
+    pub creator_funded: bool,
+    /// USDC the creator put in (creator-funded events).
+    pub creator_alloc: u64,
+    /// Expected vault pnl added to vault.pending_pnl at resolution, reversed at land_vault.
+    pub res_vault_pnl: i64,
+    pub padding: [u8; 47],
 }
 
 impl Event {
@@ -258,6 +338,16 @@ impl Event {
     }
     pub fn is_reality(&self) -> bool {
         self.kind == KIND_REALITY
+    }
+    /// Swaps stop at this time: close_ts, and for oracle events also the last quarter of the pool's life
+    /// (between 60 s and 2 h before resolve_ts), when the pool's odds lag the oracle the most.
+    pub fn swap_cutoff(&self) -> i64 {
+        if self.kind != KIND_ORACLE {
+            return self.close_ts;
+        }
+        let life = self.resolve_ts.saturating_sub(self.pool_t0).max(0);
+        let lead = (life / SWAP_CUTOFF_DIV).clamp(SWAP_CUTOFF_MIN, SWAP_CUTOFF_MAX);
+        self.close_ts.min(self.resolve_ts.saturating_sub(lead))
     }
 }
 
@@ -284,10 +374,28 @@ pub struct WorldAccount {
     pub realized_pnl: [i64; 2],
     pub fees_paid: u64,
     pub created_ts: i64,
-    pub padding: [u8; 64],
+    /// Never funded: not counted in event.n_open, so it never blocks land_vault.
+    pub idle: bool,
+    pub padding: [u8; 63],
 }
 
 impl WorldAccount {
+    pub fn empty() -> Self {
+        WorldAccount {
+            version: 0,
+            bump: 0,
+            owner: Pubkey::default(),
+            event_id: 0,
+            bal: [0; 2],
+            pos: [[Pos::default(); 3]; 2],
+            landed: false,
+            realized_pnl: [0; 2],
+            fees_paid: 0,
+            created_ts: 0,
+            idle: false,
+            padding: [0; 63],
+        }
+    }
     pub fn has_positions(&self, w: usize) -> bool {
         self.pos[w].iter().any(|p| p.size != 0)
     }

@@ -185,6 +185,79 @@ export type IfOnly = {
       "args": []
     },
     {
+      "name": "closeAccount",
+      "discriminator": [
+        125,
+        255,
+        149,
+        14,
+        110,
+        34,
+        72,
+        24
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "acct"
+          ]
+        },
+        {
+          "name": "event",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "event"
+              }
+            ]
+          }
+        },
+        {
+          "name": "acct",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  99,
+                  99,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "event"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "createEvent",
       "discriminator": [
         49,
@@ -648,6 +721,9 @@ export type IfOnly = {
     },
     {
       "name": "land",
+      "docs": [
+        "Remaining accounts (when positions move): Reality's price accounts."
+      ],
       "discriminator": [
         34,
         112,
@@ -662,7 +738,7 @@ export type IfOnly = {
         {
           "name": "cranker",
           "docs": [
-            "Anyone can crank; pays for the owner's Reality account if it does not exist yet."
+            "The owner, or anyone after LAND_OWNER_WINDOW; pays for the owner's Reality account if one is needed."
           ],
           "writable": true,
           "signer": true
@@ -1441,6 +1517,24 @@ export type IfOnly = {
               }
             ]
           }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
         }
       ],
       "args": [
@@ -1452,6 +1546,9 @@ export type IfOnly = {
     },
     {
       "name": "resolveOracle",
+      "docs": [
+        "Remaining account 0: the Pyth PriceUpdateV2 with prev_publish_time < resolve_ts <= publish_time."
+      ],
       "discriminator": [
         88,
         89,
@@ -1488,6 +1585,24 @@ export type IfOnly = {
         },
         {
           "name": "oracle"
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
         }
       ],
       "args": []
@@ -1517,6 +1632,60 @@ export type IfOnly = {
         }
       ],
       "args": []
+    },
+    {
+      "name": "setGuards",
+      "docs": [
+        "Admin: v2 risk guards (oracle freshness for risk-increasing actions, keeper limits, resolver allowlist)."
+      ],
+      "discriminator": [
+        203,
+        250,
+        26,
+        87,
+        124,
+        253,
+        90,
+        74
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "guardsArgs"
+            }
+          }
+        }
+      ]
     },
     {
       "name": "setOracle",
@@ -1633,6 +1802,88 @@ export type IfOnly = {
           }
         }
       ]
+    },
+    {
+      "name": "slashBond",
+      "discriminator": [
+        143,
+        246,
+        51,
+        243,
+        88,
+        198,
+        217,
+        48
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "event",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "event"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
     },
     {
       "name": "split",
@@ -2437,6 +2688,19 @@ export type IfOnly = {
   ],
   "events": [
     {
+      "name": "accountClosed",
+      "discriminator": [
+        19,
+        250,
+        79,
+        236,
+        91,
+        80,
+        148,
+        48
+      ]
+    },
+    {
       "name": "accountOpened",
       "discriminator": [
         250,
@@ -2460,6 +2724,19 @@ export type IfOnly = {
         78,
         238,
         101
+      ]
+    },
+    {
+      "name": "bondSlashed",
+      "discriminator": [
+        59,
+        7,
+        252,
+        195,
+        234,
+        156,
+        42,
+        54
       ]
     },
     {
@@ -2996,9 +3273,114 @@ export type IfOnly = {
       "code": 6064,
       "name": "wrongTokenProgram",
       "msg": "Wrong token program"
+    },
+    {
+      "code": 6065,
+      "name": "conservation",
+      "msg": "Ledger conservation check failed"
+    },
+    {
+      "code": 6066,
+      "name": "notResolutionUpdate",
+      "msg": "This price update is not the first one at or after resolve_ts (needs prev_publish_time < resolve_ts <= publish_time)"
+    },
+    {
+      "code": 6067,
+      "name": "resolverNotAllowed",
+      "msg": "The resolver must be the admin, the keeper or the allowlisted resolver"
+    },
+    {
+      "code": 6068,
+      "name": "badSourceUrl",
+      "msg": "Source URL must be empty or start with https://"
+    },
+    {
+      "code": 6069,
+      "name": "keeperLimits",
+      "msg": "Keeper events must be oracle events near the money (threshold within 0.5%, p0 25-75%) and within the keeper limits"
+    },
+    {
+      "code": 6070,
+      "name": "creatorFundedEvent",
+      "msg": "The vault cannot allocate to or reclaim from a creator-funded event"
+    },
+    {
+      "code": 6071,
+      "name": "bondLocked",
+      "msg": "The bond is still in its dispute window"
+    },
+    {
+      "code": 6072,
+      "name": "disputeWindowOver",
+      "msg": "The dispute window has passed"
+    },
+    {
+      "code": 6073,
+      "name": "lpLocked",
+      "msg": "LP shares are locked for an hour after a deposit"
+    },
+    {
+      "code": 6074,
+      "name": "vaultBookEmpty",
+      "msg": "The vault has no book value; deposits are paused"
+    },
+    {
+      "code": 6075,
+      "name": "landOwnerWindow",
+      "msg": "Only the owner can land in the first 10 minutes after resolution"
+    },
+    {
+      "code": 6076,
+      "name": "priceTooUncertain",
+      "msg": "The oracle price is too uncertain (confidence too wide) for a risk-increasing action"
+    },
+    {
+      "code": 6077,
+      "name": "notionalTooSmall",
+      "msg": "Trade notional is below the $1 minimum"
+    },
+    {
+      "code": 6078,
+      "name": "accountNotEmpty",
+      "msg": "The account still holds a balance or positions"
+    },
+    {
+      "code": 6079,
+      "name": "condAssetMarket",
+      "msg": "A branch market cannot trade the asset an oracle event is conditioned on"
+    },
+    {
+      "code": 6080,
+      "name": "swapsClosed",
+      "msg": "Swaps have stopped for this event"
+    },
+    {
+      "code": 6081,
+      "name": "liquidationCapped",
+      "msg": "Nothing could be liquidated within the premium cap"
     }
   ],
   "types": [
+    {
+      "name": "accountClosed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "eventId",
+            "type": "u64"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          }
+        ]
+      }
+    },
     {
       "name": "accountOpened",
       "type": {
@@ -3021,6 +3403,30 @@ export type IfOnly = {
     },
     {
       "name": "bondClaimed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "eventId",
+            "type": "u64"
+          },
+          {
+            "name": "creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "bondSlashed",
       "type": {
         "kind": "struct",
         "fields": [
@@ -3182,11 +3588,40 @@ export type IfOnly = {
             "type": "bool"
           },
           {
+            "name": "maxStalenessRisk",
+            "docs": [
+              "Oracle age limit for risk-increasing actions (0 = DEFAULT_MAX_STALENESS_RISK).",
+              "`max_staleness` is the looser limit for risk-reducing actions and liquidations."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "maxConfBps",
+            "docs": [
+              "Largest conf/price in bps for risk-increasing actions (0 = DEFAULT_MAX_CONF_BPS)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "maxAllocKeeper",
+            "docs": [
+              "Largest vault allocation of a keeper event (0 = DEFAULT_MAX_ALLOC_KEEPER)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "resolverAllow",
+            "docs": [
+              "A resolver allowed for manual events besides the admin and the keeper (default = none)."
+            ],
+            "type": "pubkey"
+          },
+          {
             "name": "padding",
             "type": {
               "array": [
                 "u8",
-                64
+                14
               ]
             }
           }
@@ -3571,11 +4006,32 @@ export type IfOnly = {
             "type": "u64"
           },
           {
+            "name": "creatorFunded",
+            "docs": [
+              "The creator, not the LP vault, funded the pool and the vault ledgers; land_vault pays them to creator_bal."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "creatorAlloc",
+            "docs": [
+              "USDC the creator put in (creator-funded events)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "resVaultPnl",
+            "docs": [
+              "Expected vault pnl added to vault.pending_pnl at resolution, reversed at land_vault."
+            ],
+            "type": "i64"
+          },
+          {
             "name": "padding",
             "type": {
               "array": [
                 "u8",
-                64
+                47
               ]
             }
           }
@@ -3682,6 +4138,45 @@ export type IfOnly = {
           {
             "name": "ts",
             "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "guardsArgs",
+      "docs": [
+        "Risk guards added in v2 (kept out of ParamsArgs so set_params keeps its signature)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "maxStalenessRisk",
+            "docs": [
+              "Oracle age limit for risk-increasing actions, seconds (0 = 120 s default)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "maxConfBps",
+            "docs": [
+              "Largest conf/price for risk-increasing actions, bps (0 = 200 bps default)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "maxAllocKeeper",
+            "docs": [
+              "Largest vault allocation of a keeper event, USDC 6dp (0 = 60,000 USDC default)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "resolverAllow",
+            "docs": [
+              "Allowlisted manual resolver besides the admin and keeper (Pubkey::default() = none)."
+            ],
+            "type": "pubkey"
           }
         ]
       }
@@ -3869,11 +4364,15 @@ export type IfOnly = {
             "type": "u64"
           },
           {
+            "name": "lastDepositTs",
+            "type": "i64"
+          },
+          {
             "name": "padding",
             "type": {
               "array": [
                 "u8",
-                64
+                56
               ]
             }
           }
@@ -4667,11 +5166,18 @@ export type IfOnly = {
             "type": "u64"
           },
           {
+            "name": "pendingPnl",
+            "docs": [
+              "Expected vault pnl of events that resolved but have not run land_vault yet (part of book value)."
+            ],
+            "type": "i64"
+          },
+          {
             "name": "padding",
             "type": {
               "array": [
                 "u8",
-                64
+                56
               ]
             }
           }
@@ -4897,11 +5403,18 @@ export type IfOnly = {
             "type": "i64"
           },
           {
+            "name": "idle",
+            "docs": [
+              "Never funded: not counted in event.n_open, so it never blocks land_vault."
+            ],
+            "type": "bool"
+          },
+          {
             "name": "padding",
             "type": {
               "array": [
                 "u8",
-                64
+                63
               ]
             }
           }

@@ -151,14 +151,48 @@ export class Harness {
   }
 
   /** Writes a fake PriceUpdateV2 (Full verification, expo −8) for an asset. */
-  setPrice(asset: number, usd: number, publishTs = this.now, o: { partial?: boolean; feedHex?: string; owner?: PublicKey } = {}) {
+  setPrice(asset: number, usd: number, publishTs = this.now, o: { partial?: boolean; feedHex?: string; owner?: PublicKey; confBps?: number } = {}) {
     this.prices[asset] = usd;
     this.ctx.setAccount(this.pyth[asset], {
       lamports: 1_000_000_000,
-      data: pythData(o.feedHex ?? PYTH_DEVNET[SYMBOLS[asset]].feedId, BigInt(Math.round(usd * 1e8)), publishTs, o.partial),
+      data: pythData(o.feedHex ?? PYTH_DEVNET[SYMBOLS[asset]].feedId, BigInt(Math.round(usd * 1e8)), publishTs, o.partial, publishTs - 1, o.confBps),
       owner: o.owner ?? PYTH_RECEIVER,
       executable: false,
     });
+  }
+
+  /**
+   * A standalone PriceUpdateV2 account (as posted through the Pyth receiver), e.g. the first update at or
+   * after an event's resolve_ts for resolve_oracle. Returns its address.
+   */
+  priceUpdate(asset: number, usd: number, publishTs: number, prevTs: number, o: { partial?: boolean; feedHex?: string; owner?: PublicKey } = {}): PublicKey {
+    const k = Keypair.generate().publicKey;
+    this.ctx.setAccount(k, {
+      lamports: 1_000_000_000,
+      data: pythData(o.feedHex ?? PYTH_DEVNET[SYMBOLS[asset]].feedId, BigInt(Math.round(usd * 1e8)), publishTs, o.partial, prevTs),
+      owner: o.owner ?? PYTH_RECEIVER,
+      executable: false,
+    });
+    return k;
+  }
+
+  /** Allowlists a manual resolver (set_guards; other guards at their defaults). */
+  async allowResolver(resolver: PublicKey) {
+    this.ok(
+      await this.send(
+        [await this.sdk.setGuardsIx(this.admin.publicKey, { maxStalenessRisk: 0, maxConfBps: 0, maxAllocKeeper: 0, resolverAllow: resolver })],
+        [this.admin],
+      ),
+    );
+  }
+
+  /** Resolves an oracle event from a fresh "first update after resolve_ts" at `usd`. */
+  async resolveOracleAt(id: bigint | number, usd: number) {
+    const e = await this.fetchEvent(id);
+    const R = Number(big(e.resolveTs));
+    if (this.now < R + 1) await this.setTime(R + 1);
+    const pu = this.priceUpdate(e.condAsset, usd, R, R - 1);
+    return this.send([await this.sdk.resolveOracleIx(id, pu)], [this.admin]);
   }
 
   /** The price the program will read for an asset (6dp). */
@@ -402,17 +436,17 @@ export class Harness {
 }
 
 /** PriceUpdateV2 bytes: disc, write_authority, Full, price_message, posted_slot. */
-export function pythData(feedHex: string, price: bigint, publishTs: number, partial = false): Buffer {
+export function pythData(feedHex: string, price: bigint, publishTs: number, partial = false, prevTs = publishTs - 1, confBps = 10): Buffer {
   const parts: Buffer[] = [PRICE_DISC, Buffer.alloc(32)];
   parts.push(partial ? Buffer.from([0, 5]) : Buffer.from([1]));
   parts.push(Buffer.from(feedHex, "hex"));
   const b = Buffer.alloc(8 + 8 + 4 + 8 + 8 + 8 + 8 + 8);
   let o = 0;
   b.writeBigInt64LE(price, o); o += 8;
-  b.writeBigUInt64LE(price / 1000n, o); o += 8;
+  b.writeBigUInt64LE((price * BigInt(confBps)) / 10_000n, o); o += 8;
   b.writeInt32LE(-8, o); o += 4;
   b.writeBigInt64LE(BigInt(publishTs), o); o += 8;
-  b.writeBigInt64LE(BigInt(publishTs - 1), o); o += 8;
+  b.writeBigInt64LE(BigInt(prevTs), o); o += 8;
   b.writeBigInt64LE(price, o); o += 8;
   b.writeBigUInt64LE(price / 1000n, o); o += 8;
   b.writeBigUInt64LE(1n, o); o += 8;

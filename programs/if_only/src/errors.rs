@@ -132,4 +132,39 @@ pub enum IfOnlyError {
     WrongEscrow,
     #[msg("Wrong token program")]
     WrongTokenProgram,
+    // ---- added in v2 (appended so earlier error codes keep their numbers)
+    #[msg("Ledger conservation check failed")]
+    Conservation,
+    #[msg("This price update is not the first one at or after resolve_ts (needs prev_publish_time < resolve_ts <= publish_time)")]
+    NotResolutionUpdate,
+    #[msg("The resolver must be the admin, the keeper or the allowlisted resolver")]
+    ResolverNotAllowed,
+    #[msg("Source URL must be empty or start with https://")]
+    BadSourceUrl,
+    #[msg("Keeper events must be oracle events near the money (threshold within 0.5%, p0 25-75%) and within the keeper limits")]
+    KeeperLimits,
+    #[msg("The vault cannot allocate to or reclaim from a creator-funded event")]
+    CreatorFundedEvent,
+    #[msg("The bond is still in its dispute window")]
+    BondLocked,
+    #[msg("The dispute window has passed")]
+    DisputeWindowOver,
+    #[msg("LP shares are locked for an hour after a deposit")]
+    LpLocked,
+    #[msg("The vault has no book value; deposits are paused")]
+    VaultBookEmpty,
+    #[msg("Only the owner can land in the first 10 minutes after resolution")]
+    LandOwnerWindow,
+    #[msg("The oracle price is too uncertain (confidence too wide) for a risk-increasing action")]
+    PriceTooUncertain,
+    #[msg("Trade notional is below the $1 minimum")]
+    NotionalTooSmall,
+    #[msg("The account still holds a balance or positions")]
+    AccountNotEmpty,
+    #[msg("A branch market cannot trade the asset an oracle event is conditioned on")]
+    CondAssetMarket,
+    #[msg("Swaps have stopped for this event")]
+    SwapsClosed,
+    #[msg("Nothing could be liquidated within the premium cap")]
+    LiquidationCapped,
 }
