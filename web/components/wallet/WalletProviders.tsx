@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { ConnectionProvider, WalletProvider, useWallet } from "@solana/wallet-adapter-react";
-import { Keypair, type Transaction, type VersionedTransaction } from "@solana/web3.js";
+import { Keypair, Transaction, VersionedTransaction } from "@solana/web3.js";
 import bs58 from "bs58";
 
 const PRACTICE_KEY = "ifonly.practice.v1";
@@ -15,7 +15,26 @@ interface PracticeCtx {
   create: () => Keypair;
   forget: () => void;
   exportSecret: () => string | null;
+  /** Restores a practice wallet from a backed-up secret key (base58 or a JSON byte array). Throws a plain sentence when invalid. */
+  importSecret: (secret: string) => Keypair;
   ready: boolean;
+}
+
+/** Parses a Solana secret key the way wallets export it: base58 (64 bytes) or a JSON array of 64 numbers. */
+export function parseSecret(secret: string): Keypair {
+  const t = secret.trim();
+  let bytes: Uint8Array;
+  try {
+    bytes = t.startsWith("[") ? Uint8Array.from(JSON.parse(t) as number[]) : bs58.decode(t);
+  } catch {
+    throw new Error("That does not look like a secret key. Paste the key you backed up, in base58 or as a list of numbers.");
+  }
+  if (bytes.length !== 64) throw new Error("A Solana secret key is 64 bytes. Check that you copied all of it.");
+  try {
+    return Keypair.fromSecretKey(bytes);
+  } catch {
+    throw new Error("That key did not check out. Copy it again from your backup.");
+  }
 }
 
 const PracticeContext = createContext<PracticeCtx | null>(null);
@@ -52,7 +71,16 @@ function PracticeProvider({ children }: { children: React.ReactNode }) {
 
   const exportSecret = useCallback(() => (keypair ? bs58.encode(keypair.secretKey) : null), [keypair]);
 
-  const value = useMemo(() => ({ keypair, create, forget, exportSecret, ready }), [keypair, create, forget, exportSecret, ready]);
+  const importSecret = useCallback((secret: string) => {
+    const kp = parseSecret(secret);
+    localStorage.setItem(PRACTICE_KEY, bs58.encode(kp.secretKey));
+    localStorage.setItem(ACTIVE_KEY, "practice");
+    setKeypair(kp);
+    window.dispatchEvent(new Event("ifonly:wallet"));
+    return kp;
+  }, []);
+
+  const value = useMemo(() => ({ keypair, create, forget, exportSecret, importSecret, ready }), [keypair, create, forget, exportSecret, importSecret, ready]);
   return <PracticeContext.Provider value={value}>{children}</PracticeContext.Provider>;
 }
 
@@ -118,7 +146,7 @@ export function useActiveAccount(): ActiveAccount {
       label: wallet.wallet?.adapter.name ?? "Wallet",
       icon: wallet.wallet?.adapter.icon,
       connecting: wallet.connecting,
-      signTransaction: wallet.signTransaction ? (tx) => wallet.signTransaction!(tx) : null,
+      signTransaction: wallet.signTransaction ? (tx) => signOnDevnet(wallet.wallet?.adapter, tx, () => wallet.signTransaction!(tx)) : null,
       disconnect: () => {
         wallet.disconnect().catch(() => {});
       },
@@ -155,4 +183,35 @@ export function useActiveAccount(): ActiveAccount {
 export function setActivePreference(kind: WalletKind) {
   localStorage.setItem(ACTIVE_KEY, kind === "practice" ? "practice" : "wallet");
   window.dispatchEvent(new Event("ifonly:wallet"));
+}
+
+interface StandardAccount {
+  address: string;
+  chains: readonly string[];
+  features: readonly string[];
+}
+interface StandardWalletLike {
+  accounts: readonly StandardAccount[];
+  features: Record<string, unknown>;
+}
+type SignFeature = {
+  signTransaction: (...inputs: { account: StandardAccount; transaction: Uint8Array; chain?: string }[]) => Promise<{ signedTransaction: Uint8Array }[]>;
+};
+
+export const DEVNET_CHAIN = "solana:devnet";
+
+/**
+ * Signs through the Wallet Standard feature directly so the wallet is told the chain (solana:devnet):
+ * Solflare then previews and simulates against devnet. Falls back to the adapter for wallets that are not
+ * Wallet Standard (Mobile Wallet Adapter, whose cluster comes from the /api/rpc/devnet endpoint).
+ */
+async function signOnDevnet<T extends AnyTx>(adapter: unknown, tx: T, fallback: () => Promise<T>): Promise<T> {
+  const std = (adapter as { wallet?: StandardWalletLike } | undefined)?.wallet;
+  const feature = std?.features?.["solana:signTransaction"] as SignFeature | undefined;
+  const pk = (adapter as { publicKey?: { toBase58(): string } | null } | undefined)?.publicKey?.toBase58();
+  const account = std?.accounts.find((a) => a.address === pk);
+  if (!feature || !account || !account.chains.includes(DEVNET_CHAIN) || !account.features.includes("solana:signTransaction")) return fallback();
+  const bytes = tx instanceof VersionedTransaction ? tx.serialize() : new Uint8Array((tx as Transaction).serialize({ requireAllSignatures: false, verifySignatures: false }));
+  const [out] = await feature.signTransaction({ account, transaction: bytes, chain: DEVNET_CHAIN });
+  return (tx instanceof VersionedTransaction ? VersionedTransaction.deserialize(out.signedTransaction) : Transaction.from(out.signedTransaction)) as T;
 }

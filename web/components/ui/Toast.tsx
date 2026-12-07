@@ -10,6 +10,8 @@ export interface ToastInput {
   tone?: ToastTone;
   href?: string;
   hrefLabel?: string;
+  /** a button in the toast, e.g. "Try again" */
+  action?: { label: string; onClick: () => void };
   /** ms; pending toasts stay until updated */
   duration?: number;
 }
@@ -26,6 +28,8 @@ interface ToastCtx {
 
 const Ctx = createContext<ToastCtx | null>(null);
 let seq = 1;
+/** last schedule time per toast, so an update restarts its timer instead of an older timer closing it early */
+const stamps = new Map<number, number>();
 
 export function explorerTx(sig: string, cluster = process.env.NEXT_PUBLIC_SOLANA_CLUSTER || "devnet"): string {
   return `https://explorer.solana.com/tx/${sig}?cluster=${cluster}`;
@@ -42,7 +46,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const schedule = useCallback(
     (id: number, t: ToastInput) => {
       if (t.tone === "pending") return;
-      setTimeout(() => dismiss(id), t.duration ?? (t.tone === "error" ? 6000 : 4000));
+      const at = Date.now();
+      stamps.set(id, at);
+      setTimeout(() => stamps.get(id) === at && dismiss(id), t.duration ?? (t.tone === "error" ? 8000 : 4500));
     },
     [dismiss],
   );
@@ -73,26 +79,43 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
+      {/* Phones: at the top, clear of the trade bar and the ticket sheet. Desktop: bottom left. */}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-3 bottom-3 z-[70] flex flex-col items-start gap-2 sm:inset-x-auto sm:left-5 sm:bottom-5 sm:w-[360px] max-lg:bottom-[92px]"
+        className="pointer-events-none fixed inset-x-3 top-[max(8px,env(safe-area-inset-top))] z-[70] flex flex-col items-stretch gap-2 lg:inset-x-auto lg:top-auto lg:bottom-5 lg:left-5 lg:w-[360px] lg:items-start"
       >
-        {items.map((t) => (
+        {items.map((t, i) => (
           <div
             key={t.id}
             role={t.tone === "error" ? "alert" : "status"}
             data-tone={t.tone ?? "info"}
-            className="sheet-enter pointer-events-auto w-full rounded-[10px] border border-line bg-surface p-3.5 shadow-[var(--popover-shadow)]"
+            className={`sheet-enter pointer-events-auto w-full rounded-[10px] border border-line bg-surface p-3.5 shadow-[var(--popover-shadow)] max-lg:p-3 ${i < items.length - 2 ? "max-lg:hidden" : ""}`}
           >
             <div className="flex items-start gap-3">
               <ToneIcon tone={t.tone ?? "info"} />
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-ink">{t.title}</div>
                 {t.body && <div className="mt-0.5 text-sm text-ink-2">{t.body}</div>}
-                {t.href && (
-                  <a href={t.href} target="_blank" rel="noreferrer" className="link mt-1.5 inline-block text-sm">
-                    {t.hrefLabel ?? "View on Solana Explorer"}
-                  </a>
+                {(t.href || t.action) && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
+                    {t.action && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          dismiss(t.id);
+                          t.action!.onClick();
+                        }}
+                        className="text-sm font-medium text-ink underline decoration-[color:var(--line-2)] underline-offset-[3px] hover:decoration-[color:var(--ink)]"
+                      >
+                        {t.action.label}
+                      </button>
+                    )}
+                    {t.href && (
+                      <a href={t.href} target="_blank" rel="noreferrer" className="link text-sm">
+                        {t.hrefLabel ?? "View on Solana Explorer"}
+                      </a>
+                    )}
+                  </div>
                 )}
               </div>
               <button

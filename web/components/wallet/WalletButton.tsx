@@ -11,10 +11,28 @@ import { shortAddr, usd } from "@/lib/format";
 import { useData } from "@/components/data/DataProvider";
 
 const KNOWN = [
-  { name: "Solflare", url: "https://solflare.com/download", color: "#FC9F2A", note: "Browser extension and mobile" },
-  { name: "Phantom", url: "https://phantom.com/download", color: "#AB9FF2", note: "Browser extension and mobile" },
-  { name: "Backpack", url: "https://backpack.app/download", color: "#E33E3F", note: "Browser extension" },
-];
+  { name: "Solflare", url: "https://solflare.com/download", logo: "/wallets/solflare.svg", note: "Browser extension and mobile app" },
+  { name: "Phantom", url: "https://phantom.com/download", logo: "/wallets/phantom.svg", note: "Browser extension and mobile app" },
+  { name: "Backpack", url: "https://backpack.app/download", logo: "/wallets/backpack.png", note: "Browser extension" },
+] as const;
+
+const MWA_NAME = "Mobile Wallet Adapter";
+
+/** Opens this page inside the wallet's in-app browser, where Wallet Standard signing works. */
+function browseLink(wallet: string): string | null {
+  const here = encodeURIComponent(window.location.href);
+  const ref = encodeURIComponent(window.location.origin);
+  if (wallet === "Solflare") return `https://solflare.com/ul/v1/browse/${here}?ref=${ref}`;
+  if (wallet === "Phantom") return `https://phantom.app/ul/browse/${here}?ref=${ref}`;
+  return null;
+}
+
+function platform(): "ios" | "android" | "desktop" {
+  const ua = navigator.userAgent;
+  if (/android/i.test(ua)) return "android";
+  if (/iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "ios";
+  return "desktop";
+}
 
 export function WalletButton({ compact = false }: { compact?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -59,7 +77,12 @@ export function WalletButton({ compact = false }: { compact?: boolean }) {
         className="flex h-9 items-center gap-2 rounded-[10px] border border-line bg-surface pr-3 pl-1.5 text-sm hover:border-line-2"
       >
         <AccountAvatar kind={acct.kind} icon={acct.icon} />
-        {!compact && <span className="num text-ink">{usd(usdc, 2)}</span>}
+        {!compact &&
+          (loading ? (
+            <span className="skeleton block h-4 w-14" aria-label="Loading balance" />
+          ) : (
+            <span className="num text-ink">{usd(usdc, 2)}</span>
+          ))}
         <span className="num text-ink-2 max-sm:hidden">{shortAddr(acct.address)}</span>
       </button>
       {menu && <AccountMenu onClose={() => setMenu(false)} onSwitch={() => { setMenu(false); setOpen(true); }} />}
@@ -87,7 +110,7 @@ function AccountMenu({ onClose, onSwitch }: { onClose: () => void; onSwitch: () 
   const acct = useActiveAccount();
   const practice = usePractice();
   const { run, busy } = useTrader();
-  const { usdc } = useUserState();
+  const { usdc, loading } = useUserState();
   const { mode } = useData();
   const ref = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -126,7 +149,7 @@ function AccountMenu({ onClose, onSwitch }: { onClose: () => void; onSwitch: () 
         </div>
         <div className="mt-3 flex items-baseline justify-between">
           <span className="text-xs text-ink-2">Practice USDC</span>
-          <span className="num text-base font-semibold text-ink">{usd(usdc, 2)}</span>
+          {loading ? <span className="skeleton block h-5 w-20" /> : <span className="num text-base font-semibold text-ink">{usd(usdc, 2)}</span>}
         </div>
       </div>
       <div className="h-px bg-line" />
@@ -194,13 +217,31 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
   const wallet = useWallet();
   const [pending, setPending] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [restore, setRestore] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const [os] = useState(platform);
 
+  // Escape closes; Tab stays inside the dialog; focus returns where it was.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return onClose();
+      if (e.key !== "Tab" || !dialogRef.current) return;
+      const els = [...dialogRef.current.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),textarea,input,[tabindex]:not([tabindex="-1"])')].filter((x) => x.offsetParent !== null);
+      if (!els.length) return;
+      const first = els[0];
+      const last = els[els.length - 1];
+      const at = document.activeElement;
+      if (e.shiftKey && (at === first || !dialogRef.current.contains(at))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (at === last || !dialogRef.current.contains(at))) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     document.addEventListener("keydown", onKey);
     const prev = document.activeElement as HTMLElement | null;
-    dialogRef.current?.querySelector<HTMLElement>("button")?.focus();
+    dialogRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", onKey);
@@ -219,7 +260,8 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
         onClose();
       })
       .catch(() => {
-        setErr(`${pending} did not connect. Open ${pending}, unlock it, and try again.`);
+        const who = pending === MWA_NAME ? "The wallet app" : pending;
+        setErr(`${who} did not connect. Open it, unlock it, and try again.`);
         setPending(null);
       });
   }, [pending, wallet, onClose]);
@@ -232,29 +274,32 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
   }, [pending, wallet.connected, wallet.wallet, onClose]);
 
   const detected = wallet.wallets.filter((w) => w.readyState === WalletReadyState.Installed || w.readyState === WalletReadyState.Loadable);
-  const rows = [
-    ...KNOWN.map((k) => ({ ...k, found: detected.find((d) => d.adapter.name.toLowerCase().startsWith(k.name.toLowerCase())) })),
-    ...detected
-      .filter((d) => !KNOWN.some((k) => d.adapter.name.toLowerCase().startsWith(k.name.toLowerCase())))
-      .map((d) => ({ name: d.adapter.name, url: d.adapter.url, color: "#888", note: "Detected", found: d })),
-  ];
+  const mwa = detected.find((d) => d.adapter.name === MWA_NAME);
+  const match = (name: string) => detected.find((d) => d.adapter.name !== MWA_NAME && d.adapter.name.toLowerCase().startsWith(name.toLowerCase()));
+  const others = detected.filter((d) => d.adapter.name !== MWA_NAME && !KNOWN.some((k) => d.adapter.name.toLowerCase().startsWith(k.name.toLowerCase())));
+  const mobile = os !== "desktop";
 
-  const startPractice = async () => {
-    const isNew = !practice.keypair;
-    if (isNew) practice.create();
+  const pick = (name: string) => {
+    setErr(null);
+    setPending(name);
+    wallet.select(name as WalletName);
+  };
+
+  const startPractice = () => {
+    if (!practice.keypair) practice.create();
     else setActivePreference("practice");
     onClose();
   };
 
   return (
     <div className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center" role="presentation">
-      <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-[rgb(6_9_22/0.55)]" />
+      <button type="button" aria-label="Close" tabIndex={-1} onClick={onClose} className="absolute inset-0 bg-[rgb(6_9_22/0.55)]" />
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="connect-title"
-        className="sheet-enter relative w-full max-w-[440px] rounded-t-[14px] border border-line bg-surface p-5 shadow-[var(--popover-shadow)] sm:rounded-[14px] sm:p-6"
+        className="sheet-enter relative max-h-[92dvh] w-full max-w-[440px] overflow-y-auto rounded-t-[14px] border border-line bg-surface p-5 pb-[max(20px,env(safe-area-inset-bottom))] shadow-[var(--popover-shadow)] sm:rounded-[14px] sm:p-6"
       >
         <div className="flex items-start justify-between">
           <h2 id="connect-title" className="display text-lg">
@@ -269,6 +314,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
 
         <button
           type="button"
+          data-autofocus
           onClick={startPractice}
           className="group mt-5 flex w-full items-start gap-3 rounded-[10px] border border-line bg-raised p-4 text-left transition-colors hover:border-line-2"
         >
@@ -286,54 +332,169 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
             </span>
           </span>
         </button>
+        {restore ? (
+          <RestorePractice onDone={onClose} onCancel={() => setRestore(false)} />
+        ) : (
+          <button type="button" onClick={() => setRestore(true)} className="mt-2 text-xs text-ink-2 underline decoration-[color:var(--line-2)] underline-offset-[3px] hover:text-ink">
+            Restore a practice wallet from a backed-up key
+          </button>
+        )}
 
         <div className="mt-6 text-xs text-ink-2">Or connect a Solana wallet</div>
         <ul className="mt-2 flex flex-col gap-1.5">
-          {rows.map((r) => (
-            <li key={r.name}>
-              {r.found ? (
-                <button
-                  type="button"
-                  disabled={!!pending}
-                  onClick={() => {
-                    setErr(null);
-                    setPending(r.found!.adapter.name);
-                    wallet.select(r.found!.adapter.name as WalletName);
-                  }}
-                  className={`flex h-14 w-full items-center gap-3 rounded-[10px] border px-3 text-left transition-colors hover:border-line-2 disabled:opacity-60 ${r.name === "Solflare" ? "border-line-2 bg-raised" : "border-line"}`}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={r.found.adapter.icon} alt="" width={28} height={28} className="h-7 w-7 rounded-[7px]" />
-                  <span className="flex-1">
-                    <span className="block text-sm font-medium text-ink">{r.name}</span>
-                    <span className="block text-xs text-ink-2">{r.name === "Solflare" ? "Detected. Works with devnet out of the box" : "Detected"}</span>
-                  </span>
-                  {pending === r.found.adapter.name ? <Spinner /> : <span className="text-xs text-ink-2">Connect</span>}
-                </button>
-              ) : (
-                <a
-                  href={r.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={`flex h-14 w-full items-center gap-3 rounded-[10px] border px-3 transition-colors hover:border-line-2 ${r.name === "Solflare" ? "border-line-2 bg-raised" : "border-line"}`}
-                >
-                  <span className="flex h-7 w-7 items-center justify-center rounded-[7px] text-[13px] font-bold text-white" style={{ background: r.color }} aria-hidden="true">
-                    {r.name[0]}
-                  </span>
-                  <span className="flex-1">
-                    <span className="block text-sm font-medium text-ink">{r.name}</span>
-                    <span className="block text-xs text-ink-2">{r.note}</span>
+          {KNOWN.map((k) => {
+            const found = match(k.name);
+            const featured = k.name === "Solflare";
+            const rowCls = `flex min-h-14 w-full items-center gap-3 rounded-[10px] border px-3 py-2.5 text-left transition-colors hover:border-line-2 disabled:opacity-60 ${featured ? "border-line-2 bg-raised" : "border-line"}`;
+            const title = (
+              <span className="flex items-center gap-2">
+                <span className="text-sm font-medium text-ink">{k.name}</span>
+                {featured && <span className="rounded-full border border-line-2 px-1.5 py-px text-[11px] leading-4 text-ink-2">Recommended</span>}
+              </span>
+            );
+            // eslint-disable-next-line @next/next/no-img-element
+            const logo = <img src={found?.adapter.icon ?? k.logo} alt="" width={28} height={28} className="h-7 w-7 shrink-0 rounded-[7px]" />;
+            if (found)
+              return (
+                <li key={k.name}>
+                  <button type="button" disabled={!!pending} onClick={() => pick(found.adapter.name)} className={rowCls}>
+                    {logo}
+                    <span className="min-w-0 flex-1">
+                      {title}
+                      <span className="block text-xs text-ink-2">{featured ? "Detected. Signs on devnet; our relayer pays the fees" : "Detected"}</span>
+                    </span>
+                    {pending === found.adapter.name ? <Spinner /> : <span className="text-xs text-ink-2">Connect</span>}
+                  </button>
+                </li>
+              );
+            const link = mobile ? browseLink(k.name) : null;
+            if (link)
+              return (
+                <li key={k.name}>
+                  <a href={link} className={rowCls}>
+                    {logo}
+                    <span className="min-w-0 flex-1">
+                      {title}
+                      <span className="block text-xs text-ink-2">Opens this page in the {k.name} app</span>
+                    </span>
+                    <span className="text-xs whitespace-nowrap text-ink">Open in {k.name}</span>
+                  </a>
+                  {featured && os === "android" && mwa && (
+                    <button
+                      type="button"
+                      disabled={!!pending}
+                      onClick={() => pick(MWA_NAME)}
+                      className="mt-1 flex w-full items-center justify-between gap-2 rounded-[8px] px-3 py-2 text-left text-xs text-ink-2 hover:bg-raised hover:text-ink"
+                    >
+                      <span>Or stay in this browser and approve in the Solflare app</span>
+                      {pending === MWA_NAME ? <Spinner className="h-3.5 w-3.5" /> : <span aria-hidden="true">→</span>}
+                    </button>
+                  )}
+                </li>
+              );
+            return (
+              <li key={k.name}>
+                <a href={k.url} target="_blank" rel="noreferrer" className={rowCls}>
+                  {logo}
+                  <span className="min-w-0 flex-1">
+                    {title}
+                    <span className="block text-xs text-ink-2">{k.note}</span>
                   </span>
                   <span className="text-xs text-ink-2">Install</span>
                 </a>
-              )}
+              </li>
+            );
+          })}
+          {others.map((d) => (
+            <li key={d.adapter.name}>
+              <button
+                type="button"
+                disabled={!!pending}
+                onClick={() => pick(d.adapter.name)}
+                className="flex min-h-14 w-full items-center gap-3 rounded-[10px] border border-line px-3 py-2.5 text-left transition-colors hover:border-line-2 disabled:opacity-60"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={d.adapter.icon} alt="" width={28} height={28} className="h-7 w-7 rounded-[7px]" />
+                <span className="flex-1">
+                  <span className="block text-sm font-medium text-ink">{d.adapter.name}</span>
+                  <span className="block text-xs text-ink-2">Detected</span>
+                </span>
+                {pending === d.adapter.name ? <Spinner /> : <span className="text-xs text-ink-2">Connect</span>}
+              </button>
             </li>
           ))}
         </ul>
-        {err && <p className="mt-3 text-sm text-down">{err}</p>}
+        {err && (
+          <p role="alert" className="mt-3 text-sm text-down">
+            {err}
+          </p>
+        )}
         <p className="mt-5 text-xs text-ink-3">
-          If Only runs on Solana devnet with practice dollars. Switch your wallet to devnet if it asks. Fees are paid by our relayer.
+          If Only runs on Solana devnet with practice dollars. Your wallet is asked to sign on devnet, and our relayer pays the network fees.
         </p>
+      </div>
+    </div>
+  );
+}
+
+function RestorePractice({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+  const practice = usePractice();
+  const [text, setText] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const current = practice.keypair?.publicKey.toBase58() ?? null;
+  const go = () => {
+    try {
+      const kp = practice.importSecret(text);
+      setText("");
+      if (kp.publicKey.toBase58() !== current) sessionStorage.setItem(`ifonly.funded.${kp.publicKey.toBase58()}`, "1");
+      onDone();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "That key did not work.");
+    }
+  };
+  return (
+    <div className="mt-3 rounded-[10px] border border-line p-3">
+      <label htmlFor="restore-key" className="text-xs text-ink-2">
+        Paste the secret key you backed up
+      </label>
+      <textarea
+        id="restore-key"
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          setErr(null);
+        }}
+        rows={2}
+        autoComplete="off"
+        spellCheck={false}
+        className="mt-1.5 w-full resize-none rounded-[8px] border border-line bg-raised px-3 py-2 font-mono text-xs text-ink outline-none focus:border-line-2"
+      />
+      {current && (
+        <p className="mt-1.5 text-xs text-ink-2">
+          This replaces the practice wallet in this browser ({shortAddr(current, 4)}).{" "}
+          <button
+            type="button"
+            className="text-ink underline decoration-[color:var(--line-2)] underline-offset-[3px]"
+            onClick={() =>
+              navigator.clipboard
+                .writeText(practice.exportSecret() ?? "")
+                .then(() => setCopied(true))
+                .catch(() => {})
+            }
+          >
+            {copied ? "Current key copied" : "Back up the current key first"}
+          </button>
+        </p>
+      )}
+      {err && <p className="mt-1.5 text-xs text-down">{err}</p>}
+      <div className="mt-2.5 flex gap-2">
+        <Button size="sm" disabled={!text.trim()} onClick={go}>
+          Restore wallet
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
       </div>
     </div>
   );
