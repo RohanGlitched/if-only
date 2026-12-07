@@ -17,6 +17,7 @@ import { mergeRows } from "@/components/trade/Positions";
 import { localTime, localZone, utcTimeFull } from "@/components/trade/common";
 import { bestMarketIdx, tradeWords } from "@/lib/eventText";
 import { liquidationPrice, marginUse } from "@/lib/data/trading";
+import { emaSkewAt } from "@/lib/math/perp";
 
 interface PosRow {
   marketIdx: number;
@@ -34,7 +35,15 @@ function rowsFor(acct: WorldAccount, v: EventView, _av: AccountView, w: World): 
   const live = acct.pos[w]
     .map((p, i) => ({ p, i, m: v.markets[i], mk: v.event.markets[i] }))
     .filter((x) => x.p && Math.abs(x.p.size) >= 1e-12 && x.m && x.mk);
-  const margin = live.map(({ p, m, mk }) => ({ size: p.size, entry: p.entry, spot: m.spot, skewScale: mk.skewScale }));
+  const nowSec = v.event.resolveTs - v.secondsToResolve;
+  const margin = live.map(({ p, i, m, mk }) => ({
+    size: p.size,
+    entry: p.entry,
+    spot: m.spot,
+    skewScale: mk.skewScale,
+    skew: mk.worlds[w].skew,
+    emaSkew: emaSkewAt(v.event.emaPrem?.[w]?.[i], v.event.emaTs, mk.worlds[w].skew, mk.skewScale, nowSec),
+  }));
   return live.map(({ p, i, m }, j) => {
     const mark = m.worlds[w].mark;
     return { marketIdx: i, symbol: m.symbol, size: p.size, entry: p.entry, mark, pnl: p.size * (mark - p.entry), liq: liquidationPrice(acct.bal[w], margin, j, reality ? 250 : 500) };
@@ -61,7 +70,7 @@ export function PortfolioPage() {
       .map((a) => {
         const v = views.find((x) => x.event.id === a.eventId);
         if (!v) return null;
-        return { a, v, av: deriveAccount(a, v, snapshot?.config.imBps, snapshot?.config.mmBps) };
+        return { a, v, av: deriveAccount(a, v, snapshot?.config.imBps, snapshot?.config.mmBps, snapshot?.config.liqEmaSecs) };
       })
       .filter(Boolean) as { a: WorldAccount; v: EventView; av: AccountView }[];
   }, [accounts, views, snapshot]);

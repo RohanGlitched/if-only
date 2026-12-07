@@ -48,6 +48,8 @@ export interface Config {
   swapFeeMaxBps?: number;
   /** v3: oracle-event swaps stop at least this many seconds before resolution (0 = the program's 60 s floor) */
   swapCutoffMin?: number;
+  /** v4: time constant of the premium EMA that values positions for liquidation, seconds (0 = 600) */
+  liqEmaSecs?: number;
 }
 
 export interface OracleSample {
@@ -125,6 +127,9 @@ export interface EventAccount {
   resolvedPrice?: number | null;
   totalSplit: number;
   markets: Market[];
+  /** v4: time-weighted premium (skew / skew scale) per [world][market], and when it was last updated (0 = not started) */
+  emaPrem?: [number[], number[]];
+  emaTs?: number;
   ledgers: {
     vaultBal: [number, number];
     protocolBal: [number, number];

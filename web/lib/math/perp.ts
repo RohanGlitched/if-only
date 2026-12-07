@@ -109,12 +109,33 @@ export function exitPrice(spot: number, skew: number, skewScale: number, size: n
   return fillPrice(spot, skew, skewScale, -size);
 }
 
+export const DEFAULT_LIQ_EMA_SECS = 600;
+
+/**
+ * v4: the time-weighted skew the program uses for liquidation if the market is touched at `now`: the stored premium
+ * EMA advanced to `now` toward the current skew (perp.rs update_ema + ema_skew), in asset units. Without a stored EMA
+ * (before v4, or not started) it is the current skew.
+ */
+export function emaSkewAt(emaPrem: number | undefined, emaTs: number | undefined, skew: number, skewScale: number, now: number, tauSecs = DEFAULT_LIQ_EMA_SECS): number {
+  if (emaPrem === undefined || !emaTs || !(skewScale > 0)) return skew;
+  let ema = emaPrem;
+  const t = Math.floor(now);
+  if (t > emaTs) {
+    const dt = t - emaTs;
+    const tau = Math.max(1, Math.floor(tauSecs || DEFAULT_LIQ_EMA_SECS));
+    ema = ema + ((skew / skewScale - ema) * dt) / (dt + tau);
+  }
+  return ema * skewScale;
+}
+
 export interface MarginPos {
   size: number;
   entry: number;
   spot: number;
   skew: number;
   skewScale: number;
+  /** v4: the time-weighted skew liquidation values this position at (defaults to the live skew) */
+  emaSkew?: number;
 }
 
 export interface WorldMargin {
@@ -127,14 +148,22 @@ export interface WorldMargin {
   mm: number;
   /** half the price impact of closing everything, Σ notional·|size| / (2·skewScale) */
   impact: number;
-  /** what can still be used or withdrawn: min(equity − IM, equityOracle − impact − IM); the balance when flat */
+  /** v4: equity on the curve at the time-weighted skew; liquidation triggers when it falls below mmEma */
+  equityEma: number;
+  /** v4: maintenance margin on the EMA-curve notional, the liquidation threshold */
+  mmEma: number;
+  /** what can still be used or withdrawn: min(equity − IM, equityOracle − impact − IM, equityEma − IM); the balance when flat */
   free: number;
+  /** v4: equityEma < mmEma, as the program's liquidate */
+  liquidatable: boolean;
 }
 
-/** A world's margin exactly as program v2 computes it (perp.rs world_risk, margin_ok), in dollars. */
+/** A world's margin exactly as program v4 computes it (perp.rs world_risk, margin_ok, liquidatable), in dollars. */
 export function worldMargin(bal: number, positions: MarginPos[], imBps = IM_BPS, mmBps = MM_BPS): WorldMargin {
   let upExit = 0;
   let upOr = 0;
+  let upEma = 0;
+  let mmEma = 0;
   let im = 0;
   let mm = 0;
   let impact = 0;
@@ -144,6 +173,9 @@ export function worldMargin(bal: number, positions: MarginPos[], imBps = IM_BPS,
     const ex = exitPrice(p.spot, p.skew, p.skewScale, p.size);
     upExit += p.size * (ex - p.entry);
     upOr += p.size * (p.spot - p.entry);
+    const em = exitPrice(p.spot, p.emaSkew ?? p.skew, p.skewScale, p.size);
+    upEma += p.size * (em - p.entry);
+    mmEma += (Math.abs(p.size) * em * mmBps) / 10_000;
     const n = Math.abs(p.size) * p.spot;
     tot += n;
     im += (n * imBps) / 10_000;
@@ -152,6 +184,7 @@ export function worldMargin(bal: number, positions: MarginPos[], imBps = IM_BPS,
   }
   const equity = bal + upExit;
   const equityOracle = bal + upOr;
-  const free = tot > 0 ? Math.min(equity - im, equityOracle - impact - im) : bal;
-  return { equity, equityOracle, im, mm, impact, free };
+  const equityEma = bal + upEma;
+  const free = tot > 0 ? Math.min(equity - im, equityOracle - impact - im, equityEma - im) : bal;
+  return { equity, equityOracle, im, mm, impact, equityEma, mmEma, free, liquidatable: tot > 0 && equityEma < mmEma };
 }

@@ -8,12 +8,12 @@ import { landSummary } from "@/lib/tx/landSummary";
 import { useTrader, useUserState, useFaucetCooldown, waitClock } from "@/lib/tx/useTrader";
 import { useActiveAccount } from "@/components/wallet/WalletProviders";
 import { Button, Segmented, Term, Kbd } from "@/components/ui/primitives";
-import { previewTrade, worldMargin, TAKER_FEE_BPS, MAX_PREMIUM_BPS, type MarginPos } from "@/lib/math/perp";
+import { emaSkewAt, previewTrade, worldMargin, TAKER_FEE_BPS, MAX_PREMIUM_BPS, type MarginPos } from "@/lib/math/perp";
 import { quoteSwap, swapFeeAt } from "@/lib/math/pmamm";
 import { countdown, odds, pct, qty, signedUsd, usd } from "@/lib/format";
 import { flySplit } from "./fly";
 import { useRentCheck, RELAYER_PAYS_RENT, WORLD_ACCOUNT_RENT_LAMPORTS } from "./rent";
-import { buyOddsQuote, marginSplit, marginUse, primaryAction, resolvingState } from "@/lib/data/trading";
+import { buyOddsQuote, liquidationPrice, marginSplit, marginUse, primaryAction, resolvingState } from "@/lib/data/trading";
 import { blinkShareUrl, shareBlink } from "@/lib/blink";
 import { When, phaseOf, swapCutoff, useLeadOdds } from "./common";
 import { setTicketPreview } from "./ticketPreview";
@@ -386,10 +386,13 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
   const post = useMemo(() => {
     if (!preview || !size) return null;
     let realized = 0;
+    const nowSec = ev.resolveTs - view.secondsToResolve;
+    // v4: liquidation values positions at the time-weighted skew, which a single trade barely moves at first
+    const emaOf = (i: number) => emaSkewAt(ev.emaPrem?.[w]?.[i], ev.emaTs, ev.markets[i].worlds[w].skew, ev.markets[i].skewScale, nowSec, snapshot?.config.liqEmaSecs);
     const positions: MarginPos[] = view.markets.map((vm, i) => {
       const mk = ev.markets[i];
       const old = acct?.pos[w]?.[i] ?? { size: 0, entry: 0 };
-      if (i !== marketIdx) return { size: old.size, entry: old.entry, spot: vm.spot, skew: mk.worlds[w].skew, skewScale: mk.skewScale };
+      if (i !== marketIdx) return { size: old.size, entry: old.entry, spot: vm.spot, skew: mk.worlds[w].skew, skewScale: mk.skewScale, emaSkew: emaOf(i) };
       const ns = old.size + size;
       let entry = old.entry;
       if (old.size === 0 || Math.sign(old.size) === Math.sign(size)) entry = ns !== 0 ? (old.size * old.entry + size * preview.fill) / ns : 0;
@@ -398,12 +401,13 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
         realized = closed * (preview.fill - old.entry);
         if (Math.sign(ns) !== Math.sign(old.size) && ns !== 0) entry = preview.fill;
       }
-      return { size: ns, entry, spot: vm.spot, skew: mk.worlds[w].skew + size, skewScale: mk.skewScale };
+      return { size: ns, entry, spot: vm.spot, skew: mk.worlds[w].skew + size, skewScale: mk.skewScale, emaSkew: emaOf(i) };
     });
     const bal = (acct?.bal[w] ?? 0) + realized - preview.fee;
     const r = worldMargin(bal, positions, imBps, mmBps);
-    return { ...r, needed: (acct?.bal[w] ?? 0) - r.free };
-  }, [preview, size, view.markets, ev.markets, acct, w, marketIdx, imBps, mmBps]);
+    const liq = liquidationPrice(bal, positions, marketIdx, mmBps);
+    return { ...r, needed: (acct?.bal[w] ?? 0) - r.free, liq };
+  }, [preview, size, view.markets, view.secondsToResolve, ev, acct, w, marketIdx, imBps, mmBps, snapshot?.config.liqEmaSecs]);
   // What the world's open positions already need before this trade (0 when flat).
   const split = post ? marginSplit(acct?.bal[w] ?? 0, acct && av ? av.free[w] : acct?.bal[w] ?? 0, post.free) : null;
   const preNeeded = split?.existing ?? 0;
@@ -596,12 +600,12 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
         )}
         <Row
           label={<Term tip={isReality ? "If the price reaches this level, the position is closed to protect the vault. Margin is shared across your Reality positions." : `If ${mv?.symbol ?? "the price"} in the ${WNAME[w]} world reaches this level, the position is closed. Margin is shared across your positions in this world (cross-margined over your ${WNAME[w]}$ balance), so this can differ from what the leverage alone suggests.`}>Liquidation price</Term>}
-          value={preview?.liqPrice ? <span className="text-down">{usd(preview.liqPrice)}</span> : "—"}
+          value={post?.liq ? <span className="text-down">{usd(post.liq)}</span> : "—"}
         />
       </div>
 
       {!isReality && preview && (
-        <OutcomePreview view={view} world={w} side={side} size={size} entry={preview.fill} liq={preview.liqPrice} symbol={mv?.symbol ?? ""} acct={acct} />
+        <OutcomePreview view={view} world={w} side={side} size={size} entry={preview.fill} liq={post?.liq ?? null} symbol={mv?.symbol ?? ""} acct={acct} />
       )}
 
       <StickyCta>

@@ -241,31 +241,35 @@ export function marginUse(balance: number, free: number): { inUse: number; free:
 }
 
 /**
- * Liquidation price of one position as program v2+ liquidates (oracle price with the closing impact), holding the
- * world's other positions at their oracle prices. `mmBps` 500 in event worlds, 250 in Reality.
+ * Oracle price of one position's market at which program v4 liquidates the world (sdk liquidationPrice): positions
+ * are valued on the curve at the time-weighted skew (emaSkew, the live skew when absent), each at its exit price
+ * k·S with k = 1 + (2·emaSkew − size)/(2·skewScale), against maintenance margin on that notional. Other markets
+ * stay at their oracle prices and every skew stays fixed. `mmBps` 500 in event worlds, 250 in Reality.
  */
 export function liquidationPrice(
   bal: number,
-  positions: { size: number; entry: number; spot: number; skewScale: number }[],
+  positions: { size: number; entry: number; spot: number; skewScale: number; skew?: number; emaSkew?: number }[],
   i: number,
   mmBps: number,
 ): number | null {
   const p = positions[i];
   if (!p || !p.size || !(p.skewScale > 0)) return null;
   const mmr = mmBps / 10_000;
-  let other = bal;
+  const kOf = (o: (typeof positions)[number]) => 1 + (2 * (o.emaSkew ?? o.skew ?? 0) - o.size) / (2 * o.skewScale);
+  let other = 0;
   let otherReq = 0;
   positions.forEach((o, j) => {
     if (j === i || !o.size || !(o.skewScale > 0)) return;
-    other += o.size * (o.spot - o.entry);
-    const n = Math.abs(o.size) * o.spot;
-    otherReq += n * mmr + (n * Math.abs(o.size)) / (2 * o.skewScale);
+    const px = o.spot * kOf(o);
+    other += o.size * (px - o.entry);
+    otherReq += Math.abs(o.size) * px * mmr;
   });
-  const k = mmr + Math.abs(p.size) / (2 * p.skewScale);
-  let liq: number | null = null;
-  if (p.size > 0 && k < 1) liq = (p.size * p.entry - other + otherReq) / (p.size * (1 - k));
-  else if (p.size < 0) liq = (other - otherReq - p.size * p.entry) / (-p.size * (1 + k));
-  return liq && liq > 0 ? liq : null;
+  const k = kOf(p);
+  // bal + other + size·(S·k − entry) = otherReq + |size|·S·k·mmr, solved for S
+  const denom = k * (p.size - Math.abs(p.size) * mmr);
+  if (denom === 0) return null;
+  const S = (otherReq - bal - other + p.size * p.entry) / denom;
+  return S > 0 ? S : null;
 }
 
 /* ------------------------------------------------------------------ closing */

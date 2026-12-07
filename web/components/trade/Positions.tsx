@@ -16,6 +16,7 @@ import { activityLabel } from "@/lib/eventText";
 import type { ProgramEvent } from "@/lib/tx/events";
 import { localTime, localZone, phaseOf, utcTimeFull } from "./common";
 import { closeQuote, liquidationPrice } from "@/lib/data/trading";
+import { emaSkewAt } from "@/lib/math/perp";
 import { Term } from "@/components/ui/primitives";
 
 /** "Realized P&L +$0.26, fee $0.15, net +$0.11" from the close's Traded event. */
@@ -67,7 +68,16 @@ function rowsFor(acct: WorldAccount | null, view: EventView | null, w: World): R
     .map((p, i) => ({ p, i, m: view.markets[i], mk: view.event.markets[i] }))
     .filter((x) => x.p && Math.abs(x.p.size) >= 1e-12 && x.m && x.mk);
   const voided = view.event.kind !== "reality" && view.event.status !== "open" && view.event.outcome !== w;
-  const margin = live.map(({ p, m, mk }) => ({ size: p.size, entry: p.entry, spot: m.spot, skewScale: mk.skewScale }));
+  // v4: liquidation values positions at the time-weighted skew
+  const nowSec = view.event.resolveTs - view.secondsToResolve;
+  const margin = live.map(({ p, i, m, mk }) => ({
+    size: p.size,
+    entry: p.entry,
+    spot: m.spot,
+    skewScale: mk.skewScale,
+    skew: mk.worlds[w].skew,
+    emaSkew: emaSkewAt(view.event.emaPrem?.[w]?.[i], view.event.emaTs, mk.worlds[w].skew, mk.skewScale, nowSec),
+  }));
   live.forEach(({ p, i, m, mk }, j) => {
     const mark = m.worlds[w].mark;
     // program v2+ liquidates at the oracle price with the closing impact; hold the other markets fixed

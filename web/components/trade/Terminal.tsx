@@ -69,7 +69,8 @@ export function Terminal({ eventId }: { eventId: number }) {
   const acct = accounts.find((a) => a.eventId === eventId) ?? null;
   const imBps = isReality ? 500 : (snapshot?.config.imBps ?? 1000);
   const mmBps = isReality ? 250 : (snapshot?.config.mmBps ?? 500);
-  const av = useMemo(() => (acct && view ? deriveAccount(acct, view, imBps, mmBps) : null), [acct, view, imBps, mmBps]);
+  const emaSecs = snapshot?.config.liqEmaSecs;
+  const av = useMemo(() => (acct && view ? deriveAccount(acct, view, imBps, mmBps, emaSecs) : null), [acct, view, imBps, mmBps, emaSecs]);
 
   // Keyboard trading shortcuts.
   useEffect(() => {

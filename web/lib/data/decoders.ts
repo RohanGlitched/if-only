@@ -112,8 +112,10 @@ function staleness(c: Raw): Pick<Config, "maxStaleness" | "maxStalenessRisk" | "
 }
 
 /** v3 swap fee ramp and cut-off lead (Config::swap_fee_at, Event::swap_cutoff); absent on v2 configs. */
-function swapParams(c: Raw): Pick<Config, "swapFeeRampPct" | "swapFeeMaxBps" | "swapCutoffMin"> {
-  const out: Pick<Config, "swapFeeRampPct" | "swapFeeMaxBps" | "swapCutoffMin"> = {};
+function swapParams(c: Raw): Pick<Config, "swapFeeRampPct" | "swapFeeMaxBps" | "swapCutoffMin" | "liqEmaSecs"> {
+  const out: Pick<Config, "swapFeeRampPct" | "swapFeeMaxBps" | "swapCutoffMin" | "liqEmaSecs"> = {};
+  const ema = g(c, "liqEmaSecs");
+  if (ema !== undefined && ema !== null) out.liqEmaSecs = num(ema);
   const ramp = g(c, "swapFeeRampPct");
   if (ramp !== undefined && ramp !== null) out.swapFeeRampPct = num(ramp);
   const max = g(c, "swapFeeMaxBps");
@@ -202,6 +204,14 @@ function decodeMarket(m: Raw): Market {
 const KINDS: EventKind[] = ["oracle", "manual", "reality"];
 const STATUSES: EventStatus[] = ["open", "resolved", "landed"];
 
+/** v4: the premium EMA per [world][market] (EMA_SCALE 1e8 fixed point) and its timestamp; absent before v4. */
+function emaOf(e: Raw): Pick<EventAccount, "emaPrem" | "emaTs"> {
+  const raw = g(e, "emaPrem");
+  if (!Array.isArray(raw) || raw.length < 2) return {};
+  const row = (r: unknown) => (Array.isArray(r) ? r.map((v) => num(v) / 1e8) : []);
+  return { emaPrem: [row(raw[0]), row(raw[1])], emaTs: num(g(e, "emaTs")) };
+}
+
 export function decodeEvent(address: string, e: Raw): EventAccount {
   const kindRaw = enumIndex(g(e, "kind"));
   const kind = typeof kindRaw === "string" ? ((KINDS.find((k) => k === kindRaw) ?? "manual") as EventKind) : (KINDS[kindRaw] ?? "manual");
@@ -253,6 +263,7 @@ export function decodeEvent(address: string, e: Raw): EventAccount {
     resolvedPrice: status !== "open" && kind === "oracle" && num(g(e, "resolvedPrice")) > 0 ? usd(g(e, "resolvedPrice")) : null,
     totalSplit: usd(g(e, "totalSplit")),
     markets,
+    ...emaOf(e),
     ledgers: {
       vaultBal: pair(e, "vaultBal"),
       protocolBal: pair(e, "protocolBal"),
