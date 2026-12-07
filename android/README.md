@@ -43,7 +43,7 @@ You need JDK 21 and the Android SDK (platform 36, build-tools 36). `local.proper
 ./gw.sh :app:testDebugUnitTest   # renders every screen to app/build/shots/*.png (Robolectric + Roborazzi)
 ./gw.sh :app:assembleDebug
 ./gw.sh :core:test -Pdevnet=true --tests '*DevnetSmoke*'                # live program: decoders, quote_swap vs our pm-AMM (exact), swap cut-off, trade/split/swap simulations
-./gw.sh :core:test -Pdevnet=true --tests '*DevnetFlow*'                 # a fresh practice key: faucet, then split/trade/swap/merge sent through the relayer
+./gw.sh :core:test -Pdevnet=true --tests '*DevnetFlow*'                 # a fresh 0-SOL practice key: faucet (rent: false), then open_account_v2/split/trade_v2/swap/merge through the relayer
 ./gw.sh :app:testDebugUnitTest -Pdevnet=true --tests '*DevnetScreens*'  # screens rendered from a live devnet snapshot
 ```
 
@@ -63,16 +63,22 @@ Gradle properties:
 
 ## Wallets and fees
 
-- **Practice wallet:** a Keystore-sealed key. The relayer is the fee payer, and the faucet sends 1,000 test USDC plus a little SOL for account rent.
+- **Program v3: a wallet with 0 SOL can do everything.**
+  - `open_account_v2` and `land_v2` take the relayer as the rent `payer`, recorded as the account's `rent_payer`; `close_account` refunds the rent there.
+  - The faucet is called with `rent: false`, so it sends no SOL.
+  - Trades use `trade_v2` with a worst price: the program's fill at signing, ±75 bps for opens and ±100 bps for closes.
+  - Odds swaps pay the ramped fee (`swapFeeAt`, 30 to 90 bps over the pool's life) and stop at least 300 s before an oracle event resolves.
+- **Practice wallet:** a Keystore-sealed key, with the relayer as fee payer. Settings can show the key behind a warning (64-byte base58, which Solflare and Phantom import) and can restore one by paste (base58 or the web app's JSON array).
 - **Phone wallets (Solflare, Phantom, Backpack over MWA):** also go through the relayer, as the web app does, so they never need SOL for fees.
   - The relayer is the fee payer and the wallet signs as owner (sign-only, built inside the session on a finalized blockhash). The relayer then co-signs and sends.
   - If no relayer answers, or the wallet won't sign for another fee payer, the app falls back to sign-and-send with the wallet paying its own fee.
   - Authorization uses chain `solana:devnet`.
   - A newly connected wallet with no USDC gets the faucet automatically.
   - The status pill reads "Approve in Solflare", then "Confirming on Solana". A rejection reads "Cancelled in Solflare. Nothing was sent."
+- **Positions:** each card shows "If you close now: net", meaning the exit price with impact, less the fee, which is what Close pays. The mark P&L is shown underneath. Close takes two taps: "Close", then "Close for −$0.60?".
 - **Landing:** "Land now" lands your own account. For the first 10 minutes after resolution only the owner can land; after that the keeper lands every account. Reality's price accounts go along read-only.
 - **Margin (program v2):** checked at exit prices and against oracle equity minus closing impact. Liquidation is at the oracle price. Risk-increasing trades need a fresh feed (120 s) and at least $1 notional, so ETH is reduce-only while its devnet feed is stale. Oracle events stop odds swaps in the last quarter of the pool's life.
-- **MWA identity:** `https://iff-ten.vercel.app` with `icon-512.png` (checked: 200, image/png).
+- **MWA identity:** `https://ifonlymarkets.xyz` with `icon-512.png` (checked: 200, image/png). Only a real rejection reads as "Cancelled"; timeouts and wallet errors say what happened.
 
 ## Screenshots
 

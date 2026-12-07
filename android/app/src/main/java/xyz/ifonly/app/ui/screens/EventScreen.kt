@@ -239,7 +239,7 @@ fun EventScreen(vm: AppViewModel, s: Snapshot, eventId: Long, onBack: () -> Unit
             val canTrade = e.tradingOpen(s.now)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryButton(if (e.isOpen) "Split" else "Withdraw", Modifier.weight(1f)) { sheet = SheetKind.Split }
-                SecondaryButton("Buy odds", Modifier.weight(1f), enabled = e.swapsOpen(s.now)) { sheet = SheetKind.Odds }
+                SecondaryButton("Buy odds", Modifier.weight(1f), enabled = e.swapsOpen(s.now, s.config.swapCutoffMin)) { sheet = SheetKind.Odds }
             }
             Spacer(Modifier.height(8.dp))
             PrimaryButton(
@@ -302,16 +302,12 @@ private fun WorldPanel(vm: AppViewModel, s: Snapshot, e: Event, w: World, market
                     Text("Entry ${Fmt.price(l.entry, a)}", style = If.type.numTiny, color = c.ink2)
                     l.liqSpot?.let { Text("Liquidation ${Fmt.price(it, a)}  ${Fmt.pct(l.liqDistance ?: 0.0, 1, signed = true)}", style = If.type.numTiny, color = c.ink2) }
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Ticker(Fmt.signedUsd(l.pnl), If.type.numSmall, if (voided) c.ink2 else c.pnl(l.pnl))
-                    val canClose = !voided && (e.isOpen && s.now < e.closeTs || e.outcome == w && !acct.landed || e.isReality)
-                    AnimatedVisibility(canClose, enter = fadeIn() + scaleIn()) {
-                        Text(
-                            "Close", style = If.type.label, color = c.ink,
-                            modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp)).background(c.raised)
-                                .clickable { vm.close(e.id, w, l.marketIdx, l.size) }.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
+                if (voided) {
+                    Text("Voided", style = If.type.label, color = c.ink2)
+                } else {
+                    // Closing only reduces risk, so it stays open after close_ts and in the winning world.
+                    val canClose = e.isOpen || e.outcome == w && !acct.landed || e.isReality
+                    xyz.ifonly.app.ui.components.CloseControl(l, canClose) { vm.close(e.id, w, l.marketIdx, l.size) }
                 }
             }
         }

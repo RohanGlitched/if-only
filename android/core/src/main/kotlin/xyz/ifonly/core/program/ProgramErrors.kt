@@ -85,6 +85,13 @@ object ProgramErrors {
         6079 to ("CondAssetMarket" to "A branch market cannot trade the asset an oracle event is conditioned on"),
         6080 to ("SwapsClosed" to "Swaps have stopped for this event"),
         6081 to ("LiquidationCapped" to "Nothing could be liquidated within the premium cap"),
+        6082 to ("RentPayerMismatch" to "The rent refund must go to the account's rent payer (pass it as remaining account 0)"),
+        6083 to ("LiquidationSameSlot" to "This market had a risk-increasing trade in this slot; liquidate in a later slot"),
+        6084 to ("WorstPriceExceeded" to "The fill is worse than your worst acceptable price"),
+        6085 to ("FallbackTooEarly" to "Without the canonical Pyth update, oracle events resolve from history only 300 s after resolve_ts"),
+        6086 to ("VaultFreeFloor" to "The vault must keep its free USDC floor after an allocation"),
+        6087 to ("NotRentPayer" to "Only the account's rent payer can reclaim its rent"),
+        6088 to ("TradeAfterLiquidation" to "This market had a liquidation in this slot; trade in a later slot"),
     )
 
     fun message(code: Int): String? = messages[code]?.second

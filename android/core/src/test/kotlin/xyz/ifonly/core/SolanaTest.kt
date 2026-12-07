@@ -177,6 +177,24 @@ class ProgramTest {
         assertEquals(listOf("owner", "config", "event", "acct", "escrow", "owner_usdc", "usdc_mint", "token_program"), idl.instructions["split"]!!.accounts.map { it.name })
         assertEquals(listOf("owner", "config", "event", "acct"), idl.instructions["trade"]!!.accounts.map { it.name })
         assertEquals(listOf("owner", "event", "acct", "system_program"), idl.instructions["open_account"]!!.accounts.map { it.name })
+        // Program v3 instructions: accounts in IDL order with the same signer/writable flags, args encoded alike.
+        val payer = Pubkey("BZdSF6gtBiopkracGsQdyvPsbcyQXBE9ngbi4VqM3cU4")
+        fun flags(n: String) = idl.instructions[n]!!.accounts.map { it.signer to it.writable }
+        assertEquals(listOf("owner", "payer", "event", "acct", "system_program"), idl.instructions["open_account_v2"]!!.accounts.map { it.name })
+        assertEquals(flags("open_account_v2"), p.openAccountV2(owner, payer, 3).accounts.map { it.signer to it.writable })
+        assertContentEquals(idl.instructions["open_account_v2"]!!.discriminator, p.openAccountV2(owner, payer, 3).data)
+        assertEquals(listOf("world", "market_idx", "size_delta", "worst_price"), idl.instructions["trade_v2"]!!.args.map { it.name })
+        assertEquals(
+            idl.encodeArgs("trade_v2", mapOf("world" to 0, "market_idx" to 2, "size_delta" to 7_000_000L, "worst_price" to 61_700_000L)).toList(),
+            p.tradeV2(owner, 3, World.Yes, 2, 7_000_000, 61_700_000, emptyList()).data.toList(),
+        )
+        val land = p.landV2(owner, payer, owner, 3, owner, owner, owner, owner, emptyList())
+        assertEquals(flags("land_v2").size, land.accounts.size)
+        assertEquals(flags("land_v2"), land.accounts.map { it.signer to it.writable })
+        assertContentEquals(idl.instructions["land_v2"]!!.discriminator, land.data)
+        assertEquals(4, p.closeAccount(owner, 3, payer).accounts.size)
+        assertEquals(3, p.closeAccount(owner, 3, owner).accounts.size)
+
         // The IDL's own layouts decode the same bytes our hand decoders read, to the same values.
         val wa = idl.decodeAccount("WorldAccount", worldAccountBytes())
         assertEquals(7L, wa["event_id"]); assertEquals(listOf(5_000_000L, -1L), wa["bal"]); assertEquals(true, wa["landed"]); assertEquals(99L, wa["fees_paid"])

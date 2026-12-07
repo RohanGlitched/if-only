@@ -184,6 +184,13 @@ private fun WalletChoice(vm: AppViewModel, onDone: () -> Unit) {
             }
             Spacer(Modifier.height(10.dp))
         }
+        var restore by remember { mutableStateOf(false) }
+        Text(
+            "Restore a practice wallet from a backed-up key",
+            style = If.type.label, color = c.ink,
+            modifier = Modifier.clip(ControlShape).clickable { restore = true }.padding(vertical = 10.dp),
+        )
+        if (restore) PracticeKeyDialog(vm, "restore") { restore = false; if (vm.wallet.state.value.connected) onDone() }
         Text(
             "Any wallet that supports Mobile Wallet Adapter also works, including Seed Vault on Seeker.",
             style = If.type.small, color = c.ink2,

@@ -80,6 +80,21 @@ class GoldenSdkTest {
         assertEquals(5000L, PmAmm.swapCutoff(false, 5000, 5300, 1000))
     }
 
+    /** v3: sdk swapFeeAt, swapCutoff(event, minLead) and perp.worstPrice. */
+    @Test fun v3FeeRampCutoffAndWorstPrice() {
+        assertEquals(listOf(30, 30, 59, 84, 89, 90), listOf(0L, 1000, 43200, 80000, 86400, 99999).map { PmAmm.swapFeeAt(30, 200, 90, 1000, 87400, it) })
+        assertEquals(30, PmAmm.swapFeeAt(30, 0, 90, 1000, 87400, 50_000))
+        assertEquals(4225L, PmAmm.swapCutoff(true, 5000, 5300, 1000, 300))
+        assertEquals(99700L, PmAmm.swapCutoff(true, 99_999, 100_000, 99_000, 300))
+        assertEquals(
+            listOf(61693827L, 60775307L, 0L, 48394150000L),
+            listOf(
+                xyz.ifonly.core.math.Perp.worstPrice(61234567, 5, 75), xyz.ifonly.core.math.Perp.worstPrice(61234567, -5, 75),
+                xyz.ifonly.core.math.Perp.worstPrice(61234567, -5, 20000), xyz.ifonly.core.math.Perp.worstPrice(47915000000, 1, 100),
+            ),
+        )
+    }
+
     /** perp.ts worldRisk / marginOk / liquidationPrice on the same two-market account. */
     @Test fun v2WorldRiskMatchesSdk() {
         val prices = listOf(61_430_000L, 47_915_000_000L)

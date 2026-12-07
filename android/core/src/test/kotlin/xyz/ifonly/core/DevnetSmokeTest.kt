@@ -79,12 +79,19 @@ class DevnetSmokeTest {
         val cfg = program.decodeConfig(rpc.account(program.config.toBase58())!!.data)
         open.forEach { e ->
             listOf(PmAmm.Dir.BuyYes to 25_000_000L, PmAmm.Dir.BuyNo to 1_000_000_000L).forEach { (dir, amt) ->
-                val msg = Message.compile(admin, rpc.latestBlockhash(), listOf(program.quoteSwap(e.id, dir, amt)))
+                val msg = Message.compile(admin, rpc.latestBlockhash(), listOf(IfOnlyProgram.computeUnitLimit(400_000), program.quoteSwap(e.id, dir, amt)))
                 val sim = rpc.simulateDetailed(msg.unsignedTx())
-                if (!e.swapsOpen(System.currentTimeMillis() / 1000)) {
+                if (!e.swapsOpen(System.currentTimeMillis() / 1000, cfg.params.swapCutoffMin)) {
                     // Past our swapCutoff the program must refuse too (SwapsClosed).
-                    log("event ${e.id} past swap cut-off ${e.swapCutoff}: ${sim.err}")
+                    log("event ${e.id} past swap cut-off ${e.swapCutoff(cfg.params.swapCutoffMin)}: ${sim.err}")
                     assertTrue(sim.err?.contains("6080") == true, "expected SwapsClosed, got ${sim.err}")
+                    return@forEach
+                }
+                val predicted = PmAmm.quote(e.pool!!, dir, amt, e.swapFeeAt(cfg.params, System.currentTimeMillis() / 1000), System.currentTimeMillis() / 1000)
+                if (predicted == null) {
+                    // Our model says the program refuses this size (4x reserve cap or solver bounds): check it does.
+                    log("event ${e.id} $dir ${amt / 1e6}: predicted SwapTooLarge, chain ${sim.err}")
+                    assertTrue(sim.err?.contains("6056") == true, "expected SwapTooLarge, got ${sim.err}")
                     return@forEach
                 }
                 assertNull(sim.err, "quote_swap failed: ${sim.logs.takeLast(5)}")
@@ -92,10 +99,12 @@ class DevnetSmokeTest {
                 // L decays with the clock; take the bank's L from the quote, then our decay + solver must match exactly.
                 val pool = e.pool!!
                 val d = PmAmm.decayInt(pool.x, pool.y, pool.lastL, onChain.poolL)
-                val fee = amt * cfg.params.swapFeeBps / 10_000
+                // v3 fee ramp: our swapFeeAt at our clock must agree with the bank's fee to within 1 bp.
+                val bps = e.swapFeeAt(cfg.params, System.currentTimeMillis() / 1000)
+                assertTrue(abs(onChain.fee - amt * bps / 10_000) <= amt / 10_000, "fee: chain ${onChain.fee}, ours at $bps bps")
+                val fee = onChain.fee
                 val ours = PmAmm.swapInt(d.x, d.y, d.l, dir, amt - fee)!!
-                log("event ${e.id} $dir ${amt / 1e6}: chain out=${onChain.amountOut} fee=${onChain.fee} x'=${onChain.poolX} | ours out=${ours.out} fee=$fee x'=${ours.x} | ${sim.unitsConsumed} CU")
-                assertEquals(onChain.fee, fee)
+                log("event ${e.id} $dir ${amt / 1e6}: chain out=${onChain.amountOut} fee=${onChain.fee} ($bps bps ours) x'=${onChain.poolX} | ours out=${ours.out} x'=${ours.x} | ${sim.unitsConsumed} CU")
                 assertEquals(onChain.amountOut, ours.out, "out at the bank's L")
                 assertEquals(onChain.poolX, ours.x); assertEquals(onChain.poolY, ours.y)
             }
@@ -124,7 +133,9 @@ class DevnetSmokeTest {
         val o = program.decodeOracle(rpc.account(program.oracle(e.markets[0].asset.id).toBase58())!!.data)
         val size = Perp.sizeFor(10_000_000, o.price) // $10 notional
         val owner = Pubkey(pick.owner)
-        val ix = program.trade(owner, e.id, World.Yes, 0, size, 300, program.priceAccounts(e.markets) { a -> IfOnlyProgram.PYTH_DEVNET[a]!! })
+        val skew = e.markets[0].skew[0]
+        val worst = Perp.worstPrice(Perp.fill(o.price, skew, e.markets[0].skewScale, size), size, 300)
+        val ix = program.tradeV2(owner, e.id, World.Yes, 0, size, worst, program.priceAccounts(e.markets) { a -> IfOnlyProgram.PYTH_DEVNET[a]!! })
         val msg = Message.compile(owner, rpc.latestBlockhash(), listOf(IfOnlyProgram.computeUnitLimit(400_000), ix))
         val sim = rpc.simulateDetailed(msg.unsignedTx())
         log("trade sim event=${e.id} owner=${owner.short()} size=${size / 1e6} ${e.markets[0].asset}: err=${sim.err} CU=${sim.unitsConsumed}")
@@ -144,7 +155,7 @@ class DevnetSmokeTest {
         }
         // Pay from a world with no positions (paying out of a margined world is a risk-increasing action).
         val payWorld = World.entries.firstOrNull { w -> pick.positions(w).none { it.isOpen } && pick.bal[w.index] > 2_000_000 }
-        if (!e.isReality && e.swapsOpen(now) && payWorld != null) {
+        if (!e.isReality && e.swapsOpen(now, cfg.params.swapCutoffMin) && payWorld != null) {
             val dir = if (payWorld == World.No) PmAmm.Dir.BuyYes else PmAmm.Dir.BuyNo
             val swap = program.swap(owner, e.id, dir, 1_000_000, 0, program.priceAccounts(e.markets) { a -> IfOnlyProgram.PYTH_DEVNET[a]!! })
             val wSim = rpc.simulateDetailed(Message.compile(owner, rpc.latestBlockhash(), listOf(IfOnlyProgram.computeUnitLimit(400_000), swap)).unsignedTx())

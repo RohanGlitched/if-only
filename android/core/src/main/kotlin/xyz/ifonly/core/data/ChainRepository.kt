@@ -1,5 +1,6 @@
 package xyz.ifonly.core.data
 
+import xyz.ifonly.core.math.Perp
 import xyz.ifonly.core.math.PmAmm
 import xyz.ifonly.core.model.Asset
 import xyz.ifonly.core.model.DataSource
@@ -32,6 +33,7 @@ class ChainRepository(
     private val escrows = HashMap<Long, Pubkey>()
     private val pythAccounts = HashMap<Asset, Pubkey>()
     private var lastEvents: List<Event> = emptyList()
+    private var lastSpot: Map<Asset, Long> = emptyMap()
 
     private suspend fun config(): IfOnlyProgram.ConfigAccount =
         cachedConfig ?: (rpc.account(program.config.toBase58())?.data?.let { program.decodeConfig(it) }
@@ -86,6 +88,7 @@ class ChainRepository(
             .map { it.model }
             .sortedWith(compareBy<Event> { if (it.isReality) 0 else 1 }.thenBy { if (it.isOpen) 0 else 1 }.thenBy { it.resolveTs })
         lastEvents = events
+        lastSpot = oracles.mapValues { it.value.price }
 
         var accounts = emptyMap<Long, xyz.ifonly.core.model.WorldAccount>()
         var usdc = 0L
@@ -129,9 +132,8 @@ class ChainRepository(
     }
 
     override suspend fun faucet(actor: Actor): TxResult {
-        val sig = api.faucet(actor.owner)
-        // Opening a world account costs a little rent, which the owner pays; top up devnet SOL when low.
-        runCatching { if (rpc.balance(actor.owner) < 10_000_000) rpc.requestAirdrop(actor.owner, 50_000_000) }
+        // Program v3: the relayer pays world-account rent (open_account_v2, land_v2), so no SOL is needed.
+        val sig = api.faucet(actor.owner, rent = false)
         return TxResult("Added 1,000 practice dollars", sig)
     }
 
@@ -145,14 +147,18 @@ class ChainRepository(
 
     private suspend fun escrow(id: Long): Pubkey = escrows[id] ?: run { event(id); escrows[id] ?: program.escrow(id) }
 
-    private suspend fun openIfNeeded(eventId: Long, owner: Pubkey): List<Instruction> =
-        if (hasAccount(eventId, owner)) emptyList() else listOf(program.openAccount(owner, eventId))
+    /** open_account_v2 with the relayer as rent payer (practice and phone wallets alike); the owner if no relayer. */
+    private suspend fun openIfNeeded(actor: Actor, eventId: Long, owner: Pubkey): List<Instruction> {
+        if (hasAccount(eventId, owner)) return emptyList()
+        val payer = actor.sender?.feePayer()?.let { Pubkey(it) } ?: owner
+        return listOf(program.openAccountV2(owner, payer, eventId))
+    }
 
     override suspend fun split(actor: Actor, eventId: Long, usdc: Long): TxResult {
         val owner = Pubkey(actor.owner)
         val cfg = config()
         val (ata, pre) = usdcIxs(actor, owner)
-        val ixs = pre + openIfNeeded(eventId, owner) +
+        val ixs = pre + openIfNeeded(actor, eventId, owner) +
             program.split(owner, eventId, escrow(eventId), ata, cfg.usdcMint, cfg.tokenProgram, usdc)
         val sig = send(actor, "Split", ixs)
         val e = event(eventId)
@@ -174,7 +180,7 @@ class ChainRepository(
     override suspend fun swap(actor: Actor, eventId: Long, dir: PmAmm.Dir, amountIn: Long, minOut: Long): TxResult {
         val owner = Pubkey(actor.owner)
         val e = event(eventId)
-        val sig = send(actor, "Buy odds", openIfNeeded(eventId, owner) + program.swap(owner, eventId, dir, amountIn, minOut, program.priceAccounts(e.markets, pyth = ::pyth)))
+        val sig = send(actor, "Buy odds", openIfNeeded(actor, eventId, owner) + program.swap(owner, eventId, dir, amountIn, minOut, program.priceAccounts(e.markets, pyth = ::pyth)))
         val (inW, outW) = if (dir == PmAmm.Dir.BuyYes) World.No to World.Yes else World.Yes to World.No
         return TxResult("Swapped ${Fmt.usd(amountIn)} ${inW.dollar} for ${outW.dollar}", sig)
     }
@@ -184,22 +190,31 @@ class ChainRepository(
         val e = event(eventId)
         val sig = send(
             actor, "Trade",
-            openIfNeeded(eventId, owner) + program.trade(owner, eventId, world, marketIdx, sizeDelta, maxSlippageBps, program.priceAccounts(e.markets, pyth = ::pyth)),
+            openIfNeeded(actor, eventId, owner) + program.tradeV2(owner, eventId, world, marketIdx, sizeDelta, worstPrice(e, world, marketIdx, sizeDelta, maxSlippageBps), program.priceAccounts(e.markets, pyth = ::pyth)),
         )
         val side = if (sizeDelta > 0) "long" else "short"
         val where = if (e.isReality) "" else " in the ${world.label} world"
         return TxResult("Opened $side ${Fmt.size(kotlin.math.abs(sizeDelta), e.markets[marketIdx].asset)}$where", sig)
     }
 
+    /** trade_v2's bound: the program's fill at the last read, moved against us by the user's tolerance. */
+    private fun worstPrice(e: Event, w: World, m: Int, q: Long, toleranceBps: Int): Long {
+        val mk = e.markets[m]
+        val spot = lastSpot[mk.asset] ?: throw UserFacingException("Prices are still loading. Try again in a moment.")
+        return Perp.worstPrice(mk.fill(spot, w, q), q, toleranceBps)
+    }
+
     override suspend fun land(actor: Actor, eventId: Long): TxResult {
         val owner = Pubkey(actor.owner)
         val cfg = config()
-        // The owner cranks (only the owner may land in the first 10 minutes) and pays the Reality account's
-        // rent if one is needed; Reality's price accounts go along, read-only, for the positions that move.
-        val reality = event(0)
+        // land_v2: the owner cranks (only the owner may land in the first 10 minutes) and the relayer pays for a
+        // new Reality account. Price accounts: Reality's, or the event's own for creator-funded events (cash-settled).
+        val e = event(eventId)
+        val payer = actor.sender?.feePayer()?.let { Pubkey(it) } ?: owner
+        val priced = if (e.creatorFunded) e.markets else event(0).markets
         val sig = send(
             actor, "Land",
-            listOf(program.land(owner, owner, eventId, escrow(eventId), escrow(0), cfg.usdcMint, cfg.tokenProgram, program.priceAccounts(reality.markets, pyth = ::pyth))),
+            listOf(program.landV2(owner, payer, owner, eventId, escrow(eventId), escrow(0), cfg.usdcMint, cfg.tokenProgram, program.priceAccounts(priced, pyth = ::pyth))),
         )
         return TxResult("Landed your winning world in Reality", sig)
     }

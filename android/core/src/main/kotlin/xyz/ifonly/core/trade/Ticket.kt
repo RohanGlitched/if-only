@@ -128,14 +128,22 @@ object Ticket {
     /** pm-AMM quote for "Buy odds": spend [amountIn] of one world's dollars for the other's. */
     fun swapQuote(s: Snapshot, e: Event, dir: PmAmm.Dir, amountIn: Long): PmAmm.Quote? {
         val pool = e.pool ?: return null
-        if (amountIn <= 0 || !e.swapsOpen(s.now)) return null
-        return runCatching { PmAmm.quote(pool, dir, amountIn, s.config.swapFeeBps, s.now) }.getOrNull()
+        if (amountIn <= 0 || !e.swapsOpen(s.now, s.config.swapCutoffMin)) return null
+        return runCatching { PmAmm.quote(pool, dir, amountIn, e.swapFeeAt(s.config, s.now), s.now) }.getOrNull()
     }
 
     /** Value of a world for a portfolio row: balance plus P&L at exit prices. */
     fun worldEquity(s: Snapshot, e: Event, w: World, acct: WorldAccount): Long = risk(s, e, w, acct).equity
 
-    data class LegView(val marketIdx: Int, val world: World, val size: Long, val entry: Long, val mark: Long, val pnl: Long, val liqSpot: Double?, val liqDistance: Double?)
+    /**
+     * One position. [mark] is the exit price (the fill that closes it now) and [pnl] the P&L there;
+     * [closeNet] is what closing now pays after the taker fee; [markPnl] is the P&L at the plain mark.
+     */
+    data class LegView(
+        val marketIdx: Int, val world: World, val size: Long, val entry: Long, val mark: Long, val pnl: Long,
+        val liqSpot: Double?, val liqDistance: Double?,
+        val closeFee: Long = 0, val closeNet: Long = pnl, val markPnl: Long = pnl,
+    )
 
     fun legViews(s: Snapshot, e: Event, acct: WorldAccount): List<LegView> {
         val worlds = if (e.isReality) listOf(World.Yes) else World.entries
@@ -146,7 +154,10 @@ object Ticket {
                 val exit = Perp.exitPrice(h.spot, h.skew, h.size, h.skewScale)
                 val liq = Perp.liquidationSpot(acct.bal[w.index], hs, m, s.config.mm(e.isReality))?.let { it / 1e6 }
                 val spot = h.spot / 1e6
-                LegView(m, w, h.size, h.entry, exit, Perp.pnl(h.size, h.entry, exit), liq, liq?.let { (it - spot) / spot })
+                val pnl = Perp.pnl(h.size, h.entry, exit)
+                val fee = Perp.bpsOf(Perp.notional(h.size, exit), s.config.takerFeeBps)
+                val markPnl = Perp.pnl(h.size, h.entry, Perp.mark(h.spot, h.skew, h.skewScale))
+                LegView(m, w, h.size, h.entry, exit, pnl, liq, liq?.let { (it - spot) / spot }, fee, pnl - fee, markPnl)
             }
         }
     }

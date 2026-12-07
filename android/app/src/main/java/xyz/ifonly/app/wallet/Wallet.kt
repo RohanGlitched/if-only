@@ -53,7 +53,7 @@ data class WalletState(val kind: WalletKind?, val address: String?, val label: S
 class Wallet(context: Context, private val rpc: Rpc, private val api: Api) {
     companion object {
         /** MWA identity: the live site; the wallet loads `icon-512.png` from here. */
-        const val IDENTITY_URI = "https://iff-ten.vercel.app"
+        const val IDENTITY_URI = "https://ifonlymarkets.xyz"
     }
 
     private val prefs = context.getSharedPreferences("ifonly.wallet", Context.MODE_PRIVATE)
@@ -113,6 +113,43 @@ class Wallet(context: Context, private val rpc: Rpc, private val api: Api) {
         return kp.publicKey.toBase58()
     }
 
+    /**
+     * The practice key as a 64-byte secret key in base58 (seed then public key), the format Solflare and
+     * Phantom import. Only shown behind a confirmation.
+     */
+    fun exportPracticeKey(): String? {
+        val kp = practiceKeypair() ?: return null
+        return Base58.encode(kp.secret.copyOf(32) + kp.publicKey.bytes())
+    }
+
+    /**
+     * Restores a practice key from base58 (64-byte secret key or 32-byte seed) or a JSON byte array, as the web
+     * app exports it. Replaces the current practice key. Returns the address.
+     */
+    fun importPracticeKey(text: String): String {
+        val t = text.trim()
+        val raw: ByteArray = try {
+            if (t.startsWith("[")) t.trim('[', ']').split(',').map { it.trim().toInt().toByte() }.toByteArray() else Base58.decode(t)
+        } catch (e: Exception) {
+            throw IOException("That isn't a key. Paste the base58 secret key, or the JSON array of numbers.")
+        }
+        val seed = when (raw.size) {
+            64 -> raw.copyOf(32)
+            32 -> raw
+            else -> throw IOException("A key is 64 bytes (or a 32-byte seed); this is ${raw.size}.")
+        }
+        val kp = Keypair.fromSecretKey(seed)
+        if (raw.size == 64 && !kp.publicKey.bytes().contentEquals(raw.copyOfRange(32, 64))) throw IOException("That key's two halves don't match. Copy it again.")
+        prefs.edit()
+            .putString("seed_sealed", Base64.encodeToString(KeystoreBox.seal(seed), Base64.NO_WRAP))
+            .putString("kind", WalletKind.Practice.name)
+            .putString("address", kp.publicKey.toBase58())
+            .putString("label", "Practice wallet")
+            .apply()
+        changed()
+        return kp.publicKey.toBase58()
+    }
+
     /** Deletes the practice key from this phone for good. */
     fun removePractice() {
         prefs.edit().remove("seed_sealed").apply()
@@ -129,7 +166,14 @@ class Wallet(context: Context, private val rpc: Rpc, private val api: Api) {
         val auth = when (result) {
             is TransactionResult.Success -> result.authResult
             is TransactionResult.NoWalletFound -> throw NoWalletException()
-            is TransactionResult.Failure -> throw UserDeclinedException(app?.title)
+            is TransactionResult.Failure -> {
+                Log.w("IfOnlyWallet", "authorize failed: ${result.message}", result.e)
+                // Only a real rejection reads as "Cancelled"; timeouts and wallet errors say what happened.
+                if (result.e is InterruptedException || result.message.contains("declin", true) || result.message.contains("reject", true) ||
+                    result.message.contains("cancel", true)
+                ) throw UserDeclinedException(app?.title)
+                throw IOException("${app?.title ?: "The wallet"} didn't connect: ${result.message.ifBlank { "no answer" }}. Open the wallet app and try again.")
+            }
         }
         val account = auth.accounts.first()
         val address = Base58.encode(account.publicKey)

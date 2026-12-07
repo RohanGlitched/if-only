@@ -96,6 +96,9 @@ class IfOnlyProgram(val id: Pubkey) {
         // v2 fields carved out of the padding; zero means the default.
         val stalenessRiskRaw = r.i64()
         val confBpsRaw = r.u16()
+        r.u64(); r.pubkey() // max_alloc_keeper, resolver_allow
+        r.u16() // min_free_bps
+        val rampPct = r.u16(); val feeMax = r.u16(); val cutoffMin = r.u16()
         val stalenessRisk = (if (stalenessRiskRaw > 0) stalenessRiskRaw else 120L).coerceAtMost(staleness)
         return ConfigAccount(
             admin, keeper, protocol, mint, tokenProgram, vaultUsdc,
@@ -104,6 +107,7 @@ class IfOnlyProgram(val id: Pubkey) {
                 feeVaultPct = fv, feeProtocolPct = fp, feeCreatorPct = fc, liqPenaltyBps = liqPen, maxPremiumBps = maxPrem,
                 usdcMint = mint.toBase58(), maxStaleness = staleness, stalenessRisk = stalenessRisk,
                 maxConfBps = if (confBpsRaw > 0) confBpsRaw else 200,
+                swapFeeRampPct = rampPct, swapFeeMaxBps = feeMax, swapCutoffMin = cutoffMin.toLong(),
             ),
             staleness, next, paused,
         )
@@ -161,6 +165,7 @@ class IfOnlyProgram(val id: Pubkey) {
         val nAccounts = r.u32().toInt(); val nOpen = r.u32().toInt()
         val fees = listOf(r.u64(), r.u64())
         val trades = r.u64()
+        val creatorFunded = r.bool()
         val k = when (kind) { 0 -> EventKind.Oracle; 1 -> EventKind.Manual; else -> EventKind.Reality }
         val st = when (status) { 0 -> EventStatus.Open; 1 -> EventStatus.Resolved; else -> EventStatus.Landed }
         val model = Event(
@@ -171,7 +176,7 @@ class IfOnlyProgram(val id: Pubkey) {
             markets = markets, vaultBal = vaultBal,
             pool = if (k == EventKind.Reality) null else PmAmm.Pool(poolX, poolY, l0, t0, lLast, resolveTs),
             totalSplit = totalSplit, poolVolume = poolVolume, traders = nAccounts, trades = trades, feesTotal = fees,
-            resolvedTs = resolvedTs,
+            resolvedTs = resolvedTs, creatorFunded = creatorFunded,
         )
         return EventAccount(model, escrow, creator, resolver, nOpen)
     }
@@ -189,7 +194,9 @@ class IfOnlyProgram(val id: Pubkey) {
         val realized = listOf(r.i64(), r.i64())
         val fees = r.u64()
         val created = r.i64()
-        return WorldAccountData(WorldAccount(eventId, owner.toBase58(), bal, pos, landed, realized, fees), created)
+        r.bool() // idle
+        val rentPayer = r.pubkey().takeIf { it != Pubkey.DEFAULT }?.toBase58()
+        return WorldAccountData(WorldAccount(eventId, owner.toBase58(), bal, pos, landed, realized, fees, rentPayer), created)
     }
 
     fun toOracle(o: OracleAccount) = Oracle(Asset.of(o.assetId), o.price, o.conf, o.publishTs, o.history)
@@ -244,9 +251,40 @@ class IfOnlyProgram(val id: Pubkey) {
 
     fun decodeSwapQuote(b: ByteArray) = BorshReader(b).let { r -> SwapQuoteData(r.u64(), r.u64(), r.u64(), r.u64(), r.u64(), r.f64()) }
 
-    /** Closes an empty or landed world account and refunds its rent to the owner. */
-    fun closeAccount(owner: Pubkey, eventId: Long) = Instruction(
-        id, listOf(AccountMeta.ws(owner), AccountMeta.w(event(eventId)), AccountMeta.w(acct(eventId, owner))), data("close_account"),
+    /** v3: the relayer (or anyone) pays the world account's rent; recorded as its rent_payer. */
+    fun openAccountV2(owner: Pubkey, payer: Pubkey, eventId: Long) = Instruction(
+        id,
+        listOf(AccountMeta.rs(owner), AccountMeta.ws(payer), AccountMeta.w(event(eventId)), AccountMeta.w(acct(eventId, owner)), AccountMeta.r(Programs.SYSTEM)),
+        data("open_account_v2"),
+    )
+
+    /** v3 trade with a worst acceptable fill price (highest for a buy, lowest for a sell). */
+    fun tradeV2(owner: Pubkey, eventId: Long, world: World, marketIdx: Int, sizeDelta: Long, worstPrice: Long, prices: List<AccountMeta>) =
+        Instruction(id, userAction(owner, eventId) + prices, data("trade_v2") { u8(world.index); u8(marketIdx); i64(sizeDelta); u64(worstPrice) })
+
+    /**
+     * Closes an empty or landed world account. The rent goes back to whoever paid it: [rentPayer] is appended
+     * (writable) when it isn't the owner.
+     */
+    fun closeAccount(owner: Pubkey, eventId: Long, rentPayer: Pubkey? = null) = Instruction(
+        id,
+        listOf(AccountMeta.ws(owner), AccountMeta.w(event(eventId)), AccountMeta.w(acct(eventId, owner))) +
+            (rentPayer?.takeIf { it != owner && it != Pubkey.DEFAULT }?.let { listOf(AccountMeta.w(it)) } ?: emptyList()),
+        data("close_account"),
+    )
+
+    /** v3 land: [payer] (the relayer) pays the owner's Reality account rent; the owner cranks. */
+    fun landV2(
+        cranker: Pubkey, payer: Pubkey, owner: Pubkey, eventId: Long, escrow: Pubkey, realityEscrow: Pubkey, mint: Pubkey, tokenProgram: Pubkey,
+        prices: List<AccountMeta>,
+    ) = Instruction(
+        id,
+        listOf(
+            AccountMeta.rs(cranker), AccountMeta.ws(payer), AccountMeta.r(config), AccountMeta.w(event(eventId)), AccountMeta.w(acct(eventId, owner)),
+            AccountMeta.r(owner), AccountMeta.w(event(0)), AccountMeta.w(acct(0, owner)), AccountMeta.w(escrow), AccountMeta.w(realityEscrow),
+            AccountMeta.r(mint), AccountMeta.r(tokenProgram), AccountMeta.r(Programs.SYSTEM),
+        ) + prices,
+        data("land_v2"),
     )
 
     /**

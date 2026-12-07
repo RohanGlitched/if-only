@@ -113,9 +113,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun swap(eventId: Long, dir: PmAmm.Dir, amountIn: Long, minOut: Long, onDone: () -> Unit = {}) =
         run("Buying odds", { graph.repository.swap(it, eventId, dir, amountIn, minOut) }, onDone)
     fun trade(eventId: Long, world: World, marketIdx: Int, size: Long, onDone: () -> Unit = {}) =
-        run(if (size > 0) "Opening long" else "Opening short", { graph.repository.trade(it, eventId, world, marketIdx, size, 150) }, onDone)
+        run(if (size > 0) "Opening long" else "Opening short", { graph.repository.trade(it, eventId, world, marketIdx, size, 75) }, onDone)
     fun close(eventId: Long, world: World, marketIdx: Int, size: Long) =
-        run("Closing", { graph.repository.trade(it, eventId, world, marketIdx, -size, 300) })
+        run("Closing", { graph.repository.trade(it, eventId, world, marketIdx, -size, 100) })
     fun land(eventId: Long) = run("Landing in Reality", { graph.repository.land(it, eventId) })
 
     fun usePractice() {

@@ -83,6 +83,7 @@ class Api(vararg bases: String) {
     suspend fun relay(tx: ByteArray): String =
         request("/api/relay", buildJsonObject { put("tx", Base64.getEncoder().encodeToString(tx)) })["signature"]!!.jsonPrimitive.content
 
-    suspend fun faucet(owner: String): String? =
-        request("/api/faucet", buildJsonObject { put("owner", owner) })["signature"]?.jsonPrimitive?.contentOrNull
+    /** [rent] false: program v3 client (the relayer pays world-account rent), so the faucet sends no SOL. */
+    suspend fun faucet(owner: String, rent: Boolean = false): String? =
+        request("/api/faucet", buildJsonObject { put("owner", owner); put("rent", rent) })["signature"]?.jsonPrimitive?.contentOrNull
 }

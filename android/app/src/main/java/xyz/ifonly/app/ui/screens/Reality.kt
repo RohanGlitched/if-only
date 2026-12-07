@@ -130,14 +130,7 @@ fun RealityScreen(vm: AppViewModel, s: Snapshot?, bottomPad: PaddingValues) {
                                     Text("${if (l.size > 0) "Long" else "Short"} ${Fmt.size(l.size, a)}", style = If.type.label, color = if (l.size > 0) c.up else c.down)
                                     Text("Entry ${Fmt.price(l.entry, a)}", style = If.type.numTiny, color = c.ink2)
                                 }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Ticker(Fmt.signedUsd(l.pnl), If.type.num, c.pnl(l.pnl))
-                                    Text(
-                                        "Close", style = If.type.label, color = c.ink,
-                                        modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp)).background(c.raised)
-                                            .clickable { vm.close(0, World.Yes, l.marketIdx, l.size) }.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    )
-                                }
+                                xyz.ifonly.app.ui.components.CloseControl(l, true) { vm.close(0, World.Yes, l.marketIdx, l.size) }
                             }
                             LiqBar(l.liqDistance)
                         }

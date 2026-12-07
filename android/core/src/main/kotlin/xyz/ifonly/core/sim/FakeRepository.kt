@@ -195,11 +195,11 @@ class FakeRepository(
                 if (e.outcome != null && w != e.outcome) return@forEach
                 if (e.isReality && w == World.No) return@forEach
                 val hs = holdings(a, e, w, oracles)
-                // v2: liquidatable when oracle equity < MM + closing impact; positions close at fill.
+                // v3: liquidatable when oracle equity < MM + closing impact; every position closes at the oracle price.
                 if (!risk(a.bal[w.index], hs, e).liquidatable) return@forEach
                 hs.forEachIndexed { m, l ->
                     if (l.size == 0L) return@forEachIndexed
-                    val exit = Perp.exitPrice(l.spot, l.skew, l.size, l.skewScale)
+                    val exit = l.spot
                     val pnl = Perp.pnl(l.size, l.entry, exit)
                     val penalty = Perp.bpsOf(Perp.notional(l.size, exit), config.liqPenaltyBps)
                     a.bal[w.index] += pnl - penalty

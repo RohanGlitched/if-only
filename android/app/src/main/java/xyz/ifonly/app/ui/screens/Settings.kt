@@ -62,6 +62,7 @@ fun SettingsScreen(vm: AppViewModel, s: Snapshot?, bottomPad: PaddingValues, onS
     val notify by vm.graph.notify.collectAsState()
     val w by vm.wallet.state.collectAsState()
     var confirmRemove by remember { mutableStateOf(false) }
+    var keyDialog by remember { mutableStateOf<String?>(null) } // "backup" or "restore"
 
     Column(
         Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState()).statusBarsPadding()
@@ -99,6 +100,12 @@ fun SettingsScreen(vm: AppViewModel, s: Snapshot?, bottomPad: PaddingValues, onS
                 PrimaryButton("Get practice dollars", Modifier.fillMaxWidth()) { vm.faucet() }
                 Spacer(Modifier.height(8.dp))
             }
+            if (w.kind == WalletKind.Practice) {
+                SecondaryButton("Back up practice key", Modifier.fillMaxWidth()) { keyDialog = "backup" }
+                Spacer(Modifier.height(8.dp))
+            }
+            SecondaryButton("Restore a practice key", Modifier.fillMaxWidth()) { keyDialog = "restore" }
+            Spacer(Modifier.height(8.dp))
             when (w.kind) {
                 WalletKind.Practice -> SecondaryButton("Remove practice wallet", Modifier.fillMaxWidth(), color = c.down) { confirmRemove = true }
                 WalletKind.Phone -> SecondaryButton("Disconnect ${w.label ?: "wallet"}", Modifier.fillMaxWidth()) {
@@ -174,6 +181,10 @@ fun SettingsScreen(vm: AppViewModel, s: Snapshot?, bottomPad: PaddingValues, onS
         Text("If Only ${BuildConfig.VERSION_NAME}", style = If.type.small, color = c.ink2, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
     }
 
+    keyDialog?.let { kind ->
+        PracticeKeyDialog(vm, kind) { keyDialog = null }
+    }
+
     if (confirmRemove) {
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
@@ -219,4 +230,85 @@ private fun copy(ctx: Context, text: String) {
 
 fun open(ctx: Context, url: String) {
     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+/**
+ * Back up (shown only after a warning) or restore the practice key. The key is the 64-byte secret key in
+ * base58, which Solflare and Phantom import; a restore also takes the web app's JSON array.
+ */
+@Composable
+fun PracticeKeyDialog(vm: AppViewModel, kind: String, onDone: () -> Unit) {
+    val c = If.colors
+    val ctx = LocalContext.current
+    var revealed by remember { mutableStateOf<String?>(null) }
+    var pasted by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val hasKey = vm.wallet.hasPracticeKey
+    if (kind == "backup") {
+        AlertDialog(
+            onDismissRequest = onDone,
+            containerColor = c.surface,
+            title = { Text(if (revealed == null) "Show the practice key?" else "Practice key", style = If.type.h2, color = c.ink) },
+            text = {
+                Column {
+                    if (revealed == null) {
+                        Text(
+                            "Anyone with this key controls the practice wallet and everything in it. Show it only where nobody can see your screen, and never paste it into a site or chat. It is also the only way to move this wallet to another phone or into Solflare.",
+                            style = If.type.body, color = c.ink2,
+                        )
+                    } else {
+                        Text(revealed!!, style = If.type.code, color = c.ink, modifier = Modifier.clip(ControlShape).background(c.raised).padding(12.dp))
+                        Spacer(Modifier.height(8.dp))
+                        Text("Store it offline. It is a devnet key for practice dollars.", style = If.type.small, color = c.ink2)
+                    }
+                }
+            },
+            confirmButton = {
+                if (revealed == null) TextButton({ revealed = vm.wallet.exportPracticeKey() ?: "No practice key on this phone." }) {
+                    Text("Show key", color = c.down, style = If.type.label)
+                } else TextButton({ copy(ctx, revealed!!); vm.toast("Key copied. Clear your clipboard after you paste it."); onDone() }) {
+                    Text("Copy and close", color = c.ink, style = If.type.label)
+                }
+            },
+            dismissButton = { TextButton(onDone) { Text(if (revealed == null) "Cancel" else "Close", color = c.ink2, style = If.type.label) } },
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = onDone,
+            containerColor = c.surface,
+            title = { Text("Restore a practice key", style = If.type.h2, color = c.ink) },
+            text = {
+                Column {
+                    Text(
+                        if (hasKey) "This replaces the practice key on this phone. If the current one holds funds, back it up first: it can't be recovered afterwards."
+                        else "Paste a practice key you backed up from this app or the web app.",
+                        style = If.type.body, color = if (hasKey) c.down else c.ink2,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = pasted, onValueChange = { pasted = it; error = null },
+                        textStyle = If.type.code.copy(color = c.ink),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(c.ink),
+                        modifier = Modifier.fillMaxWidth().clip(ControlShape).background(c.raised).padding(12.dp),
+                        decorationBox = { inner -> if (pasted.isEmpty()) Text("Base58 key or [1,2,3,…]", style = If.type.code, color = c.ink2); inner() },
+                    )
+                    error?.let { Spacer(Modifier.height(6.dp)); Text(it, style = If.type.small, color = c.down) }
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    try {
+                        val a = vm.wallet.importPracticeKey(pasted)
+                        pasted = ""
+                        vm.toast("Restored practice wallet ${a.take(4)}…${a.takeLast(4)}")
+                        vm.graph.setOnboarded(true)
+                        onDone()
+                    } catch (e: Exception) {
+                        error = e.message
+                    }
+                }) { Text(if (hasKey) "Replace and restore" else "Restore", color = if (hasKey) c.down else c.ink, style = If.type.label) }
+            },
+            dismissButton = { TextButton(onDone) { Text("Cancel", color = c.ink2, style = If.type.label) } },
+        )
+    }
 }

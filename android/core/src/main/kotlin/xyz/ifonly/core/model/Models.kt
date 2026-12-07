@@ -48,6 +48,11 @@ data class ProgramConfig(
     val stalenessRisk: Long = 120,
     /** Largest conf/price for risk-increasing actions (default 2%). */
     val maxConfBps: Int = 200,
+    /** v3 swap fee ramp: base rises by this percent of itself over the pool's life, capped at swapFeeMaxBps. */
+    val swapFeeRampPct: Int = 0,
+    val swapFeeMaxBps: Int = 0,
+    /** v3: shortest lead between an oracle event's swap cut-off and resolve_ts. */
+    val swapCutoffMin: Long = 0,
 ) {
     val maxLeverage get() = 10_000.0 / imBps
     val maxLeverageReality get() = 10_000.0 / imBpsReality
@@ -109,14 +114,20 @@ data class Event(
     val feesTotal: List<Long>,
     /** When the resolution transaction ran (0 while open). */
     val resolvedTs: Long = 0,
+    /** Creator-funded events cash-settle positions inside the event at landing. */
+    val creatorFunded: Boolean = false,
 ) {
     val isReality get() = kind == EventKind.Reality
     val isOpen get() = status == EventStatus.Open
     fun tradingOpen(now: Long) = isOpen && now < closeTs
 
-    /** Swaps stop here: close_ts, and for oracle events the last quarter of the pool's life. */
-    val swapCutoff: Long get() = PmAmm.swapCutoff(kind == EventKind.Oracle, closeTs, resolveTs, pool?.t0 ?: createdTs)
-    fun swapsOpen(now: Long) = isOpen && !isReality && now < swapCutoff
+    /** Swaps stop here: close_ts, and for oracle events the last quarter of the pool's life (at least [minLead] s). */
+    fun swapCutoff(minLead: Long = 0): Long = PmAmm.swapCutoff(kind == EventKind.Oracle, closeTs, resolveTs, pool?.t0 ?: createdTs, minLead)
+    fun swapsOpen(now: Long, minLead: Long = 0) = isOpen && !isReality && now < swapCutoff(minLead)
+
+    /** v3 swap fee in bps at [now] for this event's pool. */
+    fun swapFeeAt(c: ProgramConfig, now: Long): Int =
+        PmAmm.swapFeeAt(c.swapFeeBps, c.swapFeeRampPct, c.swapFeeMaxBps, pool?.t0 ?: createdTs, resolveTs, now)
 
     /** For this long after resolution only the owner may land (LAND_OWNER_WINDOW). */
     val ownerLandUntil: Long get() = resolvedTs + 600
@@ -147,6 +158,8 @@ data class WorldAccount(
     val landed: Boolean,
     val realizedPnl: List<Long>,
     val feesPaid: Long,
+    /** v3: who paid this account's rent (close_account refunds it there). */
+    val rentPayer: String? = null,
 ) {
     fun positions(w: World) = pos.getOrNull(w.index) ?: emptyList()
     val hasPositions get() = pos.any { row -> row.any { it.isOpen } }

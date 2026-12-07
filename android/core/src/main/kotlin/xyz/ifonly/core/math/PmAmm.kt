@@ -20,11 +20,24 @@ object PmAmm {
      * When swaps stop (program Event::swap_cutoff): close_ts, and for oracle events also the last quarter
      * of the pool's life, between 60 s and 2 h before resolve_ts.
      */
-    fun swapCutoff(oracleEvent: Boolean, closeTs: Long, resolveTs: Long, poolT0: Long): Long {
+    fun swapCutoff(oracleEvent: Boolean, closeTs: Long, resolveTs: Long, poolT0: Long, minLead: Long = 0): Long {
         if (!oracleEvent) return closeTs
         val life = (resolveTs - poolT0).coerceAtLeast(0)
-        val lead = (life / 4).coerceIn(60, 7_200)
+        val lead = maxOf((life / 4).coerceIn(60, 7_200), 60, minLead)
         return minOf(closeTs, resolveTs - lead)
+    }
+
+    /**
+     * v3 swap fee in bps at [now] (Config::swap_fee_at): the base fee rises linearly over the pool's life by
+     * [rampPct] percent of itself, capped at [maxBps]; the ramp is off when either is 0.
+     */
+    fun swapFeeAt(baseBps: Int, rampPct: Int, maxBps: Int, poolT0: Long, resolveTs: Long, now: Long): Int {
+        if (rampPct == 0 || maxBps == 0) return baseBps
+        val life = (resolveTs - poolT0).let { if (it > 0) it else 1 }
+        val elapsed = (now - poolT0).coerceIn(0, life)
+        val f = baseBps + (baseBps.toLong() * rampPct * elapsed / (100L * life)).toInt()
+        val cap = maxOf(maxBps, baseBps)
+        return minOf(f, cap)
     }
 
     enum class Dir(val code: Int) { BuyYes(0), BuyNo(1) }

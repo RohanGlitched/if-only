@@ -56,9 +56,11 @@ class DevnetFlowTest {
         repeat(10) { if (s.usdc == 0L) { delay(2_000); s = repo.snapshot(owner) } }
         log("USDC ${s.usdc / 1e6}, SOL ${s.lamports / 1e9}")
         assertEquals(1_000_000_000L, s.usdc)
+        // Program v3: the faucet sends no SOL (rent: false) and the relayer pays account rent.
+        assertEquals(0L, s.lamports, "a v3 practice key holds no SOL")
 
         val now = System.currentTimeMillis() / 1000
-        val e = s.events.filter { !it.isReality && it.swapsOpen(now) && it.closeTs - now > 600 }
+        val e = s.events.filter { !it.isReality && it.swapsOpen(now, s.config.swapCutoffMin) && it.closeTs - now > 600 }
             .firstOrNull { ev -> ev.markets.any { s.oracles[it.asset]?.freshForRisk(now, s.config) == true } }
         Assume.assumeTrue("no open event with a fresh market", e != null)
         e!!
@@ -68,12 +70,17 @@ class DevnetFlowTest {
         repo.split(me, e.id, 100_000_000)
         val spot = s.spot(e.markets[m].asset)
         repo.trade(me, e.id, World.Yes, m, Perp.sizeFor(150_000_000, spot), 300)
-        val q = PmAmm.quote(e.pool!!, PmAmm.Dir.BuyYes, 10_000_000, s.config.swapFeeBps, System.currentTimeMillis() / 1000)!!
+        val tNow = System.currentTimeMillis() / 1000
+        val q = PmAmm.quote(e.pool!!, PmAmm.Dir.BuyYes, 10_000_000, e.swapFeeAt(s.config, tNow), tNow)!!
         repo.swap(me, e.id, PmAmm.Dir.BuyYes, 10_000_000, q.out * 98 / 100)
         repo.merge(me, e.id, 20_000_000)
 
         s = repo.snapshot(owner)
         val a = s.accounts[e.id]!!
+        val after = repo.snapshot(owner)
+        log("rent payer of the world account: ${after.accounts[e.id]?.rentPayer} (relayer ${sender.payer}); owner SOL ${after.lamports / 1e9}")
+        assertEquals(sender.payer!!.toBase58(), after.accounts[e.id]!!.rentPayer)
+        assertEquals(0L, after.lamports)
         log("after: USDC ${s.usdc / 1e6}, YES$ ${a.bal[0] / 1e6}, NO$ ${a.bal[1] / 1e6}, YES pos ${a.pos[0][m]}")
         assertEquals(920_000_000L, s.usdc)
         assertTrue(a.pos[0][m].size > 0)

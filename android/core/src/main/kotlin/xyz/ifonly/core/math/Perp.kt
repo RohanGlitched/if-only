@@ -206,6 +206,16 @@ object Perp {
         return if (s > 0) s else null
     }
 
+    /**
+     * trade_v2's worst acceptable fill: above the quoted fill for a buy, below it for a sell, by [toleranceBps]
+     * (sdk perp.worstPrice).
+     */
+    fun worstPrice(fill: Long, q: Long, toleranceBps: Int): Long {
+        val t = b(toleranceBps.coerceAtLeast(0).toLong())
+        return if (q > 0) ((b(fill) * (b(BPS) + t) + b(BPS) - BigInteger.ONE) / b(BPS)).toLong()
+        else (b(fill) * (b(BPS) - t.min(b(BPS))) / b(BPS)).toLong().coerceAtLeast(0)
+    }
+
     /** Smallest notional of a risk-increasing trade ($1). */
     const val MIN_NOTIONAL = 1_000_000L
 

@@ -97,7 +97,10 @@ fun PortfolioScreen(vm: AppViewModel, s: Snapshot?, bottomPad: PaddingValues, on
                         Text("${if (l.size > 0) "Long" else "Short"} ${Fmt.size(l.size, a)}", style = If.type.label, color = if (l.size > 0) c.up else c.down)
                         Text("Entry ${Fmt.price(l.entry, a)}  Exit ${Fmt.price(l.mark, a)}", style = If.type.numTiny, color = c.ink2)
                     }
-                    Ticker(Fmt.signedUsd(l.pnl), If.type.num, c.pnl(l.pnl))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("If you close now", style = If.type.small, color = c.ink2)
+                        Ticker("${Fmt.signedUsd(l.closeNet)} net", If.type.num, c.pnl(l.closeNet))
+                    }
                 }
                 LiqBar(l.liqDistance)
             }
@@ -143,7 +146,11 @@ private fun EventHolding(vm: AppViewModel, s: Snapshot, e: Event, a: WorldAccoun
                     Text("${if (l.size > 0) "Long" else "Short"} ${Fmt.size(l.size, asset)} if ${l.world.label}", style = If.type.label, color = if (void) c.ink2 else c.ink)
                     Text(if (void) "Voided" else "Entry ${Fmt.price(l.entry, asset)}", style = If.type.numTiny, color = c.ink2)
                 }
-                Ticker(Fmt.signedUsd(l.pnl), If.type.numSmall, if (void) c.ink2 else c.pnl(l.pnl))
+                if (void) Text("—", style = If.type.numSmall, color = c.ink2)
+                else Column(horizontalAlignment = Alignment.End) {
+                    Text("Close now", style = If.type.small, color = c.ink2)
+                    Ticker("${Fmt.signedUsd(l.closeNet)} net", If.type.numSmall, c.pnl(l.closeNet))
+                }
             }
             if (!void) LiqBar(l.liqDistance)
         }
