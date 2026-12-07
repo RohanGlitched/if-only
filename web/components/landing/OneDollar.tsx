@@ -100,7 +100,7 @@ function World({
       </div>
       <dl className="relative mt-6 flex flex-col gap-3 sm:mt-8">
         <div>
-          <dt className="text-xs text-ink-2">Margin you hold</dt>
+          <dt className="text-xs text-ink-2">Margin</dt>
           <dd className="num text-base font-medium text-ink">
             {usd(margin, 2)} <span className="text-ink-3">{yes ? "YES$" : "NO$"}</span>
           </dd>
@@ -110,10 +110,44 @@ function World({
           <dd className="display-num mt-1 text-[31px] text-ink">{used ? `${usd(position, 0)} ${side} ${symbol}` : <span className="text-ink-3">None</span>}</dd>
         </div>
         <div>
-          <dt className="text-xs text-ink-2">If this world happens</dt>
-          <dd className="text-sm text-ink">{used ? "Lands in Reality at its entry price" : "Nothing to land"}</dd>
+          <dt className="text-xs text-ink-2">If it happens</dt>
+          <dd className="text-sm text-ink">{used ? "Lands at entry price" : "Nothing to land"}</dd>
         </div>
       </dl>
+    </div>
+  );
+}
+
+/**
+ * The idea in one object: a dollar that parts into its YES half and its NO half on hover or focus. Hover parts it (instant with reduced motion).
+ */
+function SplitCoin() {
+  return (
+    <div role="img" aria-label="One dollar splits into one YES dollar and one NO dollar" className="group/coin relative hidden h-[72px] w-[96px] shrink-0 items-center justify-center sm:flex">
+      <svg viewBox="0 0 96 72" className="h-full w-full overflow-visible" aria-hidden="true">
+        <defs>
+          <clipPath id="coin-l">
+            <rect x="0" y="0" width="48" height="72" />
+          </clipPath>
+          <clipPath id="coin-r">
+            <rect x="48" y="0" width="48" height="72" />
+          </clipPath>
+        </defs>
+        <g className="transition-transform duration-300 ease-[var(--ease-spring)] group-hover/coin:-translate-x-[9px]">
+          <g clipPath="url(#coin-l)">
+            <circle cx="48" cy="36" r="27" fill="var(--yes-tint-2)" stroke="var(--yes)" strokeWidth="1.5" />
+            <text x="48" y="43" textAnchor="middle" fontSize="20" fontWeight="650" fill="var(--yes)" style={{ fontVariantNumeric: "tabular-nums" }}>$1</text>
+          </g>
+        </g>
+        <g className="transition-transform duration-300 ease-[var(--ease-spring)] group-hover/coin:translate-x-[9px]">
+          <g clipPath="url(#coin-r)">
+            <circle cx="48" cy="36" r="27" fill="var(--no-tint-2)" stroke="var(--no)" strokeWidth="1.5" />
+            <text x="48" y="43" textAnchor="middle" fontSize="20" fontWeight="650" fill="var(--no)" style={{ fontVariantNumeric: "tabular-nums" }}>$1</text>
+          </g>
+        </g>
+        <text x="12" y="70" textAnchor="middle" fontSize="10" fontWeight="600" fill="var(--yes)" className="opacity-0 transition-opacity duration-200 group-hover/coin:opacity-100">YES$</text>
+        <text x="84" y="70" textAnchor="middle" fontSize="10" fontWeight="600" fill="var(--no)" className="opacity-0 transition-opacity duration-200 group-hover/coin:opacity-100">NO$</text>
+      </svg>
     </div>
   );
 }
@@ -127,7 +161,6 @@ export function OneDollar() {
   const hm = view ? view.markets[flag!.marketIdx] : null;
   // long in the world where the asset is priced higher, as in the hero
   const yesHigher = hm ? hm.cYes >= hm.cNo : false;
-  const [upWorld, downWorld] = yesHigher ? [phr.yesLong, phr.noLong] : [phr.noLong, phr.yesLong];
   const [deposit, setDeposit] = useState(100);
   const [levYes, setLevYes] = useState(5);
   const [levNo, setLevNo] = useState(3);
@@ -154,18 +187,17 @@ export function OneDollar() {
   const ours = deposit;
 
   return (
-    <section id="one-dollar" aria-labelledby="one-dollar-title" className="border-t border-line bg-surface/40">
+    <section id="one-dollar" data-rail="One dollar" aria-labelledby="one-dollar-title" className="border-t border-line bg-surface/40">
       <div className="mx-auto max-w-[1280px] px-4 py-20 md:px-6 md:py-28">
-        <div className="max-w-[680px]">
-          <div className="mb-3 text-sm font-medium text-ink-2">The core idea</div>
-          <h2 id="one-dollar-title" className="display text-2xl text-ink md:text-3xl">
-            One dollar, two worlds
-          </h2>
-          <p className="mt-3 text-base text-pretty text-ink-2 md:text-lg md:leading-[30px]">
-            Only one world will happen, so one deposit can back a position in each. Say you think {symbol} rallies if {upWorld} and falls if {downWorld}. Move the sliders.
-          </p>
+        <div className="flex max-w-[760px] items-center gap-6">
+          <SplitCoin />
+          <div className="min-w-0">
+            <h2 id="one-dollar-title" className="display text-2xl text-balance text-ink md:text-3xl">
+              One dollar, two worlds
+            </h2>
+            <p className="mt-2 text-base text-pretty text-ink-2 md:text-lg">Only one world happens, so one deposit backs a trade in each.</p>
+          </div>
         </div>
-
         <div className="mt-12 grid gap-10 lg:mt-16 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-14">
           <div className="flex flex-col gap-7">
             <Segmented
@@ -202,7 +234,7 @@ export function OneDollar() {
                 setP(v);
               }}
               display={odds(p)}
-              hint={liveP != null ? `Live pool odds of “${view?.event.question}”: ${odds(liveP)}` : undefined}
+              hint={liveP != null ? <Term tip={view?.event.question ?? ""}>Live pool: {odds(liveP)}</Term> : undefined}
             />
           </div>
 
@@ -223,7 +255,7 @@ export function OneDollar() {
                 <div className="mt-2 h-2 rounded-full bg-raised">
                   <div className="h-full rounded-full bg-ink-3 transition-[width] duration-500 motion-reduce:transition-none" style={{ width: both ? "100%" : `${(1 / (marginYes / deposit)) * 100}%` }} />
                 </div>
-                <p className="mt-2 text-xs text-ink-3">{both ? "Two accounts, one per view, each fully margined." : "One dollar is one dollar of margin."}</p>
+                <p className="mt-2 text-xs text-ink-3">{both ? "Two accounts, each fully margined." : "$1 is $1 of margin."}</p>
               </div>
               <div>
                 <div className="flex items-baseline justify-between text-sm">
@@ -234,13 +266,17 @@ export function OneDollar() {
                   <div className="h-full rounded-full bg-ink transition-[width] duration-500 motion-reduce:transition-none" style={{ width: both ? "50%" : "100%" }} />
                 </div>
                 <p className="mt-2 text-xs text-ink-3">
-                  {both
-                    ? "One deposit backs both. One position lands; the other was never needed."
-                    : `Swap your NO$ for YES$ in the pool: about 1 / p = ${(1 / p).toFixed(2)}x at ${odds(p)}, before the swap fee (0.30% at open, rising toward a 0.90% cap) and ${(quote.impact * 100).toFixed(2)}% price impact.`}
+                  {both ? (
+                    "One deposit backs both. Only one lands."
+                  ) : (
+                    <Term tip={`Swap NO$ for YES$ in the pool: about 1 / p at ${odds(p)}, before the swap fee (0.30% at open, rising toward a 0.90% cap) and ${(quote.impact * 100).toFixed(2)}% price impact.`}>
+                      Swap NO$ for YES$: about {(1 / p).toFixed(2)}x
+                    </Term>
+                  )}
                 </p>
               </div>
             </div>
-            <p className="mt-6 text-xs text-ink-3">An interactive example: every number comes from your inputs and the protocol&apos;s formulas, not from live positions.</p>
+            <p className="mt-6 text-xs text-ink-3">Example from your inputs and the protocol&apos;s formulas.</p>
           </div>
         </div>
       </div>

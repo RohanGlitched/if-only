@@ -33,8 +33,9 @@ export function Verify() {
     <LandingSection
       id="verify"
       variant="center"
+      rail="Verify"
       title="Verify it yourself"
-      lede="Balances, odds and trades on this site read from one Solana program and Pyth prices. Chart history before now comes from Binance. Here is where to check."
+      lede="One Solana program and Pyth prices. Chart history before now is from Binance."
     >
       <dl className="border-b border-line">
         <Row label="The program">
@@ -43,25 +44,27 @@ export function Verify() {
               <a href={explorerAddr(programId)} target="_blank" rel="noreferrer" className="link break-all font-mono text-xs">
                 {programId}
               </a>
-              <p className="mt-2">An Anchor program on Solana devnet. Every account, balance and trade on this site can be looked up on the explorer.</p>
+              <p className="mt-2">An Anchor program on devnet. Every account and trade is on the explorer.</p>
             </>
           ) : (
             <p>The program address appears here once the program is live on devnet. Until then this page shows preview data from a built-in simulator, and says so in the top bar.</p>
           )}
         </Row>
         <Row label="Conservation">
-          <p>Every dollar in an event is accounted for in both worlds at all times. For each event and each world:</p>
+          <p>Every dollar is accounted for in both worlds, always:</p>
           <p className="mt-3 rounded-[8px] border border-line bg-raised px-4 py-3 text-ink">
             <span className="num">escrow USDC = Σ trader balances + vault + protocol + creator + pool reserve</span>
           </p>
-          <p className="mt-3">
-            Across the whole program, escrows plus the vault equal the USDC that came in. A split adds one dollar to each world; a merge takes one from each.
-          </p>
+          <p className="mt-3">Program-wide, escrows plus the vault equal the USDC that came in.</p>
         </Row>
         <Row label="Tests">
           <p>
-            <span className="num text-ink">{total}</span> tests in {TESTS.length} groups run against the compiled program with anchor-bankrun.
+            <span className="num text-ink">{total}</span> tests in {TESTS.length} groups, against the compiled program.
           </p>
+          <details className="group mt-2">
+            <summary className="cursor-pointer list-none text-xs text-ink-3 transition-colors hover:text-ink [&::-webkit-details-marker]:hidden">
+              See the groups <span aria-hidden="true" className="inline-block transition-transform group-open:rotate-90">›</span>
+            </summary>
           <ul className="mt-3 flex flex-col gap-2">
             {TESTS.map((t) => (
               <li key={t.name} className="grid grid-cols-[minmax(0,180px)_minmax(0,1fr)] gap-4 max-sm:grid-cols-1 max-sm:gap-0.5">
@@ -72,9 +75,10 @@ export function Verify() {
               </li>
             ))}
           </ul>
+          </details>
         </Row>
         <Row label="Prices">
-          <p>Pyth&apos;s sponsored price accounts on devnet. The program reads them directly and rejects prices older than its configured limit{st.risk ? ` (${st.risk} for trades that add risk, ${st.loose} for closing and liquidations)` : st.loose ? ` (${st.loose} on devnet)` : ""}. It keeps a ring of recent samples to resolve price events.</p>
+          <p>Pyth&apos;s sponsored devnet accounts, read directly. Prices older than the limit are refused{st.risk ? ` (${st.risk} for trades that add risk, ${st.loose} for closing and liquidations)` : st.loose ? ` (${st.loose} on devnet)` : ""}.</p>
           <ul className="mt-3 flex flex-col gap-2">
             {PYTH.map((p) => (
               <li key={p.symbol} className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -89,7 +93,7 @@ export function Verify() {
         </Row>
         <Row label="Open data">
           <p>
-            The odds, gaps and impact on this page come from the same JSON anyone can read at{" "}
+            Same JSON as this page:{" "}
             <a href="/api/v1/events" className="link font-mono text-xs">
               /api/v1/events
             </a>

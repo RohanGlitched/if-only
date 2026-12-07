@@ -14,7 +14,6 @@ import { heroCandidates, heroWorlds, seamOf, tabLabel, type HeroWorlds } from ".
 import { HeroChart } from "./HeroChart";
 import { useModel } from "@/components/trade/common";
 import { asModel, conditionExpectations } from "@/lib/modelView";
-import { heroHeadline, HERO_FALLBACK } from "@/lib/copy";
 import { tradableMarketIdx } from "@/lib/data/trading";
 
 export interface HeroInitial {
@@ -147,12 +146,10 @@ export function SplitHero({ initial }: { initial: HeroInitial }) {
   }, [fallback, seamTarget]);
 
   if (!worlds) return <HeroEmpty />;
-  const lead = view ? heroHeadline(view.event, view.markets[worlds.marketIdx] ?? null, now).lead : null;
-  const example = lead && lead !== HERO_FALLBACK.lead ? `For example: ${lead.replace(/^Bet (\w+) rises only if /, "long $1 only if ")}` : null;
   const href = (w: 0 | 1) => `/trade/${worlds.eventId}?w=${w}&m=${view ? tradableMarketIdx(view, liveSnap ?? initial.snapshot, worlds.marketIdx) : worlds.marketIdx}`;
 
   return (
-    <section aria-labelledby="hero-title" className="relative isolate">
+    <section id="worlds" data-rail="Live worlds" aria-labelledby="hero-title" className="relative isolate">
       <div
         ref={hostRef}
         data-fallback={fallback ? "1" : undefined}
@@ -184,16 +181,11 @@ export function SplitHero({ initial }: { initial: HeroInitial }) {
             Trade the world you believe in.
           </h1>
           <p className="mx-auto mt-2 max-w-[52ch] text-base text-pretty text-ink-2 md:text-lg">
-            Leveraged trades (perps) that only count if an event happens. If it doesn&apos;t, your dollar comes back.{" "}
-            <a href="#how" className="pointer-events-auto whitespace-nowrap text-ink underline decoration-[color:var(--line-2)] underline-offset-4 transition-colors hover:decoration-[color:var(--ink-2)]">
+            Leveraged trades that only count if it happens.{" "}
+            <a href="#how" className="pointer-events-auto whitespace-nowrap text-ink-3 underline decoration-[color:var(--line-2)] underline-offset-4 transition-colors hover:text-ink hover:decoration-[color:var(--ink-2)]">
               How it works
             </a>
           </p>
-          {example && (
-            <p className="num mx-auto mt-2 max-w-[90ch] text-sm text-balance text-ink-2">
-              <span className="text-ink max-md:hidden">{example} </span>Both worlds trade now. Close any time.
-            </p>
-          )}
           {cands.length > 1 && (
             <div role="tablist" aria-label="Featured event" className="pointer-events-auto mx-auto mt-4 flex w-fit max-w-full justify-center gap-1 overflow-x-auto [scrollbar-width:none] max-md:-mx-5 max-md:w-auto max-md:justify-start max-md:px-5">
               {cands.map((v) => {
@@ -288,8 +280,8 @@ function World({
       }}
       className={`absolute z-10 flex flex-col [container-type:inline-size] max-md:inset-x-0 ${
         yes
-          ? "max-md:top-0 max-md:h-[calc(clamp(0.46,var(--seam),0.54)*100%)] md:inset-y-0 md:left-0 md:w-[calc(var(--seam)*100%)] md:items-start md:pr-8 md:pl-[max(40px,4vw)]"
-          : "max-md:bottom-0 max-md:h-[calc((1-clamp(0.46,var(--seam),0.54))*100%)] md:inset-y-0 md:right-0 md:w-[calc((1-var(--seam))*100%)] md:items-end md:pr-[max(40px,4vw)] md:pl-8 md:text-right"
+          ? "max-md:top-0 max-md:h-[calc(clamp(0.46,var(--seam),0.54)*100%)] md:inset-y-0 md:left-0 md:w-[calc(var(--seam)*100%)] md:items-start md:pr-12 md:pl-[max(40px,4vw)]"
+          : "max-md:bottom-0 max-md:h-[calc((1-clamp(0.46,var(--seam),0.54))*100%)] md:inset-y-0 md:right-0 md:w-[calc((1-var(--seam))*100%)] md:items-end md:pr-[max(40px,4vw)] md:pl-12 md:text-right"
       } justify-center px-5 md:justify-start md:pt-[clamp(218px,29%,262px)] md:pb-[27%] [.hero-host[data-fallback]_&]:transition-[width,height] [.hero-host[data-fallback]_&]:duration-500`}
     >
       <div className={`flex min-w-0 flex-col transition-opacity duration-300 ${yes ? "md:items-start" : "md:items-end"} ${dimmed ? "opacity-55" : "opacity-100"}`}>
@@ -300,14 +292,17 @@ function World({
           >
             {name} world
           </span>
-          <span className="num text-sm text-ink md:text-base">{odds(prob)} chance</span>
+          <span className="num text-sm text-ink md:text-base">
+            {odds(prob)}
+            <span className="sr-only"> chance</span>
+          </span>
         </div>
         <p className="mt-1.5 max-w-[34ch] text-sm text-pretty text-ink-2 md:text-base">
           {yes ? w.yesLine : w.noLine}
         </p>
         <ViewTransition name={`world-price-${side}`} share="morph" default="none">
           <div className="mt-2 md:mt-5">
-            <div className="text-xs text-ink-2 md:text-sm">{w.m.symbol} in this world</div>
+            <div className="text-xs text-ink-2 md:text-sm">{w.m.symbol}</div>
             <div
               className="hx-num display-num mt-1 text-ink text-[clamp(34px,10vw,52px)] md:text-[clamp(52px,16.5cqw,120px)]"
               aria-label={`${w.m.symbol} ${usd(price)} if ${name}`}
@@ -323,11 +318,11 @@ function World({
           {/* one secondary line per event, chosen from what the server already knows, so it never swaps after paint:
               the event's other market when there is one, otherwise the condition asset's model average once it loads */}
           {other && otherPrice != null ? (
-            <span className="max-sm:hidden">
+            <span className={`max-sm:hidden transition-opacity duration-300 ${active ? "opacity-100" : "opacity-0"}`}>
               {other.symbol} <span className="text-ink">{usd(otherPrice, otherPrice >= 10_000 ? 0 : 2)}</span> here
             </span>
           ) : expect && expect.asset !== w.m.symbol ? (
-            <span className="hx-late max-sm:hidden">
+            <span className={`max-sm:hidden transition-opacity duration-300 ${active ? "opacity-100" : "opacity-0"}`}>
               {expect.asset} averages about <span className="text-ink">{usd(yes ? expect.yes : expect.no, (yes ? expect.yes : expect.no) >= 10_000 ? 0 : 2)}</span> here
             </span>
           ) : null}

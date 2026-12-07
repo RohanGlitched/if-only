@@ -29,21 +29,25 @@ function Line({ k, v, sub, strong }: { k: React.ReactNode; v: string; sub?: stri
   );
 }
 
-const PLAN = [
+const PLAN: { title: string; line: string; body: string }[] = [
   {
     title: "Why now",
-    body: "Event days are when perp traders cut risk. Before a Fed decision a view is conditional, and today it has nowhere to go: you either guess the event and the move together, or sit out. Prediction markets made events tradable; If Only makes the move after the event tradable too.",
+    line: "Event days are when perp traders cut risk. Now they can trade the view.",
+    body: "Before a Fed decision a view is conditional, and today it has nowhere to go: you either guess the event and the move together, or sit out. Prediction markets made events tradable; If Only makes the move after the event tradable too.",
   },
   {
     title: "Moat",
+    line: "Conditional price history and liquidity that deepen with every event.",
     body: "Code can be copied. What compounds: a growing history of conditional prices (SOL if the Fed hikes) that gets deeper with every event; vault and catalogue liquidity that deepen together; and the SDK inside other venues, which routes their flow here.",
   },
   {
     title: "Go to market",
+    line: "Macro events first, 20-minute price events for daily use.",
     body: "Scheduled macro events first (FOMC, CPI, payrolls), with 20-minute price events for daily use. Distribution through Solflare in-wallet browsing, Event Impact embeds for media and agents that link back, and, as a next step, the SDK inside other venues. " + PHOENIX_PLANNED,
   },
   {
     title: "Next 90 days",
+    line: "Audit, multisig, a capped mainnet beta.",
     body: "An external audit and a multisig upgrade authority. A mainnet beta with a capped vault. Vault hedging on a perp venue. Public event listings behind an optimistic resolver with a dispute window. One-tap trades as Solana Actions.",
   },
 ];
@@ -67,13 +71,31 @@ export function Business() {
   const protocol = (fee * split.protocol) / 100;
 
   return (
-    <section id="business" aria-labelledby="business-title" className="border-t border-line">
+    <section id="business" data-rail="Business" aria-labelledby="business-title" className="border-t border-line">
       <BreakEvenBand />
       <div className="mx-auto max-w-[1280px] px-4 pt-16 pb-20 md:px-6 md:pt-20 md:pb-28">
-      <div className="mb-12 flex flex-col gap-4 md:mb-14 md:flex-row md:items-baseline md:justify-between">
-        <p className="max-w-[64ch] text-base text-ink-2">
-          <span className="font-semibold text-ink">Three fees, split by the program from the first trade:</span> 70% to the World Vault, 20% to the protocol and 10% to the event&apos;s creator. No token and no emissions, and the protocol&apos;s share carries no market risk.
-        </p>
+      <div className="mb-12 flex flex-col gap-6 md:mb-14 md:flex-row md:items-end md:justify-between">
+        <figure className="w-full max-w-[560px]" aria-label={`Every fee splits ${split.vault}% to the World Vault, ${split.protocol}% to the protocol, ${split.creator}% to the creator`}>
+          <figcaption className="text-sm text-ink-2">
+            Every fee, split on chain. <Term tip="No token and no emissions. The protocol's share carries no market risk.">No token.</Term>
+          </figcaption>
+          <div className="mt-3 flex h-9 w-full gap-[3px] overflow-hidden rounded-[8px] text-xs font-semibold">
+            <span className="flex items-center bg-ink px-3 text-bg" style={{ width: `${split.vault}%` }}>
+              <span className="num">{split.vault}%</span>&nbsp;<span className="font-normal opacity-80 max-sm:hidden">World Vault</span>
+            </span>
+            <span className="flex items-center bg-ink-2 px-2 text-bg" style={{ width: `${split.protocol}%` }}>
+              <span className="num">{split.protocol}%</span>
+            </span>
+            <span className="flex flex-1 items-center bg-ink-3 px-2 text-bg">
+              <span className="num">{split.creator}%</span>
+            </span>
+          </div>
+          <div className="mt-1.5 flex text-xs text-ink-3">
+            <span style={{ width: `${split.vault}%` }} className="sm:invisible">World Vault</span>
+            <span style={{ width: `${split.protocol}%` }}>Protocol</span>
+            <span className="flex-1">Creator</span>
+          </div>
+        </figure>
         <ButtonLink href="/stats" variant="secondary" size="sm">
           Open the stats
         </ButtonLink>
@@ -81,7 +103,7 @@ export function Business() {
       <div className="grid gap-14 lg:grid-cols-[minmax(0,6fr)_minmax(0,6fr)] lg:gap-20">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-base font-semibold text-ink">One trade, from the program&apos;s parameters</h3>
+            <h3 className="text-base font-semibold text-ink">One trade</h3>
             <Segmented
               label="Trade size"
               size="sm"
@@ -91,33 +113,34 @@ export function Business() {
             />
           </div>
           <dl className="mt-5 border-b border-line">
-            <Line k={`A ${usd(size, 0)} branch trade pays`} sub={`${taker} bps taker fee, read from the Config account`} v={fmt(fee)} strong />
+            <Line k={`A ${usd(size, 0)} branch trade pays`} sub={`${taker} bps taker fee`} v={fmt(fee)} strong />
             <Line k={`World Vault, ${split.vault}%`} v={fmt((fee * split.vault) / 100)} />
             <Line k={`Protocol, ${split.protocol}%`} v={fmt(protocol)} />
             <Line k={`Event creator, ${split.creator}%`} v={fmt((fee * split.creator) / 100)} />
             <Line
               k="Network cost, paid by the relayer"
-              sub={
-                lamports != null
-                  ? `${lamports.toLocaleString("en-US")} lamports, ${relayed ? `median of the last ${relayed.n} relayed user trades (${relayed.signatures} signatures)` : "median of our recent trades"}${sol ? `, at SOL $${sol.toFixed(2)}` : ""}`
-                  : "Measured from our recent transactions"
-              }
+              sub={lamports != null ? `${lamports.toLocaleString("en-US")} lamports, ${relayed ? `median of ${relayed.n} relayed trades` : "recent median"}` : "Measured"}
               v={net != null ? fmt(net) : "—"}
             />
             <Line k="Protocol keeps, after network cost" v={net != null ? `$${(protocol - net).toFixed(4)}` : fmt(protocol)} strong />
             {rent && (
               <Line
                 k="First trade in an event: account rent"
-                sub={`${facts?.world_account?.bytes ?? ""} byte trader account, rent read from chain; ${RELAYER_PAYS_RENT ? "paid by the relayer and refunded to it" : "refunded"} when the account closes`}
+                sub={RELAYER_PAYS_RENT ? "Paid by the relayer, refunded on close" : "Refunded on close"}
                 v={`${rent.sol.toFixed(4)} SOL${rent.usd !== null ? ` (${fmt(rent.usd)})` : ""}`}
               />
             )}
           </dl>
-          <p className="mt-4 text-xs leading-[18px] text-ink-3">
+          <details className="group mt-4">
+            <summary className="cursor-pointer list-none text-xs text-ink-2 transition-colors hover:text-ink [&::-webkit-details-marker]:hidden">
+              Swap fees and rent <span aria-hidden="true" className="inline-block transition-transform group-open:rotate-90">›</span>
+            </summary>
+            <p className="mt-2 text-xs leading-[18px] text-ink-3">
             A {usd(size, 0)} odds swap pays {fmt((size * swapFee.open) / 10_000)} ({swapFee.open} bps) when its pool opens
             {swapFee.max > swapFee.open ? `, rising toward ${fmt((size * swapFee.max) / 10_000)} (a ${Math.round(swapFee.max)} bps cap) on macro events; price events stop swaps earlier, at about ${fmt((size * (swapFee.open + (swapFee.max - swapFee.open) * 0.75)) / 10_000)} (${Math.round(swapFee.open + (swapFee.max - swapFee.open) * 0.75)} bps)` : ""}, split the same way. A fee is booked in the world where it is paid and becomes USDC only if that world happens, which is why live revenue is
             counted odds-weighted. {TEAM_CUT} {rentLine(rent?.sol ?? null, rent?.usd ?? null, RELAYER_PAYS_RENT)}
           </p>
+          </details>
         </div>
 
         <div className="min-w-0">
@@ -131,12 +154,7 @@ export function Business() {
             </div>
             {proof ? <div className="display-num mt-1 text-[31px] text-ink">{usd(proof.fees.weighted, 2)}</div> : <Skeleton className="mt-2 h-10 w-48" />}
           </div>
-          <div className="mt-6 flex h-2 w-full gap-[2px] overflow-hidden rounded-full" aria-hidden="true">
-            <span className="h-full bg-ink" style={{ width: `${split.vault}%` }} />
-            <span className="h-full bg-ink-2" style={{ width: `${split.protocol}%` }} />
-            <span className="h-full flex-1 bg-ink-3" />
-          </div>
-          <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+          <dl className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
             {[
               { k: LABEL.protocol, tip: TIP.protocol, v: proof?.fees.protocol, dot: "bg-ink-2" },
               { k: LABEL.vault, tip: TIP.vault, v: proof?.fees.vault, dot: "bg-ink" },
@@ -151,9 +169,7 @@ export function Business() {
               </div>
             ))}
           </dl>
-          <p className="mt-6 text-xs leading-[18px] text-ink-3">
-            Volume on devnet comes mostly from house market makers that quote every market toward a published model, so read these as proof that the fee split works on chain, not as traction.
-          </p>
+          <p className="mt-6 text-xs leading-[18px] text-ink-3">Mostly house market-maker volume: proof the split works on chain.</p>
           <HouseShareLine />
         </div>
       </div>
@@ -162,8 +178,14 @@ export function Business() {
         {PLAN.map((c) => (
           <div key={c.title} className="min-w-0">
             <h3 className="text-base font-semibold text-ink">{c.title}</h3>
-            <p className="mt-2 text-sm leading-[22px] text-ink-2">{c.body}</p>
-            {c.title === "Why now" && <WhyNowDemand />}
+            <p className="mt-2 text-sm leading-[22px] text-pretty text-ink-2">{c.line}</p>
+            <details className="group mt-2">
+              <summary className="cursor-pointer list-none text-xs text-ink-3 transition-colors hover:text-ink [&::-webkit-details-marker]:hidden">
+                Learn more <span aria-hidden="true" className="inline-block transition-transform group-open:rotate-90">›</span>
+              </summary>
+              <p className="mt-2 text-xs leading-[18px] text-ink-2">{c.body}</p>
+              {c.title === "Why now" && <WhyNowDemand />}
+            </details>
           </div>
         ))}
       </div>
@@ -233,8 +255,7 @@ function BreakEvenBand() {
       <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(40% 90% at 0% 0%, var(--yes-glow), transparent 70%), radial-gradient(40% 90% at 100% 100%, var(--no-glow), transparent 70%)", opacity: 0.6 }} />
       <div className="relative mx-auto grid max-w-[1280px] gap-10 px-4 py-16 md:px-6 md:py-20 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-ink-2">The business</p>
-          <h2 id="business-title" className="display mt-3 text-[25px] text-balance text-ink md:text-[39px]">
+          <h2 id="business-title" className="display text-[25px] text-balance text-ink md:text-[39px]">
             {be ? (
               <>
                 Breaks even at <span className="num">{compactUsd(be)}</span> of volume a day.
@@ -243,13 +264,15 @@ function BreakEvenBand() {
               "Break-even, from the take that actually settles."
             )}
           </h2>
-          <p className="mt-5 max-w-[60ch] text-base text-ink-2">
-            A fee is booked inside a world, and only the world that happens pays out. So the take that counts is the odds-weighted one:{" "}
+          <p className="mt-4 max-w-[60ch] text-base text-ink-2">
             {take ? (
               <>
-                <span className="num font-semibold text-ink">{bpsText(take.bps)}</span> of reported volume so far, of which the team keeps{" "}
-                <span className="num font-semibold text-ink">{bpsText(take.teamBps)}</span> (the protocol&apos;s {Math.round(p.split.protocol * 100)}% plus the creator&apos;s {Math.round(p.split.creator * 100)}%, while the team lists
-                every event).
+                <Term tip="A fee is booked inside a world, and only the world that happens pays out, so the take that counts is odds-weighted, over reported volume.">Take so far</Term>{" "}
+                <span className="num font-semibold text-ink">{bpsText(take.bps)}</span>, team keeps{" "}
+                <Term tip={`The protocol's ${Math.round(p.split.protocol * 100)}% plus the creator's ${Math.round(p.split.creator * 100)}%, while the team lists every event.`}>
+                  <span className="num font-semibold text-ink">{bpsText(take.teamBps)}</span>
+                </Term>
+                .
               </>
             ) : (
               <Skeleton className="inline-block h-5 w-40 align-middle" />
@@ -300,7 +323,7 @@ function BreakEvenBand() {
               className="display-num ml-1 h-full w-full bg-transparent text-[25px] text-ink outline-none"
             />
           </div>
-          <p className="mt-2 text-xs text-ink-3">People, infrastructure, oracle and RPC plans. An assumption, not a figure from our books.</p>
+          <p className="mt-2 text-xs text-ink-3">People, infra, oracle and RPC. An assumption.</p>
           <dl className="num mt-5 border-t border-line text-sm">
             <BeRow k="Team take per $1,000 traded" v={take ? `$${((take.teamBps / 10_000) * 1000).toFixed(3)}` : "…"} />
             <BeRow k="Network fee per relayed trade" v={lamports && sol ? `$${((lamports / 1e9) * sol).toFixed(4)}` : "…"} sub={`Average trade ${compactUsd(avgTrade)}${summary?.lifetime ? ", lifetime" : ", assumed"}`} />
@@ -308,7 +331,7 @@ function BreakEvenBand() {
             <BeRow k="Break-even volume a month" v={be ? compactUsd(be * 30) : monthly === 0 ? "$0" : "…"} />
           </dl>
           <p className="mt-4 text-xs leading-[18px] text-ink-3">
-            The take is measured, not assumed: odds-weighted fees over all volume traded on devnet, read live from the program. It lifts later with an event-day taker fee on macro events and an integrator fee once the SDK ships.
+            <Term tip="Odds-weighted fees over all volume traded on devnet, read live from the program. It lifts later with an event-day taker fee on macro events and an integrator fee once the SDK ships.">The take is measured live.</Term>
           </p>
         </form>
       </div>

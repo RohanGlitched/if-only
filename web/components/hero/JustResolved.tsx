@@ -59,14 +59,14 @@ export function JustResolved({ initial }: { initial: Snapshot | null }) {
       <div className="mx-auto flex max-w-[1440px] flex-col gap-3 px-5 py-4 md:flex-row md:items-center md:gap-6 md:px-10">
         <div className="flex shrink-0 items-center gap-2 text-sm text-ink-2">
           <span className="live-dot" aria-hidden="true" />
-          <span className="text-ink">Just resolved</span>
+          <span className="text-ink">Resolved</span>
           <span className="num">{ago(Math.max(1, nowSec - at))}</span>
         </div>
-        <p className="min-w-0 flex-1 text-sm text-pretty text-ink-2 md:line-clamp-2">
+        <p className="min-w-0 flex-1 text-sm text-pretty text-ink-2 md:truncate">
           <span className="text-ink">{ev.question}</span>{" "}
-          <span className={w === 0 ? "text-yes-ink" : "text-no-ink"}>{w === 0 ? "YES" : "NO"} happened</span>
-          {ev.resolvedPrice ? <span className="num">, {happened.split(" ")[0]} settled at {usd(ev.resolvedPrice)}</span> : null}
-          {pBefore != null && <span className="num">. The market gave it {odds(w === 0 ? pBefore : 1 - pBefore)}.</span>}
+          <span className={`font-medium ${w === 0 ? "text-yes-ink" : "text-no-ink"}`}>{w === 0 ? "YES" : "NO"}</span>
+          {ev.resolvedPrice ? <span className="num">, {happened.split(" ")[0]} {usd(ev.resolvedPrice)}</span> : null}
+          {pBefore != null && <span className="num">, priced at {odds(w === 0 ? pBefore : 1 - pBefore)}</span>}
         </p>
         <div className="flex shrink-0 items-center gap-4">
           <div className="relative h-7 w-[220px] max-md:flex-1">
@@ -77,7 +77,7 @@ export function JustResolved({ initial }: { initial: Snapshot | null }) {
             </span>
           </div>
           <Link href={`/trade/${ev.id}`} className="shrink-0 text-sm text-ink underline decoration-[color:var(--line-2)] underline-offset-4 hover:decoration-[color:var(--ink-2)]">
-            See how it landed
+            How it landed
           </Link>
         </div>
       </div>

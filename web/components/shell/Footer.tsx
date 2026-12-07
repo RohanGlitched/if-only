@@ -72,7 +72,7 @@ export function Footer() {
           <div className="col-span-2 max-w-[320px] md:col-span-1">
             <Wordmark />
             <p className="mt-4 text-sm text-ink-2">
-              Perps that only exist if an event happens. One dollar backs a position in each possible world, and the world that happens lands in the real market.
+              Perps that only exist if it happens.
             </p>
             <div className="mt-5">
               <DataBadge />

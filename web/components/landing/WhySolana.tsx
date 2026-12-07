@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { LandingSection } from "./Section";
+import { Term } from "@/components/ui/primitives";
 import { useData } from "@/components/data/DataProvider";
 import { useOrigin } from "@/lib/useOrigin";
 import { STALENESS_LINE, LANDING_RULE, rentLine } from "@/lib/copy";
@@ -56,15 +57,24 @@ export function lamportsUsd(lamports: number, sol: number | undefined): string |
 function Fact({ title, figure, sub, children }: { title: string; figure?: ReactNode; sub?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col border-t border-line pt-6">
-      <h3 className="text-base font-semibold text-ink">{title}</h3>
+      <h3 className="text-sm font-medium text-ink-2">{sub ? <Term tip={sub}>{title}</Term> : title}</h3>
       {figure !== undefined && (
-        <div className="display-num mt-4 text-[39px] text-ink">
-          {figure ?? <span className="skeleton block h-8 w-28" />}
+        <div className="display-num mt-2 text-[39px] text-ink">
+          {figure ?? <span className="skeleton block h-[46px] w-28" />}
         </div>
       )}
-      {sub && <div className="mt-1 text-xs text-ink-3">{sub}</div>}
-      <p className="mt-3 text-sm leading-[22px] text-ink-2">{children}</p>
+      <p className="mt-2 text-sm leading-[22px] text-pretty text-ink-2">{children}</p>
     </div>
+  );
+}
+
+/** A quiet one-liner: name and what it means, for facts that have no figure. */
+function Line({ title, tip, children }: { title: string; tip?: string; children: ReactNode }) {
+  return (
+    <li className="grid gap-1 border-t border-line py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:gap-6">
+      <span className="text-sm font-medium text-ink">{tip ? <Term tip={tip}>{title}</Term> : title}</span>
+      <span className="text-sm text-pretty text-ink-2">{children}</span>
+    </li>
   );
 }
 
@@ -85,94 +95,73 @@ export function WhySolana() {
   return (
     <LandingSection
       id="why-solana"
+      rail="Solana"
       variant="split"
-      eyebrow="Why Solana"
-      title="Two worlds need a chain where a trade costs a fraction of a cent"
-      lede="Every event doubles the accounts, reads a price on every trade and lands every position with a crank. Slots come every quarter of a second, and a trade confirms about 2.5 seconds after the click."
+      title="Why Solana"
+      lede="Two worlds double the accounts. A trade still costs a fraction of a cent and confirms about 2.5 seconds after the click."
     >
-      <div className="grid gap-x-12 gap-y-12 md:grid-cols-2">
+      <div className="grid gap-x-10 gap-y-10 md:grid-cols-3">
         <Fact
-          title="One slot per action"
+          title="Slot time"
           figure={loading ? null : f?.slot_time_s ? `${f.slot_time_s.toFixed(2)} s` : "—"}
-          sub={f?.slot_time_s ? "Devnet slot time, measured from the cluster's recent performance samples" : undefined}
+          sub={f?.slot_time_s ? "Devnet slot time, measured from the cluster's recent performance samples." : undefined}
         >
-          Every split, trade, swap and merge on this site is a single transaction, and each toast links it on the explorer so you can see when it landed.
+          Every split, trade, swap and merge is one transaction.
         </Fact>
         <Fact
-          title="Network cost of a trade"
+          title="Network cost per trade"
           figure={loading ? null : fee != null ? (lamportsUsd(fee, sol) ?? `${fee.toLocaleString("en-US")} lamports`) : "—"}
           sub={
-            fee != null
-              ? relayed
-                ? `Median of the last ${relayed.n} relayed user trades (${relayed.signatures} signatures): ${fee.toLocaleString("en-US")} lamports${sol ? ` at SOL $${sol.toFixed(2)}` : ""}`
-                : `Median fee of our last ${trade?.n ?? f?.sampled_txs} ${trade ? "trades" : "transactions"}: ${fee.toLocaleString("en-US")} lamports${sol ? ` at SOL $${sol.toFixed(2)}` : ""}`
-              : undefined
+            fee != null ? (
+              <>
+                {relayed
+                  ? `Median of the last ${relayed.n} relayed user trades (${relayed.signatures} signatures): ${fee.toLocaleString("en-US")} lamports${sol ? ` at SOL $${sol.toFixed(2)}` : ""}.`
+                  : `Median fee of our last ${trade?.n ?? f?.sampled_txs} ${trade ? "trades" : "transactions"}: ${fee.toLocaleString("en-US")} lamports${sol ? ` at SOL $${sol.toFixed(2)}` : ""}.`}{" "}
+                {rentLine(rent !== null ? rent / 1e9 : null, rent !== null && sol ? (rent / 1e9) * sol : null, RELAYER_PAYS_RENT)}
+              </>
+            ) : undefined
           }
         >
-          The relayer pays it. {rentLine(rent !== null ? rent / 1e9 : null, rent !== null && sol ? (rent / 1e9) * sol : null, RELAYER_PAYS_RENT)} A $1,000 trade pays ${(((snapshot?.config.takerFeeBps ?? 6) * 1000) / 10_000).toFixed(2)} in fees, so the network cost is a rounding error.
+          Paid by the relayer. A $1,000 trade pays ${(((snapshot?.config.takerFeeBps ?? 6) * 1000) / 10_000).toFixed(2)} in fees.
         </Fact>
         <Fact
-          title="A landing crank after every flash event"
-          figure={loading ? null : land ? (lamportsUsd(land.fee_lamports, sol) ?? `${land.fee_lamports} lamports`) : "Measured at the next landing"}
+          title="Landing cost per account"
+          figure={loading ? null : land ? (lamportsUsd(land.fee_lamports, sol) ?? `${land.fee_lamports} lamports`) : "Next landing"}
           sub={
-            land
-              ? `Per landed account, ${Math.round(land.cu / 1000)}k compute units, from our own land transactions${landTs ? `, measured ${new Date(landTs * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}` : ""}`
-              : undefined
+            land ? (
+              <>
+                {`${Math.round(land.cu / 1000)}k compute units, from our own land transactions${landTs ? `, measured ${new Date(landTs * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}` : ""}.`} {LANDING_RULE}
+              </>
+            ) : (
+              LANDING_RULE
+            )
           }
         >
-          Flash events resolve through the day, as often as every 20 minutes, and every trader account is landed one by one. {LANDING_RULE} At these fees anyone can run it.
-        </Fact>
-        <Fact title="Pyth, read in the same transaction">
-          Each trade passes Pyth&apos;s PriceUpdateV2 account, and the program checks its owner, feed id and verification before it prices anything. {STALENESS_LINE}
-        </Fact>
-        <Fact title="Token-2022 collateral">
-          Practice USDC is a Token-2022 mint. Escrows, the vault and every transfer go through the token interface, so a real Token-2022 dollar drops straight in.
-        </Fact>
-        <Fact title="Conditional tokens, made tradable">
-          The YES dollar and the NO dollar follow Gnosis&apos;s conditional tokens and MetaDAO&apos;s conditional vaults on Solana. What is new: a pm-AMM between the two dollars, and leveraged perps inside each world.
+          Flash events resolve as often as every 20 minutes. Anyone can run the crank.
         </Fact>
       </div>
 
-      <div className="mt-10 grid gap-6 md:grid-cols-2">
-        <div className="flex items-start gap-4 rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_50%,transparent)] p-5 md:p-6">
-          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] border border-line bg-raised text-ink-2" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-              <rect x="4" y="1.5" width="8" height="13" rx="2" stroke="currentColor" strokeWidth="1.3" />
-              <path d="M7 12.2h2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-            </svg>
-          </span>
-          <div className="min-w-0">
-            <div className="text-sm font-medium text-ink">Solflare, one tap on mobile</div>
-            <p className="mt-1 text-sm text-ink-2">Open If Only inside Solflare&apos;s in-app browser with one link. You sign as the owner and the relayer pays the fee.</p>
-            <a href={solflare} className="link mt-2 inline-block text-sm">
-              Open in Solflare
-            </a>
-          </div>
-        </div>
-        <div className="flex items-start gap-4 rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_50%,transparent)] p-5 md:p-6">
-          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] border border-line bg-raised text-ink-2" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-              <path d="M2 10.5l3.5-3.5 2.5 2.5L14 3.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M2 13.5h12" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-            </svg>
-          </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-sm font-medium text-ink">
-              Hedge the vault on a Solana perp venue
-              <span className="rounded-full border border-line px-2 py-0.5 text-xs font-normal text-ink-2">Roadmap</span>
-            </div>
-            <p className="mt-1 text-sm text-ink-2">
-              The World Vault is the other side of every branch trade. Next, it hedges its net exposure in each asset on a venue such as Phoenix, so LPs earn fees without carrying the direction.
-            </p>
-          </div>
-        </div>
-      </div>
+      <ul className="mt-12 border-b border-line">
+        <Line title="Pyth in every trade" tip={STALENESS_LINE}>
+          The program checks the price account&apos;s owner, feed and verification first.
+        </Line>
+        <Line title="Token-2022 collateral">Practice USDC is a Token-2022 mint, so a real one drops straight in.</Line>
+        <Line title="Conditional tokens">YES and NO dollars in the style of Gnosis and MetaDAO, plus a pm-AMM and perps inside each world.</Line>
+        <Line title="Solflare on mobile">
+          One link opens If Only in Solflare.{" "}
+          <a href={solflare} className="link text-ink">
+            Open in Solflare
+          </a>
+        </Line>
+        <Line title="Next: vault hedging" tip="The World Vault is the other side of every branch trade. Next, it hedges its net exposure in each asset on a venue such as Phoenix, so LPs earn fees without carrying the direction.">
+          The World Vault will hedge its net exposure on a Solana perp venue.
+        </Line>
+      </ul>
       <p className="mt-5 text-xs text-ink-3">
-        Figures are measured from this deployment and refresh every few minutes:{" "}
+        Measured from this deployment:{" "}
         <a href="/api/facts" className="link text-ink-2">
           /api/facts
         </a>
-        .
       </p>
     </LandingSection>
   );

@@ -69,12 +69,12 @@ const QA: { q: string; a: React.ReactNode }[] = [
 
 export function Faq() {
   return (
-    <section id="faq" aria-labelledby="faq-title" className="border-t border-line">
+    <section id="faq" data-rail="FAQ" aria-labelledby="faq-title" className="border-t border-line">
       <div className="mx-auto grid max-w-[1280px] gap-10 px-4 py-20 md:px-6 md:py-28 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-20">
         <div className="lg:sticky lg:top-24 lg:self-start">
-          <SectionHeading id="faq-title" title="Questions" lede="Plain answers to what people ask first." />
-          <p className="mt-6 text-sm text-ink-2">
-            The full mechanism, the math and the program accounts are in the{" "}
+          <SectionHeading id="faq-title" title="Questions" />
+          <p className="mt-4 text-sm text-ink-2">
+            More in the{" "}
             <Link href="/docs" className="link">
               docs
             </Link>
@@ -119,11 +119,9 @@ export function ClosingCta() {
             <path d="M10.5 10C16 10 16.5 17 25.5 17" stroke="var(--no)" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
           <h2 id="cta-title" className="display text-[31px] text-balance text-ink md:text-[49px]">
-            Trade the world you believe in.
+            If only you&apos;d known? Now you can trade it.
           </h2>
-          <p className="mt-3 text-base text-ink-2 md:text-lg md:leading-[30px]">
-            A practice wallet takes one click and comes with practice USDC. Your first trade can be a minute away.
-          </p>
+          <p className="mt-3 text-base text-ink-2 md:text-lg md:leading-[30px]">One click for a practice wallet with practice USDC.</p>
         </div>
         <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
           <ButtonLink href={href} size="lg">

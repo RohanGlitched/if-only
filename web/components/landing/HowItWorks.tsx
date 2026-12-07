@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LandingSection } from "./Section";
 
-/** Keyframes local to these diagrams. Played only when a reader hovers, focuses or presses Replay. */
+/** Keyframes local to these diagrams. Played once as the row scrolls into view (in turn), then on hover or Replay. */
 const CSS = `
 @keyframes hw-split-up { from { transform: translate(-78px, 40px); opacity: 0 } 30% { opacity: 1 } to { transform: none; opacity: 1 } }
 @keyframes hw-split-dn { from { transform: translate(-78px, -40px); opacity: 0 } 30% { opacity: 1 } to { transform: none; opacity: 1 } }
@@ -23,11 +23,30 @@ const CSS = `
 .hw-play .hw-later { animation: hw-fadein 0.4s 0.7s ease-out both }
 `;
 
-function Diagram({ label, children }: { label: string; children: (play: boolean) => ReactNode }) {
+function Diagram({ label, delay = 0, children }: { label: string; delay?: number; children: (play: boolean) => ReactNode }) {
   const [n, setN] = useState(0);
+  const host = useRef<HTMLDivElement>(null);
   const replay = () => setN((x) => x + 1);
+  useEffect(() => {
+    const el = host.current;
+    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let t = 0;
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (!e.isIntersecting) return;
+        io.disconnect();
+        t = window.setTimeout(() => setN((x) => (x === 0 ? 1 : x)), delay);
+      },
+      { threshold: 0.6 },
+    );
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      window.clearTimeout(t);
+    };
+  }, [delay]);
   return (
-    <div className="group relative" onMouseEnter={replay}>
+    <div ref={host} className="group relative" onMouseEnter={replay}>
       <svg
         key={n}
         viewBox="0 0 280 140"
@@ -69,7 +88,7 @@ const DN = "M104 70 C138 70 142 110 186 110";
 
 function SplitDiagram() {
   return (
-    <Diagram label="One dollar splits into one YES dollar and one NO dollar">
+    <Diagram label="One dollar splits into one YES dollar and one NO dollar" delay={0}>
       {() => (
         <>
           <path d={STEM} stroke="var(--ink-3)" strokeWidth={1.5} strokeLinecap="round" />
@@ -91,7 +110,7 @@ function SplitDiagram() {
 
 function TradeDiagram() {
   return (
-    <Diagram label="The same dollar backs a long in the YES world and a short in the NO world">
+    <Diagram label="The same dollar backs a long in the YES world and a short in the NO world" delay={350}>
       {() => (
         <>
           <path d={STEM} stroke="var(--ink)" strokeWidth={1.75} strokeLinecap="round" />
@@ -132,7 +151,7 @@ const DOTS = [
 
 function LandDiagram() {
   return (
-    <Diagram label="When YES happens, the NO world dissolves and the YES position lands in the real market">
+    <Diagram label="When YES happens, the NO world dissolves and the YES position lands in the real market" delay={700}>
       {(play) => (
         <>
           <path d="M18 70 H104" stroke="var(--ink)" strokeWidth={1.75} strokeLinecap="round" />
@@ -173,20 +192,17 @@ function LandDiagram() {
 const STEPS = [
   {
     title: "Split",
-    body: "Put in one dollar of USDC and you get one YES dollar and one NO dollar. Merge the pair back into a dollar whenever you like.",
-    detail: "Only one world will happen, so the pair is always worth exactly one dollar.",
+    body: "$1 becomes 1 YES$ and 1 NO$. Merge them back any time.",
     diagram: <SplitDiagram />,
   },
   {
-    title: "Trade inside a world",
-    body: "Open a leveraged long or short on SOL, BTC or ETH inside the YES world, the NO world, or both. Each world is margined only by its own dollars.",
-    detail: "The same dollar backs a position in each world at once.",
+    title: "Trade a world",
+    body: "Long or short SOL, BTC or ETH inside either world, or both.",
     diagram: <TradeDiagram />,
   },
   {
-    title: "Resolve and land",
-    body: "When the event resolves, the other world disappears. Positions in the world that happened land in the normal market at their entry price.",
-    detail: "Dollars you left in the other world come back to you. That is your refund.",
+    title: "Land",
+    body: "The world that happens lands in the real market at entry price. The other is void.",
     diagram: <LandDiagram />,
   },
 ];
@@ -196,8 +212,9 @@ export function HowItWorks() {
     <LandingSection
       id="how"
       variant="center"
+      rail="How it works"
       title="How it works"
-      lede="An event, such as a Fed decision or a price on a date, splits the market into two possible worlds. You choose which world your trade lives in."
+      lede="An event splits the market into two worlds. Your trade lives in one."
     >
       <style>{CSS}</style>
       <ol className="grid gap-12 md:grid-cols-3 md:gap-0">
@@ -210,8 +227,7 @@ export function HowItWorks() {
               </span>
               <h3 className="text-lg font-semibold text-ink">{s.title}</h3>
             </div>
-            <p className="mt-3 text-base text-ink-2">{s.body}</p>
-            <p className="mt-3 text-sm text-ink-3">{s.detail}</p>
+            <p className="mt-2 max-w-[34ch] text-base text-pretty text-ink-2">{s.body}</p>
           </li>
         ))}
       </ol>

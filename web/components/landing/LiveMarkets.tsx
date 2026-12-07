@@ -81,7 +81,13 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
             {v.event.question}
           </Link>
           <div className="num mt-1 text-xs text-ink-3">
-            {now ? `Resolves in ${shortCountdown(v.event.resolveTs - now)}. ` : ""}Trading stops {closeLead(v.event)} before.
+            {now ? (
+              <Term className="relative z-10" tip={`Trading stops ${closeLead(v.event)} before it resolves.`}>
+                {`Resolves in ${shortCountdown(v.event.resolveTs - now)}`}
+              </Term>
+            ) : (
+              `Trading stops ${closeLead(v.event)} before it resolves.`
+            )}
           </div>
         </div>
         <div className="w-[148px] sm:w-[220px]">
@@ -104,7 +110,7 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
           {closedNote && <span className="text-ink-2">{closedNote}</span>}
           {verdict ? (
             <span title={verdict.long}>
-              Impact on {m?.symbol}, from the event study: <span className="num text-ink-2">{verdict.short}</span>
+              Event study: <span className="num text-ink-2">{verdict.short}</span>
             </span>
           ) : modelImp ? (
             <span>
@@ -153,8 +159,9 @@ export function LiveMarkets() {
   return (
     <LandingSection
       id="markets"
+      rail="Markets"
       title="Live markets"
-      lede="Reality is the plain perpetual market, where landed positions end up. Each event splits it in two, with one headline odds number from its pool and a price for every asset in each world."
+      lede="Reality on the left. Every event splits it in two."
       aside={
         <ButtonLink href="/events" variant="secondary" size="sm">
           See all events
@@ -164,7 +171,7 @@ export function LiveMarkets() {
       <div className="grid gap-14 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-20">
         <div className="min-w-0">
           <h3 className="text-base font-semibold text-ink">Reality perps</h3>
-          <p className="mt-1 text-sm text-ink-2">Up to 20x leverage. Event worlds allow up to 10x. Prices from Pyth.</p>
+          <p className="mt-1 text-sm text-ink-2">Up to 20x. Event worlds up to 10x.</p>
           <ul className="mt-6 border-b border-line">
             {!snapshot || !reality
               ? [0, 1, 2].map((i) => (
@@ -174,20 +181,22 @@ export function LiveMarkets() {
                 ))
               : reality.markets.map((m, i) => <RealityRow key={m.assetId} m={m} i={i} />)}
           </ul>
-          <div className="mt-8 rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_50%,transparent)] px-4 py-3.5">
-            <div className="text-sm font-medium text-ink">
-              <Term tip="Impact is the YES-world price minus the NO-world price of one asset: what the market thinks the event does to it.">How to read an event</Term>
-            </div>
-            <p className="mt-1 text-xs leading-[18px] text-ink-2">
+          <details className="group mt-8 border-t border-line pt-4">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm text-ink-2 transition-colors hover:text-ink [&::-webkit-details-marker]:hidden">
+              How to read an event
+              <svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true" className="shrink-0 text-ink-3 transition-transform duration-200 group-open:rotate-45">
+                <path d="M7 2v10M2 7h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
+            </summary>
+            <p className="mt-3 text-xs leading-[18px] text-ink-2">
               <span className="text-ink">Odds</span> come from the event&apos;s pool. <span className="text-ink">Impact</span> is the gap between an asset&apos;s price in the two worlds. <span className="text-ink">Odds from perps</span> is a second
-              reading taken from those two prices, shown only when both worlds are priced and it sits within 15 points of the pool. Where the traded impact differs from the published model, both are shown.
+              reading from those two prices, shown when both worlds are priced and within 15 points of the pool. Where traded impact differs from the published model, both are shown.
             </p>
-          </div>
+          </details>
         </div>
 
         <div className="min-w-0">
           <h3 className="text-base font-semibold text-ink">Open events</h3>
-          <p className="mt-1 text-sm text-ink-2">Flagship events first, then the closest to even odds.</p>
           {!snapshot ? (
             <div className="mt-6 flex flex-col gap-3">
               {[0, 1, 2, 3].map((i) => (
@@ -198,7 +207,7 @@ export function LiveMarkets() {
             <div className="mt-6 border-t border-line">
               <EmptyState
                 title="No open events right now"
-                body="New events are listed through the day, as often as every 20 minutes. Propose one of your own."
+                body="New ones list through the day. Or propose your own."
                 action={
                   <ButtonLink href="/events#propose" variant="secondary" size="sm">
                     Propose an event
@@ -218,7 +227,7 @@ export function LiveMarkets() {
             <Link href="/stats#bots" className="link text-ink-2">
               Meet them
             </Link>
-            . The same figures are served by the{" "}
+            . Same data:{" "}
             <Link href="/docs#impact-api" className="link text-ink-2">
               Event Impact API
             </Link>

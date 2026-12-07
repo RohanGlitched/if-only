@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useState } from "react";
 import { LandingSection } from "./Section";
 import { CodeBlock } from "@/components/docs/Code";
-import { Button, Segmented } from "@/components/ui/primitives";
+import { Button, Segmented, Term } from "@/components/ui/primitives";
 import { useData } from "@/components/data/DataProvider";
 import { useOrigin } from "@/lib/useOrigin";
 import { SDK_PATH } from "@/lib/site";
 
 const ENDPOINTS = [
-  { path: "/api/v1/impact", what: "One row per open event and market: odds, the two world prices, and impact in dollars and percent." },
-  { path: "/api/v1/events", what: "Every event with its odds, markets, volume and fees by world." },
+  { path: "/api/v1/impact", what: "Odds, both world prices and impact, per open market." },
+  { path: "/api/v1/events", what: "Every event: odds, markets, volume, fees by world." },
   { path: "/api/v1/events/{id}", what: "One event in the same shape." },
 ];
 
@@ -61,9 +61,9 @@ const impact = eventImpact(event, 0, BigInt(sol.price.toString()));`;
     <LandingSection
       id="builders"
       variant="split"
-      eyebrow="For builders"
-      title="Read what an event is worth, or add worlds to your venue"
-      lede="The two world prices say what an event is worth to an asset. Read them over HTTP, or add worlds to your own venue with the SDK."
+      rail="Builders"
+      title="For builders"
+      lede="Read what an event is worth to an asset, or add worlds to your venue."
     >
       <div className="grid gap-12">
         <div className="min-w-0">
@@ -76,7 +76,7 @@ const impact = eventImpact(event, 0, BigInt(sol.price.toString()));`;
             ))}
           </ul>
           <p className="mt-5 text-sm text-ink-2">
-            The Branch Engine SDK ships the IDL, PDA helpers, decoders, instruction builders and the same pm-AMM and perp math as the program. It is in the repo at{" "}
+            <Term tip="The IDL, PDA helpers, decoders, instruction builders and the same pm-AMM and perp math as the program.">Branch Engine SDK</Term>, in the repo at{" "}
             <a href={SDK_PATH} target="_blank" rel="noreferrer" className="link font-mono text-xs">
               sdk/
             </a>
