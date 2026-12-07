@@ -340,7 +340,13 @@ function ResolvedFacts({ view }: { view: EventView }) {
   const w = ev.outcome ?? 0;
   const price = res?.price ?? null;
   const PATH_KEY = ["pyth_update", "stored_update", "sample", "manual"] as const;
-  const pathLine = path !== null ? resolutionPathLine({ path: PATH_KEY[path] ?? null, publish_time: null, resolved_price: price ?? ev.resolvedPrice ?? null }) : null;
+  const px = price ?? ev.resolvedPrice ?? null;
+  const pathLine =
+    path === 2
+      ? `No stored price straddled the time, so 5 minutes after it the program resolved from its sampled price history${px ? `, ${usd(px)}` : ""}.`
+      : path !== null
+        ? resolutionPathLine({ path: PATH_KEY[path] ?? null, publish_time: null, resolved_price: px })
+        : null;
   const sym = ev.cond ? SYM[ev.cond.assetId] : null;
   return (
     <>

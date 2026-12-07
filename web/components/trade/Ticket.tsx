@@ -1236,7 +1236,7 @@ function ResolvedNote({ view, acct }: TicketProps) {
           </p>
         </>
       ) : (
-        <p className="text-xs text-ink-3">{acct?.landed ? "Your positions here have landed in Reality." : "You have nothing to land in this event."}</p>
+        <p className="text-xs text-ink-3">{acct?.landed ? "This account has landed: positions moved to Reality, and dollars with no positions were paid to your wallet." : "You have nothing to land in this event."}</p>
       )}
     </div>
   );

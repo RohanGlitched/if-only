@@ -15,7 +15,8 @@ export function landSummary(evs: ProgramEvent[]): string | null {
   const moved = n("balMoved");
   const positions = Number(String(l.data.positionsMoved ?? 0));
   const world = Number(String(l.data.world ?? 0)) === 0 ? "YES" : "NO";
-  if (paid > 0) return `${usd(paid)} paid to your wallet as USDC (landing fee ${usd(fee)}). The other world was void.`;
+  const feeTxt = fee >= 0.005 ? ` (landing fee ${usd(fee)})` : "";
+  if (paid > 0) return `${usd(paid)} paid to your wallet as USDC${feeTxt}. The other world was void.`;
   const pos = positions > 0 ? ` and ${positions} ${positions === 1 ? "position" : "positions"}` : "";
-  return `${usd(moved)} of ${world}$${pos} moved to Reality (landing fee ${usd(fee)}). The other world was void.`;
+  return `${usd(moved)} of ${world}$${pos} moved to Reality${feeTxt}. The other world was void.`;
 }
