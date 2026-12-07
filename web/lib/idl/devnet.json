@@ -255,31 +255,6 @@
       "alloc": "300000000000",
       "p0": 500000,
       "l0": "100000000000"
-    },
-    {
-      "key": "cpi-nov-2026",
-      "id": 9,
-      "replaces": 3,
-      "question": "Will US CPI rise 0.3% or more in November?",
-      "kind": "manual",
-      "resolver": "7md5ecBazJtGoHEkRvQaVSdNz7pyJrbmrHgx1L5NVJb4",
-      "event": "6MSECHFDddgtmqvc6dYWqZ2Xpr6oYWUpWrUwm9TSKmdH",
-      "escrow": "5r2NAP7L3t5FQkCo18bJnTwhPfEX8FKivgCxfrExuo4q",
-      "markets": [
-        "SOL",
-        "BTC"
-      ],
-      "skewScales": {
-        "SOL": "8096532299",
-        "BTC": "10405255"
-      },
-      "closeTs": 1796909100,
-      "resolveTs": 1796909400,
-      "closeIso": "2026-12-10T13:25:00.000Z",
-      "resolveIso": "2026-12-10T13:30:00.000Z",
-      "alloc": "200000000000",
-      "p0": 500000,
-      "l0": "80000000000"
     }
   ],
   "delisted": [
@@ -372,6 +347,55 @@
       "createCostSol": 0.027097,
       "appUrl": "https://pm-amm-devnet.vercel.app/market/7700000000018",
       "createdAt": "2026-12-07T09:13:10.630Z"
+    },
+    "24": {
+      "key": "cpi-nov-2026-flat",
+      "question": "Will US CPI be flat or higher in November?",
+      "name": "Will US CPI be flat or higher in November?",
+      "market": "4zrE97iQbrRqUPkfStmCEpDNcpiijNKG6Bm3D9XU9rmB",
+      "marketId": 7700000000024,
+      "yesMint": "Gwt7tpnXp65mdjY67mwXRcsWHLueyuiu7bGKkcMWk1eX",
+      "noMint": "6X2qhEwPZkC2U56iSDXztY9u92sX6dTpZXsb62z44qX7",
+      "vault": "AKUSvHkB39LeiZe77inY6QZuzGFu3pjTs5UbSKyWxzyy",
+      "authority": "7YBN98kmge7mSf6uBhZUDP5WfSA6ASZLbUmgKYswh9KZ",
+      "program": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y",
+      "collateralMint": "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ",
+      "endTs": 1796909100,
+      "endIso": "2026-12-10T13:25:00.000Z",
+      "initialPriceBps": 2943,
+      "modelFairAtCreate": 0.294317,
+      "createSig": "u6hzxud4Wg1RYJ9Z7NcHxHHgCNDG8gDoCnQeT3vvhCXEaptmjvRTWeMRKe9xTEu6waurGzeDiCkZJznc4ey14yA",
+      "createCostSol": 0.027097,
+      "appUrl": "https://pm-amm-devnet.vercel.app/market/7700000000024",
+      "createdAt": "2026-12-07T12:15:12.647Z"
     }
-  }
+  },
+  "retiredFlagship": [
+    {
+      "key": "cpi-nov-2026",
+      "id": 9,
+      "replaces": 3,
+      "question": "Will US CPI rise 0.3% or more in November?",
+      "kind": "manual",
+      "resolver": "7md5ecBazJtGoHEkRvQaVSdNz7pyJrbmrHgx1L5NVJb4",
+      "event": "6MSECHFDddgtmqvc6dYWqZ2Xpr6oYWUpWrUwm9TSKmdH",
+      "escrow": "5r2NAP7L3t5FQkCo18bJnTwhPfEX8FKivgCxfrExuo4q",
+      "markets": [
+        "SOL",
+        "BTC"
+      ],
+      "skewScales": {
+        "SOL": "8096532299",
+        "BTC": "10405255"
+      },
+      "closeTs": 1796909100,
+      "resolveTs": 1796909400,
+      "closeIso": "2026-12-10T13:25:00.000Z",
+      "resolveIso": "2026-12-10T13:30:00.000Z",
+      "alloc": "200000000000",
+      "p0": 500000,
+      "l0": "80000000000",
+      "retiredNote": "Dropped from the flagships Dec 7: the pool sits at the 1% floor (model about 0.45%). Still listed and resolved; its PREDICT twin stays."
+    }
+  ]
 }
