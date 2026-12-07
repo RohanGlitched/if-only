@@ -79,7 +79,7 @@ export function Verify() {
           </ul>
         </Row>
         <Row label="Prices">
-          <p>Pyth&apos;s sponsored price accounts on devnet. The program reads them directly, rejects prices older than 120 seconds, and keeps a ring of recent samples to resolve price events.</p>
+          <p>Pyth&apos;s sponsored price accounts on devnet. The program reads them directly, rejects prices older than the configured limit (600 seconds on devnet), and keeps a ring of recent samples to resolve price events.</p>
           <ul className="mt-3 flex flex-col gap-2">
             {PYTH.map((p) => (
               <li key={p.symbol} className="flex flex-wrap items-baseline gap-x-4 gap-y-1">

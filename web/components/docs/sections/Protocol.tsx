@@ -130,7 +130,7 @@ export function InstructionsSection() {
           { name: "split", type: "Owner", desc: "USDC in, one YES$ and one NO$ out per dollar. On a resolved event or Reality, only the winning world is credited." },
           { name: "merge", type: "Owner", desc: "One of each back to one USDC. Checks margin in each world after the withdrawal." },
           { name: "swap", type: "Owner", desc: "YES$ for NO$ or back through the pm-AMM, with min_out. Stops at close_ts. Checks margin in the paying world." },
-          { name: "trade", type: "Owner", desc: "Opens, adds, reduces or flips a branch perp. Checks oracle freshness (120 s), the premium cap, max slippage, initial margin and the vault solvency guard." },
+          { name: "trade", type: "Owner", desc: "Opens, adds, reduces or flips a branch perp. Checks oracle freshness (a config value: 120 s in the spec, 600 s on devnet while the sponsored feeds lag), the premium cap, max slippage, initial margin and the vault solvency guard." },
           { name: "liquidate", type: "Anyone", desc: "Closes a world's positions when its equity is below maintenance. Pays the penalty to the vault and a fifth of it to the caller." },
           { name: "resolve_oracle", type: "Anyone", desc: "After resolve_ts: reads the first history sample in [resolve_ts, resolve_ts + 300] and compares it to the threshold." },
           { name: "resolve_manual", type: "Resolver", desc: "After resolve_ts, by the resolver named at creation." },
@@ -147,7 +147,7 @@ export function InstructionsSection() {
         ]}
       />
       <Note>
-        Every instruction that needs a price receives the Pyth account and reads it fresh, so there is no stored price to go stale between trades. If the update is older than 120 seconds, the instruction stops instead of using it.
+        Every instruction that needs a price receives the Pyth account and reads it fresh, so there is no stored price to go stale between trades. If the update is older than the configured limit (600 seconds on devnet, where the sponsored feeds update slowly), the instruction stops instead of using it.
       </Note>
     </DocSection>
   );
@@ -180,7 +180,7 @@ export function OracleSection() {
           The accounts are <C>PriceUpdateV2</C> accounts owned by the Pyth receiver <C>rec5EKMG…LtFJ</C>. The program parses them by hand, requires full Wormhole verification, checks the owner and the feed id, and converts the price to 6
           decimals using the exponent.
         </LI>
-        <LI>A price older than 120 seconds is rejected.</LI>
+        <LI>A price older than the configured limit (600 seconds on devnet) is rejected.</LI>
         <LI>
           Each oracle keeps a ring buffer of the last 128 samples. A new sample is added when the publish time is more than 5 seconds after the last one, during any instruction that reads the price and through the permissionless{" "}
           <C>sample</C> crank.

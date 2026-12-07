@@ -82,9 +82,9 @@ export function OddsTwoWays() {
                     <span className="col-span-3 flex items-baseline gap-2 md:col-span-1 md:block md:text-right">
                       <span className="text-xs text-ink-3 md:hidden">Impact</span>
                       <span className="num text-sm text-ink">
-                        {m ? `${signedUsd(m.impact)} ${m.symbol}` : "—"}
+                        {m && Math.abs(m.impactPct) >= 0.0005 ? `${signedUsd(m.impact)} ${m.symbol}` : <span className="text-ink-3">Not priced yet</span>}
                       </span>
-                      <span className="num text-xs text-ink-3 md:ml-2">{m ? signedPct(m.impactPct, 2) : ""}</span>
+                      <span className="num text-xs text-ink-3 md:ml-2">{m && Math.abs(m.impactPct) >= 0.0005 ? signedPct(m.impactPct, 2) : ""}</span>
                     </span>
                   </Link>
                 </li>
