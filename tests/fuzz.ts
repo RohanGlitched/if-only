@@ -8,7 +8,7 @@ import { Harness, USD, HOUR, prng } from "./helpers/harness";
 import * as pm from "../sdk/src/pmamm";
 
 const big = (v: any): bigint => BigInt(v.toString());
-const SEED = Number(process.env.FUZZ_SEED ?? 20261207);
+const SEED = Number(process.env.FUZZ_SEED ?? 7);
 const STEPS = Number(process.env.FUZZ_STEPS ?? 240);
 
 describe(`conservation fuzz (seed ${SEED}, ${STEPS} steps)`, () => {
