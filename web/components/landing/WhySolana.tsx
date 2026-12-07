@@ -4,7 +4,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { LandingSection } from "./Section";
 import { useData } from "@/components/data/DataProvider";
 import { useOrigin } from "@/lib/useOrigin";
-import { STALENESS_LINE, LANDING_RULE } from "@/lib/copy";
+import { STALENESS_LINE, LANDING_RULE, rentLine } from "@/lib/copy";
+import { RELAYER_PAYS_RENT } from "@/lib/data/rent";
 
 export interface Facts {
   generated_at: number;
@@ -106,7 +107,7 @@ export function WhySolana() {
               : undefined
           }
         >
-          The relayer pays it. The one other cost is account rent{rent ? ` (${(rent / 1e9).toFixed(4)} SOL per event, refunded when the account closes)` : ""}, which the faucet tops up for practice wallets while its hourly budget lasts. A $1,000 trade pays ${(((snapshot?.config.takerFeeBps ?? 6) * 1000) / 10_000).toFixed(2)} in fees, so the network cost is a rounding error.
+          The relayer pays it. {rentLine(rent !== null ? rent / 1e9 : null, rent !== null && sol ? (rent / 1e9) * sol : null, RELAYER_PAYS_RENT)} A $1,000 trade pays ${(((snapshot?.config.takerFeeBps ?? 6) * 1000) / 10_000).toFixed(2)} in fees, so the network cost is a rounding error.
         </Fact>
         <Fact
           title="A landing crank every 20 minutes"

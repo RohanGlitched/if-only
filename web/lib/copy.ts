@@ -214,9 +214,18 @@ export const FLASH_LP_COST =
   "Short flash events cost the vault: once the price crosses the threshold near the end, arbitrage walks the odds pool to 99% and the liquidity provider pays the difference (loss-versus-rebalancing). The fixes are pools sized to each event's demand and a swap fee that rises as resolution nears.";
 
 /** Account rent, from chain. `sol` comes from /api/facts world_account.rent_lamports. */
-export function rentLine(sol: number | null, usd: number | null): string {
-  if (sol === null) return "Opening a trader account in an event costs a small, refundable rent deposit.";
-  return `Opening a trader account in an event costs about ${sol.toFixed(4)} SOL of rent${usd !== null ? ` (about $${usd.toFixed(2)})` : ""}, refunded when the account closes. The faucet tops up rent for practice wallets while its hourly budget lasts.`;
+export function rentLine(sol: number | null, usd: number | null, relayerPays: boolean): string {
+  const amt = sol === null ? "a small rent deposit" : `about ${sol.toFixed(4)} SOL of rent${usd !== null ? ` (about $${usd.toFixed(2)})` : ""}`;
+  return relayerPays
+    ? `Opening a trader account in an event needs ${amt}. The relayer pays it and gets it back when the account closes, so a trader needs no SOL.`
+    : `Opening a trader account in an event needs ${amt}, refunded when the account closes. The faucet tops up rent for practice wallets while its hourly budget lasts.`;
+}
+
+/** The devnet-SOL answer, which depends on whether the program has sponsored rent (open_account_v2). */
+export function devnetSolAnswer(relayerPays: boolean): string {
+  return relayerPays
+    ? "No. The relayer pays network fees and the rent for your trader accounts, for the practice wallet and for wallets such as Solflare, Phantom and Backpack. The rent goes back to the relayer when an account closes."
+    : "Not for fees: the relayer pays network fees for the practice wallet and for wallets such as Solflare, Phantom and Backpack. Opening a trader account in an event needs a small rent deposit, refunded when the account closes. The faucet tops that up for practice wallets while its hourly budget lasts; past it, a wallet needs a little devnet SOL.";
 }
 
 /** Relayed fee, from chain. */

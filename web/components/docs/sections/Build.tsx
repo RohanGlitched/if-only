@@ -3,7 +3,8 @@ import { C, CodeBlock } from "../Code";
 import { TryRequest } from "../Interactive";
 import { AdminKey, Origin, OriginCode, Staleness, UpgradeAuthority } from "../Live";
 import { REPO_URL, SDK_PATH } from "@/lib/site";
-import { RESOLUTION_RULE, RESOLUTION_SHORT, ADMIN_FALLBACK, IMPACT_API_PRICING, COMPARE_FAQ } from "@/lib/copy";
+import { RESOLUTION_RULE, RESOLUTION_SHORT, ADMIN_FALLBACK, IMPACT_API_PRICING, COMPARE_FAQ, devnetSolAnswer } from "@/lib/copy";
+import { RELAYER_PAYS_RENT } from "@/lib/data/rent";
 
 function Endpoint({ path, children }: { path: string; children?: React.ReactNode }) {
   return (
@@ -362,7 +363,7 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "Do I need devnet SOL?",
-    a: "Not for fees: the relayer pays network fees for the practice wallet and for wallets such as Solflare, Phantom and Backpack. Opening a trader account in an event needs a small rent deposit, refunded when the account closes. The faucet tops that up for practice wallets while its hourly budget lasts; past it, a wallet needs a little devnet SOL.",
+    a: devnetSolAnswer(RELAYER_PAYS_RENT),
   },
   ...COMPARE_FAQ,
 ];

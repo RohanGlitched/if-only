@@ -9,6 +9,7 @@ import { LABEL, TIP, useProof } from "@/lib/proof";
 import { useFacts } from "./WhySolana";
 import { TEAM_CUT, PHOENIX_PLANNED, rentLine } from "@/lib/copy";
 import { rentUsd } from "@/lib/economics";
+import { RELAYER_PAYS_RENT } from "@/lib/data/rent";
 import { WhyNowDemand } from "./WhyNowDemand";
 
 const SIZES = [100, 1_000, 10_000] as const;
@@ -104,14 +105,14 @@ export function Business() {
             {rent && (
               <Line
                 k="First trade in an event: account rent"
-                sub={`${facts?.world_account?.bytes ?? ""} byte trader account, rent read from chain; refunded when the account closes`}
+                sub={`${facts?.world_account?.bytes ?? ""} byte trader account, rent read from chain; ${RELAYER_PAYS_RENT ? "paid by the relayer and refunded to it" : "refunded"} when the account closes`}
                 v={`${rent.sol.toFixed(4)} SOL${rent.usd !== null ? ` (${fmt(rent.usd)})` : ""}`}
               />
             )}
           </dl>
           <p className="mt-4 text-xs leading-[18px] text-ink-3">
             A {usd(size, 0)} odds swap pays {fmt((size * swap) / 10_000)} ({swap} bps), split the same way. A fee is booked in the world where it is paid and becomes USDC only if that world happens, which is why live revenue is
-            counted odds-weighted. {TEAM_CUT} {rentLine(rent?.sol ?? null, rent?.usd ?? null)}
+            counted odds-weighted. {TEAM_CUT} {rentLine(rent?.sol ?? null, rent?.usd ?? null, RELAYER_PAYS_RENT)}
           </p>
         </div>
 

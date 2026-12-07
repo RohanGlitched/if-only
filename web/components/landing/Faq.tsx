@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { SectionHeading, ButtonLink, Button } from "@/components/ui/primitives";
 import { useFlagship } from "./Hero";
+import { RELAYER_PAYS_RENT } from "@/lib/data/rent";
 import { RESOLUTION_RULE, ADMIN_FALLBACK, BOND_LINE, TEAM_CUT, LANDING_RULE, COMPARE_FAQ } from "@/lib/copy";
 
 const QA: { q: string; a: React.ReactNode }[] = [
@@ -12,7 +13,7 @@ const QA: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "Do I need a wallet?",
-    a: "No. Start with a practice wallet in one click: a key is created in your browser, our relayer pays the network fees, and you get practice USDC plus a little devnet SOL for account rent while the faucet's hourly budget lasts. You can also connect Solflare, Phantom or Backpack.",
+    a: `No. Start with a practice wallet in one click: a key is created in your browser, our relayer pays the network fees${RELAYER_PAYS_RENT ? " and account rent" : ""}, and you get practice USDC${RELAYER_PAYS_RENT ? "" : " plus a little devnet SOL for account rent while the faucet's hourly budget lasts"}. You can also connect Solflare, Phantom or Backpack.`,
   },
   {
     q: "Is this real money?",
