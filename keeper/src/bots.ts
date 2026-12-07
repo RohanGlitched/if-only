@@ -481,6 +481,30 @@ async function run(b: Bot, act: Act, e?: Ev) {
 }
 
 let lastWasFair = false;
+let flagStep = 0;
+
+const flagshipEvents = (live: Ev[]) =>
+  live
+    .filter((x) => FLAGSHIP.has(Number(x.id)) && models.has(Number(x.id)) && !isStale(x))
+    .sort((p, q) => FLAGSHIP_ORDER.indexOf(Number(p.id)) - FLAGSHIP_ORDER.indexOf(Number(q.id)));
+
+/** True while a flagship branch premium is more than 1 point from the model target. */
+const flagshipNeeds = (live: Ev[]) =>
+  flagshipEvents(live).some((e) =>
+    models.get(Number(e.id))!.outputs.markets.some((m) => [0, 1].some((w) => Math.abs(m.targetPremium[w] - m.premium[w]) > 0.01)),
+  );
+
+/** The arbitrage bot's next move on the flagship events, in listed order: join, then trade the biggest premium gap. */
+async function flagshipAct(live: Ev[]): Promise<{ b: Bot; act: Act; e: Ev } | null> {
+  const arb = bots.find((b) => b.p.style === "arb");
+  if (!arb || (await conn.getBalance(arb.kp.publicKey)) < MIN_SOL + 3_000_000) return null;
+  for (const e of flagshipEvents(live)) {
+    const a = await acct(e.id, arb.kp.publicKey);
+    const act = a ? await tradeAct(arb, e, a, "arb") : await joinEvent(arb, e);
+    if (act) return { b: arb, act, e };
+  }
+  return null;
+}
 let stepN = 0;
 let closable: { b: Bot; id: bigint }[] = [];
 let closableAt = 0;
@@ -516,6 +540,12 @@ async function step() {
   const live = evs.filter((e) => !DELISTED.has(Number(e.id)) && (e.id === REALITY_ID || (e.a.status === STATUS.OPEN && t < Number(big(e.a.closeTs)) - 20)));
   await updateModels(live);
 
+  // 0. every other step goes to the flagship premia while any is more than 1 point off its model target
+  if (++flagStep % 2 === 0 && flagshipNeeds(live)) {
+    const r = await flagshipAct(live);
+    if (r) return run(r.b, r.act, r.e);
+  }
+
   // 1. fair keeper: pools off p_fair come first (alternating with other work when the gap is small)
   {
     const urgent = live.some((e) => {
@@ -534,15 +564,8 @@ async function step() {
 
   // 2. the arbitrage bot works the flagship events' branch premia first, until they sit at the model targets
   if (FLAGSHIP.size && Math.random() < 0.6) {
-    const arb = bots.find((b) => b.p.style === "arb");
-    const flag = live.filter((x) => FLAGSHIP.has(Number(x.id)) && models.has(Number(x.id)) && !isStale(x));
-    flag.sort((p, q) => FLAGSHIP_ORDER.indexOf(Number(p.id)) - FLAGSHIP_ORDER.indexOf(Number(q.id)));
-    for (const e of flag) {
-      if (!arb || (await conn.getBalance(arb.kp.publicKey)) < MIN_SOL) break;
-      const a = await acct(e.id, arb.kp.publicKey);
-      const act = a ? await tradeAct(arb, e, a, "arb") : await joinEvent(arb, e);
-      if (act) return run(arb, act, e);
-    }
+    const r = await flagshipAct(live);
+    if (r) return run(r.b, r.act, r.e);
   }
 
   // 3. housekeeping: close a bot's landed or empty account in a finished event (refunds ~0.0027 SOL of rent)
