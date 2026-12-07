@@ -5,7 +5,7 @@
  */
 import { ComputeBudgetProgram, PublicKey, Transaction } from "@solana/web3.js";
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
-import { clientIp, connection, json, programId, relayerKeypair } from "@/lib/server/env";
+import { clientIp, connection, json, programId, relayerKeypair, RELAYER_LOW_MESSAGE, RELAYER_POLICY } from "@/lib/server/env";
 import { allow } from "@/lib/server/rateLimit";
 import { loadIdl } from "@/lib/server/idl";
 
@@ -16,8 +16,8 @@ const MAX_TX_BYTES = 1232;
 const MAX_IXS = 12;
 /** Most a single relayed transaction may cost the relayer: fee plus rent for new accounts. */
 const MAX_RELAYER_SPEND_LAMPORTS = 15_000_000; // 0.015 SOL
-/** Stop relaying optional traffic below this reserve so the keeper key keeps working. */
-const RESERVE_LAMPORTS = 50_000_000; // 0.05 SOL
+/** Stop relaying below this reserve (RELAYER_POLICY.relayReserveSol). */
+const RESERVE_LAMPORTS = Math.round(RELAYER_POLICY.relayReserveSol * 1e9);
 
 export async function GET(req: Request) {
   const relayer = relayerKeypair();
@@ -98,7 +98,7 @@ export async function POST(req: Request) {
   try {
     // 3. Bound the relayer's cost, and stop optional traffic below the reserve.
     const pre = await conn.getBalance(relayer.publicKey, "confirmed");
-    if (pre < RESERVE_LAMPORTS) return json({ error: "The fee relayer is low on devnet SOL and is paused. Try again later." }, 503);
+    if (pre < RESERVE_LAMPORTS) return json({ error: RELAYER_LOW_MESSAGE, relayerLow: true }, 503);
     const sim = await conn.simulateTransaction(tx, undefined, [relayer.publicKey]);
     if (sim.value.err) return json({ error: await explain(sim.value.logs, sim.value.err), logs: sim.value.logs?.slice(-8) }, 400);
     const post = sim.value.accounts?.[0]?.lamports;

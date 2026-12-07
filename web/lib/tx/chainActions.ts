@@ -38,20 +38,21 @@ export async function sendViaRelay(ixs: TransactionInstruction[], acct: ActiveAc
 }
 
 export const chainActions = {
-  async run(a: Action, acct: ActiveAccount): Promise<string> {
+  /** Returns the signature, plus a plain notice when something optional was skipped (e.g. the faucet's rent top-up). */
+  async run(a: Action, acct: ActiveAccount): Promise<{ sig: string; notice?: string }> {
     if (a.kind === "faucet") {
       const res = await fetch("/api/faucet", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ owner: acct.address }),
       });
-      const j = (await res.json().catch(() => ({}))) as { signature?: string; error?: string };
+      const j = (await res.json().catch(() => ({}))) as { signature?: string; error?: string; notice?: string };
       if (!res.ok || !j.signature) throw new Error(j.error ?? "The faucet could not send practice USDC right now.");
-      return j.signature;
+      return { sig: j.signature, notice: j.notice };
     }
     try {
       const ixs = await buildInstructions(a, acct.address!);
-      return await sendViaRelay(ixs, acct);
+      return { sig: await sendViaRelay(ixs, acct) };
     } catch (e) {
       throw new Error(explainError(e));
     }

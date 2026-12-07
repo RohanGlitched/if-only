@@ -94,6 +94,42 @@ async function readJsonDocs<T>(ids: string[], req?: Request): Promise<(T | null)
   return ids.map((id) => byName.get(`${ROOT}/${id}`) ?? null);
 }
 
+export interface IndexerMeta {
+  /** unix seconds of the indexer's last flush */
+  updatedAt: number;
+  /** newest program slot the indexer has seen, and when (unix seconds); 0 when the indexer predates the field */
+  lastSlot: number;
+  lastSlotAt: number;
+  processed: number;
+  events: number;
+  activity: number;
+  lastSig: string;
+}
+
+/** Reads the indexer's plain-field health document `iff_meta/indexer`. Throws with a plain sentence on failure. */
+export async function firestoreMeta(req?: Request): Promise<IndexerMeta | null> {
+  const r = await fetch(`${API}/${ROOT}/iff_meta/indexer`, {
+    headers: { authorization: `Bearer ${await gtoken(req)}`, "x-goog-user-project": PROJECT },
+    cache: "no-store",
+    signal: AbortSignal.timeout(8000),
+  });
+  if (r.status === 401) token = null;
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`Firestore answered ${r.status}.`);
+  const j = (await r.json()) as { fields?: Record<string, { integerValue?: string; doubleValue?: number; stringValue?: string }> };
+  const f = j.fields ?? {};
+  const num = (k: string) => Number(f[k]?.integerValue ?? f[k]?.doubleValue ?? f[k]?.stringValue ?? 0) || 0;
+  return {
+    updatedAt: num("updatedAt"),
+    lastSlot: num("lastSlot"),
+    lastSlotAt: num("lastSlotAt"),
+    processed: num("processed"),
+    events: num("events"),
+    activity: num("activity"),
+    lastSig: f.lastSig?.stringValue ?? "",
+  };
+}
+
 const int = (v: string | null, d: number) => {
   const n = Number(v);
   return v !== null && v !== "" && Number.isFinite(n) ? Math.floor(n) : d;

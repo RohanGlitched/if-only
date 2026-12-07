@@ -1,3 +1,4 @@
+import type { ActivityRow } from "@/lib/data/indexer";
 import type { EventView } from "@/lib/data/derive";
 import type { EventAccount } from "@/lib/data/types";
 import { ASSETS } from "@/lib/data/types";
@@ -57,4 +58,29 @@ export function marketsLabel(v: EventView): string {
 export function conditionOnOtherAsset(v: EventView): boolean {
   const c = v.event.cond;
   return !!c && !v.markets.some((m) => m.assetId === c.assetId);
+}
+
+/** One activity row in plain words, e.g. "Long 1.250 if YES", "Bought NO odds", "Landed in Reality". */
+export function activityLabel(r: ActivityRow, showWorld = true): string {
+  const w = r.world === null || !showWorld || r.eventId === 0 ? "" : r.world === 0 ? " if YES" : " if NO";
+  switch (r.kind) {
+    case "trade":
+      return `${r.size > 0 ? "Long" : "Short"} ${Math.abs(r.size).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}${w}`;
+    case "swap":
+      return `Bought ${r.world === 0 ? "NO" : "YES"} odds`;
+    case "split":
+      return "Split dollars";
+    case "merge":
+      return "Merged dollars";
+    case "liquidate":
+      return `Liquidated${w}`;
+    case "land":
+      return "Landed in Reality";
+    case "resolve":
+      return `Resolved ${r.world === 0 ? "YES" : "NO"}`;
+    case "create":
+      return "Created the event";
+    default:
+      return r.kind;
+  }
 }

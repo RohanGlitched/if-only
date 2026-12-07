@@ -5,8 +5,11 @@ import { useMemo, useState } from "react";
 import { useData } from "@/components/data/DataProvider";
 import { EmptyState, Segmented, Term } from "@/components/ui/primitives";
 import { FEE_SPLIT } from "@/lib/math/perp";
-import { compactUsd, odds, usd } from "@/lib/format";
-import type { StatsPoint } from "@/lib/data/indexer";
+import { ago, compactUsd, odds, signedUsd, usd } from "@/lib/format";
+import type { ActivityRow, BotRow, LeaderboardRow, StatsPoint } from "@/lib/data/indexer";
+import { BotTag, HideBotsToggle, useBots, useHideBots, Who } from "@/components/data/Bots";
+import { explorerTx } from "@/components/ui/Toast";
+import { activityLabel } from "@/lib/eventText";
 import { Figures, PageHeader, PageShell, PreviewNote, Section, TableSkeleton, useIndexed } from "../common";
 import { FeesChart, FeesLegend, VolumeChart } from "./charts";
 
@@ -91,6 +94,7 @@ export function StatsPage() {
           />
         )}
         <PreviewNote />
+        <BotsNote />
       </div>
 
       <Section
@@ -193,6 +197,12 @@ export function StatsPage() {
           )}
         </div>
       </Section>
+
+      <Leaderboard />
+
+      <RecentActivity />
+
+      <BotsSection />
 
       <Section id="why" title="Why revenue is weighted by odds" lede="A fee paid inside a world is paid in that world's dollars. If the world does not happen, those dollars, and the fee, are void.">
         <WhyWeighted />
@@ -324,5 +334,204 @@ function WhyWeighted() {
         </dl>
       </div>
     </div>
+  );
+}
+
+const BOTS_NOTE = "Market-making bots run by If Only provide liquidity and keep the two odds aligned.";
+
+function BotsNote() {
+  const { mode } = useData();
+  if (mode === "mock") return null;
+  return (
+    <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
+      <BotTag />
+      <span>
+        {BOTS_NOTE} Their wallets carry a bot tag, and you can hide them in the{" "}
+        <a href="#leaderboard" className="link">
+          leaderboard
+        </a>{" "}
+        and{" "}
+        <a href="#activity" className="link">
+          activity
+        </a>
+        .
+      </span>
+    </p>
+  );
+}
+
+function Leaderboard() {
+  const bots = useBots();
+  const [hide, setHide] = useHideBots();
+  const { data, error } = useIndexed((ix) => ix.leaderboard({ limit: 100 }), [], 30_000);
+  // the leaderboard rows carry their own bot flag and name; merge them with /bots so every bot is labelled
+  const known = useMemo(() => {
+    const m = new Map(bots);
+    for (const r of data ?? []) if (r.bot && !m.has(r.owner)) m.set(r.owner, { address: r.owner, name: r.name || "Bot", style: "", blurb: "An automated wallet run by If Only.", bot: true });
+    return m;
+  }, [bots, data]);
+  const rows = useMemo(() => (data ?? []).filter((r) => !hide || !known.has(r.owner)).slice(0, 20), [data, hide, known]);
+  const people = (data ?? []).filter((r) => !known.has(r.owner)).length;
+  return (
+    <Section
+      id="leaderboard"
+      title="Leaderboard"
+      lede="Wallets by lifetime volume across every event, the odds pools and Reality. P&L is realised: closed trades, liquidations and landings."
+      aside={<HideBotsToggle hide={hide} onChange={setHide} />}
+    >
+      <div className="overflow-hidden rounded-[14px] border border-line bg-surface">
+        <div className="hidden grid-cols-[28px_minmax(0,1fr)_96px_64px_80px_96px_56px] gap-4 border-b border-line px-6 py-3 text-xs text-ink-2 lg:grid">
+          <span>#</span>
+          <span>Wallet</span>
+          <span className="text-right">Volume</span>
+          <span className="text-right">Trades</span>
+          <span className="text-right">Fees paid</span>
+          <span className="text-right">Realised P&amp;L</span>
+          <span className="text-right">Events</span>
+        </div>
+        {!data ? (
+          error ? (
+            <EmptyState title="The leaderboard is not available right now" body={error} />
+          ) : (
+            <TableSkeleton rows={6} />
+          )
+        ) : !rows.length ? (
+          <EmptyState
+            title={hide && data.length ? "No people on the board yet" : "No trades yet"}
+            body={hide && data.length ? "Every wallet so far is a bot run by If Only. Turn off Hide bots to see them, or make the first trade yourself." : "Wallets appear here after their first trade."}
+          />
+        ) : (
+          <ol>
+            {rows.map((r, i) => (
+              <LbRow key={r.owner} r={r} rank={i + 1} bots={known} />
+            ))}
+          </ol>
+        )}
+      </div>
+      {data && data.length > 0 && (
+        <p className="num mt-3 text-xs text-ink-3">
+          {data.length.toLocaleString("en-US")} wallets, {people.toLocaleString("en-US")} of them people. Updates every few seconds from the indexer.
+        </p>
+      )}
+    </Section>
+  );
+}
+
+const plural = (n: number, w: string) => `${n.toLocaleString("en-US")} ${w}${n === 1 ? "" : "s"}`;
+
+function LbRow({ r, rank, bots }: { r: LeaderboardRow; rank: number; bots: Map<string, BotRow> }) {
+  const pnl = Math.abs(r.pnl) < 0.005 ? 0 : r.pnl;
+  const pnlCls = pnl > 0 ? "text-up" : pnl < 0 ? "text-down" : "text-ink-2";
+  return (
+    <li className="border-b border-line last:border-b-0">
+      <div className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-3 px-5 py-3.5 lg:grid-cols-[28px_minmax(0,1fr)_96px_64px_80px_96px_56px] lg:gap-4 lg:px-6">
+        <span className="num text-xs text-ink-3">{rank}</span>
+        <span className="min-w-0">
+          <Who address={r.owner} bots={bots} link n={5} className="text-sm" />
+          <span className="num mt-0.5 block text-xs text-ink-3 lg:hidden">
+            {plural(r.trades, "trade")}, {usd(r.fees, 2)} fees, {plural(r.events, "event")}
+          </span>
+        </span>
+        <span className="num text-right text-sm text-ink">
+          {usd(r.volume, 0)}
+          <span className={`block text-xs lg:hidden ${pnlCls}`}>{signedUsd(pnl, 2)}</span>
+        </span>
+        <span className="num hidden text-right text-sm text-ink lg:block">{r.trades.toLocaleString("en-US")}</span>
+        <span className="num hidden text-right text-sm text-ink lg:block">{usd(r.fees, 2)}</span>
+        <span className={`num hidden text-right text-sm lg:block ${pnlCls}`}>{signedUsd(pnl, 2)}</span>
+        <span className="num hidden text-right text-sm text-ink lg:block">{r.events}</span>
+      </div>
+    </li>
+  );
+}
+
+function RecentActivity() {
+  const { views, now, mode } = useData();
+  const bots = useBots();
+  const [hide, setHide] = useHideBots();
+  const { data, error } = useIndexed((ix) => ix.activity({ limit: 120 }), [], 10_000);
+  const names = useMemo(() => new Map(views.map((v) => [v.event.id, v.event.id === 0 ? "Reality" : v.event.question])), [views]);
+  const rows = useMemo(() => (data ?? []).filter((r) => (!hide || !bots.has(r.owner)) && names.has(r.eventId)).slice(0, 20), [data, hide, bots, names]);
+  return (
+    <Section
+      id="activity"
+      title="Recent activity"
+      lede="The newest trades, odds swaps, splits and landings across every listed event, straight from devnet."
+      aside={<HideBotsToggle hide={hide} onChange={setHide} />}
+    >
+      <div className="overflow-hidden rounded-[14px] border border-line bg-surface">
+        {!data ? (
+          error ? (
+            <EmptyState title="Activity is not available right now" body={error} />
+          ) : (
+            <TableSkeleton rows={6} />
+          )
+        ) : !rows.length ? (
+          <EmptyState
+            title={hide && data.length ? "Only bots have traded recently" : "No activity yet"}
+            body={hide && data.length ? "Turn off Hide bots to see market-making activity, or make the first trade yourself." : "Trades appear here as they settle on devnet."}
+          />
+        ) : (
+          <ul className="num divide-y divide-[color:var(--line)] text-sm">
+            {rows.map((r) => (
+              <ActRow key={r.sig + r.t + r.kind} r={r} now={now} bots={bots} name={names.get(r.eventId) ?? `Event ${r.eventId}`} live={mode === "chain"} />
+            ))}
+          </ul>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+function ActRow({ r, now, bots, name, live }: { r: ActivityRow; now: number; bots: Map<string, BotRow>; name: string; live: boolean }) {
+  const dotWorld = r.kind === "swap" && r.world !== null ? (r.world === 0 ? 1 : 0) : r.world;
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-3 md:grid-cols-[72px_minmax(0,1fr)_minmax(0,170px)_90px_auto] md:gap-4 md:px-6 lg:grid-cols-[72px_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,180px)_90px_auto]">
+      <span className="text-xs text-ink-3 max-md:hidden">{ago(Math.max(0, now - r.t))}</span>
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="flex min-w-0 items-center gap-2 text-ink">
+          {dotWorld !== null && <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotWorld === 0 ? "bg-yes" : "bg-no"}`} />}
+          <span className="truncate">{activityLabel(r)}</span>
+        </span>
+        <span className="truncate text-xs text-ink-3 lg:hidden">{name}</span>
+        <Who address={r.owner} bots={bots} className="text-xs md:hidden" />
+      </span>
+      <Link href={`/trade/${r.eventId}`} className="truncate text-xs text-ink-2 hover:text-ink max-lg:hidden" title={name}>
+        {name}
+      </Link>
+      <Who address={r.owner} bots={bots} link={live} className="text-sm max-md:hidden" />
+      <span className="text-right text-ink">{usd(r.notional, 0)}</span>
+      {live ? (
+        <a href={explorerTx(r.sig)} target="_blank" rel="noreferrer" className="font-mono text-xs text-ink-3 hover:text-ink max-md:hidden" aria-label="View the transaction">
+          {r.sig.slice(0, 4)}…
+        </a>
+      ) : (
+        <span className="max-md:hidden" />
+      )}
+    </li>
+  );
+}
+
+function BotsSection() {
+  const { mode } = useData();
+  const { data } = useIndexed((ix) => ix.bots(), [], 10 * 60_000);
+  if (mode === "mock" || !data || !data.length) return null;
+  return (
+    <Section id="bots" title="The bots" lede={`${BOTS_NOTE} Each one trades small sizes on devnet so the markets always have a price.`}>
+      <ul className="grid gap-px overflow-hidden rounded-[14px] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
+        {data.map((b) => (
+          <li key={b.address} className="min-w-0 bg-surface px-5 py-4">
+            <div className="flex items-center gap-2">
+              <span className="truncate text-sm font-medium text-ink">{b.name}</span>
+              <BotTag />
+            </div>
+            <p className="mt-1.5 text-xs leading-5 text-ink-2">{b.blurb}</p>
+            <div className="mt-2">
+              <Who address={b.address} bots={new Map()} link n={5} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }

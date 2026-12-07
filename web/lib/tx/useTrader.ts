@@ -105,8 +105,9 @@ export function useTrader() {
         } else {
           // loaded on demand: keeps Anchor out of the server render
           const { chainActions } = await import("./chainActions");
-          sig = await chainActions.run(a, acct);
-          update(id, { tone: "success", title: copy.done, href: explorerTx(sig) });
+          const res = await chainActions.run(a, acct);
+          sig = res.sig;
+          update(id, { tone: "success", title: copy.done, href: explorerTx(sig), ...(res.notice ? { body: res.notice, duration: 10_000 } : {}) });
           window.dispatchEvent(new CustomEvent("ifonly:ledger"));
         }
         return sig;

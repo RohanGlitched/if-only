@@ -42,7 +42,7 @@ Each document holds the response JSON as a string in a `json` field, plus `n` (t
 | `iff_event_stats/all` | `{ rows }` | `event-stats` |
 | `iff_leaderboard/all` | `{ rows }`, top 200 by volume | `leaderboard` |
 | `iff_bots/all` | `{ rows }` | `bots` |
-| `iff_meta/indexer` | (plain fields) `updatedAt`, `processed`, `lastSig`, `events`, `activity` | health checks |
+| `iff_meta/indexer` | (plain fields) `updatedAt`, `processed`, `lastSig`, `lastSlot`, `lastSlotAt`, `events`, `activity`. Written at least once a minute. `lastSlot` is the newest program slot seen, keeper samples included. | `/api/health`: reachable, `updatedAt` within 5 min, `lastSlot` within ~750 slots of the RPC |
 
 The per-row `iff_*/{…}_{t}` collections named under each endpoint below were the original plan. They are **not** written; the documents in this table replace them.
 

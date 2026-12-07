@@ -5,6 +5,7 @@
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import bundled from "@/lib/idl/devnet.json";
 
 export interface Listing {
   flagship: number[];
@@ -12,6 +13,12 @@ export interface Listing {
 }
 
 let cache: { at: number; mtime: number; file: string; value: Listing } | null = null;
+
+/** Where the current listing came from: a file path, "bundled" (the copy compiled into the build) or "env". */
+export function listingSource(): string {
+  listing();
+  return cache?.file || "none";
+}
 
 /** Accepts [8, 9] or [{ id: 8, ... }, { id: 9, ... }]. */
 const ids = (v: unknown): number[] =>
@@ -54,6 +61,12 @@ export function listing(): Listing {
     } catch {
       // try the next location
     }
+  }
+  if (!file) {
+    // The serverless bundle may not trace the JSON files above; the copy compiled into the build always exists.
+    const j = bundled as { flagship?: unknown; delisted?: unknown };
+    value = { flagship: ids(j.flagship), delisted: ids(j.delisted) };
+    file = "bundled";
   }
   const ef = envIds(process.env.IFONLY_FLAGSHIP);
   const ed = envIds(process.env.IFONLY_DELISTED);

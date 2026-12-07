@@ -1,7 +1,8 @@
 // If Only keeper: oracle sampling, oracle resolution, landing crank, liquidations, rolling events,
 // vault top-up / reclaim. Every step reads chain state first, so restarts are idempotent.
 //
-// Env: IFONLY_RPC, KEEPER_KEYPAIR, ADMIN_KEYPAIR (optional: enables vault_reclaim),
+// Env: IFONLY_RPC, KEEPER_KEYPAIR, FAUCET_KEYPAIR (test-USDC mint authority, used for vault top-ups),
+//      ADMIN_KEYPAIR (optional: enables vault_reclaim),
 //      KEEPER_EVENTS=0 to stop creating rolling events, KEEPER_SAMPLE_MS (10000).
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import {
@@ -18,6 +19,8 @@ import * as fs from "fs";
 
 guardProcess();
 const keeper = loadKey(keyPath("KEEPER_KEYPAIR", "keys/keeper.json"));
+/** Test-USDC mint authority. Separate from the keeper so the web faucet never holds a program role. */
+const faucet = loadKey(keyPath("FAUCET_KEYPAIR", "keys/faucet.json"));
 const adminPath = process.env.ADMIN_KEYPAIR;
 const admin = adminPath && fs.existsSync(keyPath("ADMIN_KEYPAIR", adminPath)) ? loadKey(keyPath("ADMIN_KEYPAIR", adminPath)) : null;
 const MEMO = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
@@ -292,18 +295,18 @@ async function ensureVaultFree(need: bigint) {
   const v = await sdk.vault();
   const free = big(v.freeUsdc);
   if (free >= need) return;
-  // Top up with freshly minted test USDC (keeper is the mint authority): keeps rolling events funded
-  // without the admin key on this machine.
+  // Top up with freshly minted test USDC (the faucet key is the mint authority, the keeper pays and deposits):
+  // keeps rolling events funded without the admin key on this machine.
   const amount = need - free + 100_000n * USD;
   const c = cfg;
   const ata = getAssociatedTokenAddressSync(c.usdcMint, keeper.publicKey, true, c.tokenProgram);
   await send(
     [
       createAssociatedTokenAccountIdempotentInstruction(keeper.publicKey, ata, keeper.publicKey, c.usdcMint, c.tokenProgram),
-      createMintToInstruction(c.usdcMint, ata, keeper.publicKey, amount, [], c.tokenProgram),
+      createMintToInstruction(c.usdcMint, ata, faucet.publicKey, amount, [], c.tokenProgram),
       await sdk.vaultDepositIx(keeper.publicKey, amount, ata),
     ],
-    [keeper],
+    [keeper, faucet],
     { cu: 300_000 },
   );
   log(`vault top-up ${Number(amount) / 1e6} USDC (free was ${Number(free) / 1e6})`);
@@ -395,7 +398,7 @@ async function mainLoop() {
 
 async function main() {
   const bal = await conn.getBalance(keeper.publicKey);
-  log(`keeper ${keeper.publicKey.toBase58()} ${bal / 1e9} SOL, admin ${admin ? "loaded" : "absent"}, rpc ${new URL(conn.rpcEndpoint).host}`);
+  log(`keeper ${keeper.publicKey.toBase58()} ${bal / 1e9} SOL, mint authority ${faucet.publicKey.toBase58()}, admin ${admin ? "loaded" : "absent"}, rpc ${new URL(conn.rpcEndpoint).host}`);
   await sdk.loadOracles();
   setInterval(async () => {
     const b = await conn.getBalance(keeper.publicKey).catch(() => -1);

@@ -45,8 +45,17 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
       return json({ error: "The indexer did not answer. History will fill in shortly." }, 503);
     }
   }
+  if (dataMode() === "chain" && !base && firestoreIndexerOn()) {
+    try {
+      const body = await firestoreIndexer(route, q, req);
+      return json(body, 200, { "cache-control": "public, s-maxage=3, stale-while-revalidate=20", "x-ifonly-data": "live", "x-ifonly-indexer": "firestore" });
+    } catch (e) {
+      console.error("indexer firestore", route, e instanceof Error ? e.message : e);
+      return json({ error: "History is not available right now. It fills in on its own shortly." }, 503, { "cache-control": "no-store", "x-ifonly-data": "live" });
+    }
+  }
   if (dataMode() === "chain" && !base) {
-    // No history service yet: answer with empty series so pages show their empty states, never preview numbers.
+    // No history service configured: answer with empty series so pages show their empty states, never preview numbers.
     const empty =
       route === "premium" || route === "stats" ? { points: [] } : route === "candles" ? { candles: [] } : { rows: [] };
     return json(empty, 200, { "cache-control": "no-store", "x-ifonly-data": "live", "x-ifonly-indexer": "unconfigured" });

@@ -2,7 +2,7 @@
 // indexer labels their addresses as bots (iff_bots). One process, one transaction every BOT_MIN_S..BOT_MAX_S
 // seconds across all bots, to keep devnet SOL use low.
 //
-// Env: BOTS_DIR (keys/bots), KEEPER_KEYPAIR (mint authority for test USDC top-ups),
+// Env: BOTS_DIR (keys/bots), KEEPER_KEYPAIR (pays for top-ups), FAUCET_KEYPAIR (test-USDC mint authority),
 //      BOT_MIN_S (20), BOT_MAX_S (60), BOT_FLASH_N (2), BOT_HOURLY_N (2), BOT_DAILY_N (4), BOT_OTHER_N (3).
 import * as fs from "fs";
 import * as path from "path";
@@ -19,6 +19,7 @@ guardProcess();
 
 const BOTS_DIR = keyPath("BOTS_DIR", "keys/bots");
 const keeper = loadKey(keyPath("KEEPER_KEYPAIR", "keys/keeper.json"));
+const faucet = loadKey(keyPath("FAUCET_KEYPAIR", "keys/faucet.json"));
 const MIN_S = Number(process.env.BOT_MIN_S ?? 20);
 const MAX_S = Number(process.env.BOT_MAX_S ?? 60);
 const N_FLASH = Number(process.env.BOT_FLASH_N ?? 2);
@@ -133,9 +134,9 @@ async function ensureUsdc(b: Bot, need = 0n) {
   await send(
     [
       createAssociatedTokenAccountIdempotentInstruction(keeper.publicKey, ata, b.kp.publicKey, cfg.usdcMint, cfg.tokenProgram),
-      createMintToInstruction(cfg.usdcMint, ata, keeper.publicKey, USDC_TOPUP, [], cfg.tokenProgram),
+      createMintToInstruction(cfg.usdcMint, ata, faucet.publicKey, USDC_TOPUP, [], cfg.tokenProgram),
     ],
-    [keeper],
+    [keeper, faucet],
   );
   log(`${b.p.name}: minted ${Number(USDC_TOPUP) / 1e6} test USDC`);
   return ata;

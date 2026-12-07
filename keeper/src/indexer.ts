@@ -10,7 +10,7 @@
 //   iff_event_stats/all                                     { rows }
 //   iff_leaderboard/all                                     { rows }
 //   iff_bots/all                                            { rows }
-//   iff_meta/indexer                                        health
+//   iff_meta/indexer                                        health: updatedAt, lastSlot, lastSlotAt, processed, lastSig
 import * as fs from "fs";
 import * as path from "path";
 import { PublicKey } from "@solana/web3.js";
@@ -50,6 +50,9 @@ type Lb = { owner: string; volume: number; trades: number; fees: number; pnl: nu
 
 type State = {
   lastSig: string | null;
+  /** newest program slot seen (any transaction, keeper samples included) and when we saw it */
+  lastSlot?: number;
+  lastSlotAt?: number;
   seen: string[];
   processed: number;
   activity: Row[];
@@ -67,6 +70,12 @@ const S: State = Object.assign(
 );
 const seen = new Set(S.seen);
 const dirty = new Set<string>();
+const noteSlot = (slot: number | undefined) => {
+  if (slot && slot > (S.lastSlot ?? 0)) {
+    S.lastSlot = slot;
+    S.lastSlotAt = nowS();
+  }
+};
 const markSeen = (sig: string) => {
   seen.add(sig);
   S.seen.push(sig);
@@ -453,7 +462,10 @@ async function poll() {
   const page = await conn.getSignaturesForAddress(PID, { limit: 100 }, "confirmed");
   const missing = page.filter((s) => !s.err && !seen.has(s.signature) && !(s.memo && s.memo.includes("iff:sample"))).reverse();
   if (missing.length) await fetchAndIngest(missing);
-  if (page.length) S.lastSig = page[0].signature;
+  if (page.length) {
+    S.lastSig = page[0].signature;
+    noteSlot(page[0].slot);
+  }
 }
 
 // ------------------------------------------------------------------ flush to Firestore
@@ -529,15 +541,22 @@ function buildDoc(key: string): { col: string; id: string; data: Record<string, 
 
 let flushing = false;
 let flushErrs = 0;
+let metaAt = 0;
 async function flush() {
-  if (flushing || !dirty.size) return;
+  // the meta document is the health signal: write it at least once a minute even when nothing else changed
+  if (flushing || (!dirty.size && nowS() - metaAt < 60)) return;
   flushing = true;
   const keys = [...dirty];
   dirty.clear();
   try {
     const docs = keys.map(buildDoc).filter(Boolean) as any[];
-    docs.push({ col: "iff_meta", id: "indexer", data: { updatedAt: nowS(), processed: S.processed, lastSig: S.lastSig ?? "", events: Object.keys(S.ev).length, activity: S.activity.length } });
+    docs.push({
+      col: "iff_meta",
+      id: "indexer",
+      data: { updatedAt: nowS(), processed: S.processed, lastSig: S.lastSig ?? "", lastSlot: S.lastSlot ?? 0, lastSlotAt: S.lastSlotAt ?? 0, events: Object.keys(S.ev).length, activity: S.activity.length },
+    });
     if (!DRY) await commit(docs);
+    metaAt = nowS();
     flushErrs = 0;
   } catch (e) {
     keys.forEach((k) => dirty.add(k));
@@ -560,8 +579,9 @@ async function main() {
   const subscribe = () =>
     conn.onLogs(
       PID,
-      (l) => {
+      (l, ctx) => {
         lastLive = Date.now();
+        noteSlot(ctx?.slot);
         if (!l.err) ingest(l.signature, l.logs, null);
         else markSeen(l.signature);
       },

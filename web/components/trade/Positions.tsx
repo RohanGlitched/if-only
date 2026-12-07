@@ -12,6 +12,8 @@ import { mockActivity } from "@/lib/data/mock";
 import { httpIndexer, type ActivityRow } from "@/lib/data/indexer";
 import { ago, qty, signedUsd, usd, shortAddr } from "@/lib/format";
 import { explorerTx } from "@/components/ui/Toast";
+import { HideBotsToggle, useBots, useHideBots, Who } from "@/components/data/Bots";
+import { activityLabel } from "@/lib/eventText";
 
 type Tab = "yes" | "no" | "landed" | "activity";
 
@@ -202,16 +204,27 @@ export function Positions({ view }: { view: EventView }) {
 
 function Activity({ eventId, mode }: { eventId: number; mode: "mock" | "chain" }) {
   const { now } = useData();
+  const bots = useBots();
+  const [hide, setHide] = useHideBots();
   const [rows, setRows] = useState<ActivityRow[] | null>(null);
   const minute = Math.floor(now / 15);
   useEffect(() => {
     let stop = false;
-    const load = mode === "mock" ? Promise.resolve(mockActivity({ eventId, limit: 12 })) : httpIndexer.activity({ eventId, limit: 12 });
+    // fetch more than we show, so hiding bots still leaves a full list
+    const load = mode === "mock" ? Promise.resolve(mockActivity({ eventId, limit: 12 })) : httpIndexer.activity({ eventId, limit: 60 });
     load.then((r) => !stop && setRows(r)).catch(() => !stop && setRows([]));
     return () => {
       stop = true;
     };
   }, [eventId, mode, minute]);
+  const shown = useMemo(() => (rows ?? []).filter((r) => !hide || !bots.has(r.owner)).slice(0, 12), [rows, hide, bots]);
+  const botCount = useMemo(() => (rows ?? []).filter((r) => bots.has(r.owner)).length, [rows, bots]);
+  const bar = (
+    <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
+      <span className="text-xs text-ink-3">{bots.size ? "Bots run by If Only are tagged." : "Newest first."}</span>
+      {bots.size > 0 && <HideBotsToggle hide={hide} onChange={setHide} />}
+    </div>
+  );
   if (!rows)
     return (
       <div className="flex flex-col gap-3 p-4">
@@ -222,32 +235,41 @@ function Activity({ eventId, mode }: { eventId: number; mode: "mock" | "chain" }
     );
   if (!rows.length) return <EmptyState title="No trades yet" body="Trades in this event appear here as they settle on devnet." />;
   return (
-    <ul className="num divide-y divide-[color:var(--line)] text-sm">
-      {rows.map((r) => (
-        <li key={r.sig + r.t} className="grid grid-cols-[1fr_auto] items-center gap-3 px-4 py-2.5 sm:grid-cols-[80px_1fr_auto_auto]">
-          <span className="text-xs text-ink-3 max-sm:hidden">{ago(now - r.t)}</span>
-          <span className="flex min-w-0 items-center gap-2 text-ink">
-            {r.world !== null && <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${r.world === 0 ? "bg-yes" : "bg-no"}`} />}
-            <span className="truncate">
-              {r.kind === "trade"
-                ? `${r.size > 0 ? "Long" : "Short"} ${qty(Math.abs(r.size), 3)}${r.world !== null && eventId !== 0 ? (r.world === 0 ? " if YES" : " if NO") : ""}`
-                : r.kind === "swap"
-                  ? `Bought ${r.world === 0 ? "YES" : "NO"} odds`
-                  : r.kind === "split"
-                    ? "Split dollars"
-                    : r.kind}
-            </span>
-          </span>
-          <span className="text-right text-ink">{usd(r.notional, 0)}</span>
-          {mode === "chain" ? (
-            <a href={explorerTx(r.sig)} target="_blank" rel="noreferrer" className="font-mono text-xs text-ink-3 hover:text-ink max-sm:hidden">
-              {shortAddr(r.sig, 4)}
-            </a>
-          ) : (
-            <span className="font-mono text-xs text-ink-3 max-sm:hidden">{shortAddr(r.owner, 4)}</span>
-          )}
-        </li>
-      ))}
-    </ul>
+    <div>
+      {bar}
+      {!shown.length ? (
+        <EmptyState
+          title="Only bots have traded here so far"
+          body={`${botCount} recent ${botCount === 1 ? "trade comes" : "trades come"} from bots. Turn off Hide bots to see them.`}
+        />
+      ) : (
+        <ul className="num divide-y divide-[color:var(--line)] text-sm">
+          {shown.map((r) => {
+            const dotWorld = r.kind === "swap" && r.world !== null ? (r.world === 0 ? 1 : 0) : r.world;
+            return (
+              <li key={r.sig + r.t + r.kind} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 sm:grid-cols-[64px_minmax(0,1fr)_minmax(0,170px)_auto_auto]">
+                <span className="text-xs text-ink-3 max-sm:hidden">{ago(now - r.t)}</span>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="flex min-w-0 items-center gap-2 text-ink">
+                    {dotWorld !== null && <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotWorld === 0 ? "bg-yes" : "bg-no"}`} />}
+                    <span className="truncate">{activityLabel(r, eventId !== 0)}</span>
+                  </span>
+                  <Who address={r.owner} bots={bots} className="text-xs sm:hidden" />
+                </span>
+                <Who address={r.owner} bots={bots} link={mode === "chain"} className="text-sm max-sm:hidden" />
+                <span className="text-right text-ink">{usd(r.notional, 0)}</span>
+                {mode === "chain" ? (
+                  <a href={explorerTx(r.sig)} target="_blank" rel="noreferrer" className="font-mono text-xs text-ink-3 hover:text-ink max-sm:hidden" aria-label="View the transaction">
+                    {shortAddr(r.sig, 4)}
+                  </a>
+                ) : (
+                  <span className="max-sm:hidden" />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }

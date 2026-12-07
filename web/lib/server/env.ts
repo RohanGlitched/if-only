@@ -42,6 +42,25 @@ export function keypairFromEnv(name: string): Keypair | null {
   }
 }
 
+/**
+ * Relayer SOL policy, shared by /api/faucet, /api/relay and /api/health.
+ * - The faucet sends a practice wallet rent (RENT_TOPUP_SOL) only while the relayer keeps FAUCET_RESERVE_SOL after it.
+ * - The relay pauses below RELAY_RESERVE_SOL so fees for existing wallets keep working the longest.
+ */
+export const RELAYER_POLICY = {
+  faucetReserveSol: 0.1,
+  rentTopUpSol: 0.012,
+  rentFloorSol: 0.004,
+  relayReserveSol: 0.05,
+} as const;
+
+/** Shown when the relayer is too low to pay. Plain and polite: nothing is lost, it is just paused. */
+export const RELAYER_LOW_MESSAGE =
+  "Our fee helper is low on devnet SOL, so sponsored transactions are paused for now. Nothing in your wallet is affected. Please try again a little later.";
+/** Shown with a faucet mint that went through without the rent top-up. */
+export const RENT_SKIPPED_NOTICE =
+  "Our fee helper is low on devnet SOL, so this wallet did not get SOL for account rent this time. Please try again later, or add a little devnet SOL from faucet.solana.com.";
+
 let relayer: Keypair | null | undefined;
 export function relayerKeypair(): Keypair | null {
   if (relayer === undefined) relayer = keypairFromEnv("RELAYER_SECRET_KEY");

@@ -77,12 +77,38 @@ export interface EventStatsRow {
   creator: string;
 }
 
+/** Lifetime per-wallet totals, sorted by volume. `bot` and `name` come from iff_bots. */
+export interface LeaderboardRow {
+  owner: string;
+  name: string | null;
+  bot: boolean;
+  volume: number;
+  trades: number;
+  fees: number;
+  pnl: number;
+  liquidations: number;
+  lands: number;
+  events: number;
+  lastT: number;
+}
+
+/** An automated wallet run by the team. The UI labels these as bots. */
+export interface BotRow {
+  address: string;
+  name: string;
+  style: string;
+  blurb: string;
+  bot: true;
+}
+
 export interface Indexer {
   premiumSeries(eventId: number, fromSec: number, toSec: number): Promise<PremiumPoint[]>;
   activity(q: { eventId?: number; owner?: string; limit?: number }): Promise<ActivityRow[]>;
   candles(q: { eventId: number; world: 0 | 1; marketIdx: number; interval: "1m" | "5m" | "1h"; fromSec: number; toSec: number }): Promise<Candle[]>;
   stats(q: { bucket: "1h" | "1d"; fromSec: number; toSec: number }): Promise<StatsPoint[]>;
   eventStats(): Promise<EventStatsRow[]>;
+  leaderboard(q?: { limit?: number }): Promise<LeaderboardRow[]>;
+  bots(): Promise<BotRow[]>;
 }
 
 const BASE = "/api/indexer";
@@ -111,4 +137,6 @@ export const httpIndexer: Indexer = {
   stats: (q) =>
     getJson<{ points: StatsPoint[] }>(`${BASE}/stats?bucket=${q.bucket}&from=${q.fromSec}&to=${q.toSec}`).then((r) => r.points),
   eventStats: () => getJson<{ rows: EventStatsRow[] }>(`${BASE}/event-stats`).then((r) => r.rows),
+  leaderboard: (q) => getJson<{ rows: LeaderboardRow[] }>(`${BASE}/leaderboard?limit=${q?.limit ?? 100}`).then((r) => r.rows ?? []),
+  bots: () => getJson<{ rows: BotRow[] }>(`${BASE}/bots`).then((r) => r.rows ?? []),
 };

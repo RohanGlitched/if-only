@@ -2,7 +2,7 @@
  * Server-side indexer client: calls the keeper's indexer (IFONLY_INDEXER_URL) directly.
  * Same contract as lib/data/indexer.ts and INDEXER-CONTRACT.md.
  */
-import type { ActivityRow, Candle, EventStatsRow, Indexer, PremiumPoint, StatsPoint } from "./indexer";
+import type { ActivityRow, BotRow, Candle, EventStatsRow, Indexer, LeaderboardRow, PremiumPoint, StatsPoint } from "./indexer";
 
 export function indexerUrl(): string | null {
   const u = process.env.IFONLY_INDEXER_URL?.trim();
@@ -38,4 +38,6 @@ export const serverIndexer: Indexer = {
     ).then((r) => r.candles ?? []),
   stats: (q) => get<{ points: StatsPoint[] }>(`/stats?bucket=${q.bucket}&from=${q.fromSec}&to=${q.toSec}`).then((r) => r.points ?? []),
   eventStats: () => get<{ rows: EventStatsRow[] }>(`/event-stats`).then((r) => r.rows ?? []),
+  leaderboard: (q) => get<{ rows: LeaderboardRow[] }>(`/leaderboard?limit=${q?.limit ?? 100}`).then((r) => r.rows ?? []),
+  bots: () => get<{ rows: BotRow[] }>(`/bots`).then((r) => r.rows ?? []),
 };

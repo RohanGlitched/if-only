@@ -440,6 +440,8 @@ export const mockIndexer: Indexer = {
   candles: async (q) => mockCandles(q),
   stats: async (q) => mockStats(q.bucket, q.fromSec, q.toSec),
   eventStats: async () => mockEventStats(),
+  leaderboard: async () => [],
+  bots: async () => [],
 };
 
 export const mockSource: DataSource = {
