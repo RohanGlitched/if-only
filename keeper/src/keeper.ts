@@ -660,8 +660,8 @@ async function sweepSponsoredRent(evs: Ev[]) {
 }
 
 /** Relayer balance, burn rate (net of reclaimed rent) and hours of runway to its reserve, in iff_meta/relayer. */
-async function relayerRunway() {
-  if (!relayer) return;
+/** Restores the runway history and reclaim totals from iff_meta/relayer once, before the first sweep. */
+async function loadRelayerDoc() {
   if (!relayerLoaded) {
     relayerLoaded = true;
     const d = await getDoc("iff_meta", "relayer").catch(() => null);
@@ -672,6 +672,10 @@ async function relayerRunway() {
       reclaimedAccounts = j.reclaimed?.accounts ?? 0;
     }
   }
+}
+
+async function relayerRunway() {
+  await loadRelayerDoc();
   const sol = (await conn.getBalance(relayer.publicKey)) / 1e9;
   const t = nowS();
   relayerHist.push({ t, sol, reclaimedSol });
@@ -720,6 +724,7 @@ async function mainLoop() {
       await reclaim(evs);
       if (relayer && Date.now() - lastRent > 10 * 60_000) {
         lastRent = Date.now();
+        await loadRelayerDoc().catch(() => {});
         await sweepSponsoredRent(evs).catch((e) => log("sweep_rent", errMsg(e)));
         await relayerRunway().catch((e) => log("relayer runway", errMsg(e)));
       }
