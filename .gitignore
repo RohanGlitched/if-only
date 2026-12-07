@@ -1,0 +1,13 @@
+node_modules
+.next
+target
+.anchor
+test-ledger
+.env*
+!.env.example
+keys/
+*.keystore
+.vercel
+android/app/build
+android/.gradle
+android/local.properties

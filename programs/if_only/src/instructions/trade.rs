@@ -1,0 +1,462 @@
+use anchor_lang::prelude::*;
+use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
+
+use crate::errors::IfOnlyError;
+use crate::events::*;
+use crate::instructions::lifecycle::init_world_account;
+use crate::oracle;
+use crate::perp::{self, to_i64, to_u64};
+use crate::pmamm;
+use crate::state::*;
+use crate::util::{now, pull, push};
+
+// ------------------------------------------------------------------ split / merge
+
+#[derive(Accounts)]
+pub struct MoveUsdc<'info> {
+    pub owner: Signer<'info>,
+    #[account(seeds = [SEED_CONFIG], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(mut, seeds = [SEED_EVENT, event.id.to_le_bytes().as_ref()], bump = event.bump)]
+    pub event: Box<Account<'info, Event>>,
+    #[account(
+        mut,
+        seeds = [SEED_ACCT, event.id.to_le_bytes().as_ref(), owner.key().as_ref()],
+        bump = acct.bump,
+        has_one = owner @ IfOnlyError::NotOwner
+    )]
+    pub acct: Box<Account<'info, WorldAccount>>,
+    #[account(mut, address = event.escrow @ IfOnlyError::WrongEscrow)]
+    pub escrow: Box<InterfaceAccount<'info, TokenAccount>>,
+    /// The owner's USDC account (source for split, destination for merge).
+    #[account(mut, token::mint = usdc_mint, token::token_program = token_program)]
+    pub owner_usdc: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(address = config.usdc_mint @ IfOnlyError::WrongMint)]
+    pub usdc_mint: Box<InterfaceAccount<'info, Mint>>,
+    #[account(address = config.token_program @ IfOnlyError::WrongTokenProgram)]
+    pub token_program: Interface<'info, TokenInterface>,
+}
+
+/// Worlds a split/merge touches: both while open, the winning world after resolution (and in Reality).
+fn live_worlds(e: &Event) -> Result<(bool, usize)> {
+    match e.status {
+        STATUS_OPEN => Ok((true, 0)),
+        STATUS_RESOLVED => Ok((false, e.outcome as usize)),
+        _ => err!(IfOnlyError::EventLanded),
+    }
+}
+
+/// Requires equity ≥ IM in each world of `worlds` that has positions. Loads prices only if needed.
+fn check_margin(
+    event: &Event,
+    acct: &WorldAccount,
+    worlds: &[usize],
+    rem: &[AccountInfo],
+    program_id: &Pubkey,
+    cfg: &Config,
+    t: i64,
+) -> Result<()> {
+    if !worlds.iter().any(|&w| acct.has_positions(w)) {
+        return Ok(());
+    }
+    let prices = oracle::load_prices(event, rem, program_id, t, cfg.max_staleness)?;
+    for &w in worlds {
+        if acct.has_positions(w) {
+            let r = perp::world_risk(event, acct, w, &prices, cfg)?;
+            require!(r.equity >= r.im, IfOnlyError::InsufficientMargin);
+        }
+    }
+    Ok(())
+}
+
+pub fn handle_split(ctx: Context<MoveUsdc>, usdc: u64) -> Result<()> {
+    let t = now()?;
+    require!(usdc > 0, IfOnlyError::ZeroAmount);
+    require!(!ctx.accounts.acct.landed, IfOnlyError::AlreadyLanded);
+    let (both, w) = live_worlds(&ctx.accounts.event)?;
+    {
+        let a = &ctx.accounts;
+        pull(&a.owner_usdc, &a.escrow, &a.owner, &a.usdc_mint, &a.token_program, usdc)?;
+    }
+    let acct = &mut ctx.accounts.acct;
+    let e = &mut ctx.accounts.event;
+    if both {
+        acct.bal[0] = acct.bal[0].checked_add(usdc as i64).ok_or(IfOnlyError::Overflow)?;
+        acct.bal[1] = acct.bal[1].checked_add(usdc as i64).ok_or(IfOnlyError::Overflow)?;
+    } else {
+        acct.bal[w] = acct.bal[w].checked_add(usdc as i64).ok_or(IfOnlyError::Overflow)?;
+    }
+    e.total_split = e.total_split.checked_add(usdc).ok_or(IfOnlyError::Overflow)?;
+    emit!(Split {
+        event_id: e.id,
+        owner: acct.owner,
+        usdc,
+        both_worlds: both,
+        bal_yes: acct.bal[0],
+        bal_no: acct.bal[1],
+        total_split: e.total_split,
+        ts: t
+    });
+    Ok(())
+}
+
+/// Remaining accounts: price accounts for the event's markets (needed only if the account has positions).
+pub fn handle_merge<'info>(ctx: Context<'_, '_, 'info, 'info, MoveUsdc<'info>>, usdc: u64) -> Result<()> {
+    let t = now()?;
+    require!(usdc > 0, IfOnlyError::ZeroAmount);
+    require!(!ctx.accounts.acct.landed, IfOnlyError::AlreadyLanded);
+    let (both, w) = live_worlds(&ctx.accounts.event)?;
+    {
+        let acct = &mut ctx.accounts.acct;
+        let worlds: &[usize] = if both { &[0, 1] } else { std::slice::from_ref(&w) };
+        for &x in worlds {
+            require!(acct.bal[x] >= usdc as i64, IfOnlyError::InsufficientBalance);
+            acct.bal[x] -= usdc as i64;
+        }
+        check_margin(&ctx.accounts.event, acct, worlds, ctx.remaining_accounts, ctx.program_id, &ctx.accounts.config, t)?;
+        let e = &mut ctx.accounts.event;
+        e.total_split = e.total_split.checked_sub(usdc).ok_or(IfOnlyError::Overflow)?;
+    }
+    let a = &ctx.accounts;
+    push(&a.escrow, &a.owner_usdc, &a.config, &a.usdc_mint, &a.token_program, usdc)?;
+    emit!(Merged {
+        event_id: a.event.id,
+        owner: a.acct.owner,
+        usdc,
+        both_worlds: both,
+        bal_yes: a.acct.bal[0],
+        bal_no: a.acct.bal[1],
+        total_split: a.event.total_split,
+        ts: t
+    });
+    Ok(())
+}
+
+// ------------------------------------------------------------------ swap
+
+#[derive(Accounts)]
+pub struct UserAction<'info> {
+    pub owner: Signer<'info>,
+    #[account(seeds = [SEED_CONFIG], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(mut, seeds = [SEED_EVENT, event.id.to_le_bytes().as_ref()], bump = event.bump)]
+    pub event: Box<Account<'info, Event>>,
+    #[account(
+        mut,
+        seeds = [SEED_ACCT, event.id.to_le_bytes().as_ref(), owner.key().as_ref()],
+        bump = acct.bump,
+        has_one = owner @ IfOnlyError::NotOwner
+    )]
+    pub acct: Box<Account<'info, WorldAccount>>,
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy)]
+pub struct SwapQuote {
+    pub amount_out: u64,
+    pub fee: u64,
+    /// P(YES) after the swap, 6dp.
+    pub p_yes_after: u64,
+    pub pool_x_after: u64,
+    pub pool_y_after: u64,
+    pub pool_l: f64,
+}
+
+struct SwapCalc {
+    decay: pmamm::Decay,
+    fee: u64,
+    res: pmamm::SwapResult,
+}
+
+fn calc_swap(e: &Event, dir: u8, amount_in: u64, swap_fee_bps: u16, t: i64) -> Result<SwapCalc> {
+    require!(dir <= 1, IfOnlyError::BadDirection);
+    require!(amount_in > 0, IfOnlyError::ZeroAmount);
+    require!(e.pool_x > 0 && e.pool_y > 0, IfOnlyError::PoolEmpty);
+    let l_t = pmamm::liquidity_at(e.pool_l0, e.pool_t0, e.resolve_ts, t);
+    let d = pmamm::decay(e.pool_x, e.pool_y, e.pool_l_last, l_t);
+    let fee = (amount_in as u128 * swap_fee_bps as u128 / BPS as u128) as u64;
+    let delta = amount_in - fee;
+    let res = pmamm::swap(d.x, d.y, d.l, dir, delta).ok_or(IfOnlyError::SwapTooLarge)?;
+    Ok(SwapCalc { decay: d, fee, res })
+}
+
+#[derive(Accounts)]
+pub struct QuoteSwap<'info> {
+    #[account(seeds = [SEED_CONFIG], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(seeds = [SEED_EVENT, event.id.to_le_bytes().as_ref()], bump = event.bump)]
+    pub event: Box<Account<'info, Event>>,
+}
+
+/// Read-only quote of `swap` at the current time (simulate it; the result is the return data).
+pub fn handle_quote_swap(ctx: Context<QuoteSwap>, dir: u8, amount_in: u64) -> Result<SwapQuote> {
+    let e = &ctx.accounts.event;
+    require!(e.status == STATUS_OPEN, IfOnlyError::EventNotOpen);
+    let c = calc_swap(e, dir, amount_in, ctx.accounts.config.swap_fee_bps, now()?)?;
+    Ok(SwapQuote {
+        amount_out: c.res.out,
+        fee: c.fee,
+        p_yes_after: pmamm::to_ppm(pmamm::price(c.res.x, c.res.y, c.decay.l)),
+        pool_x_after: c.res.x,
+        pool_y_after: c.res.y,
+        pool_l: c.decay.l,
+    })
+}
+
+/// dir 0: pay NO$, receive YES$ (bet YES). dir 1: pay YES$, receive NO$ (bet NO).
+/// Remaining accounts: price accounts (needed only if the account has positions in the paying world).
+pub fn handle_swap<'info>(ctx: Context<'_, '_, 'info, 'info, UserAction<'info>>, dir: u8, amount_in: u64, min_out: u64) -> Result<()> {
+    let t = now()?;
+    let cfg = &ctx.accounts.config;
+    require!(!cfg.paused, IfOnlyError::Paused);
+    let e = &mut ctx.accounts.event;
+    let acct = &mut ctx.accounts.acct;
+    require!(e.status == STATUS_OPEN, IfOnlyError::EventNotOpen);
+    require!(t < e.close_ts, IfOnlyError::TradingClosed);
+    let c = calc_swap(e, dir, amount_in, cfg.swap_fee_bps, t)?;
+    require!(c.res.out >= min_out, IfOnlyError::MinOutNotMet);
+    let (in_w, out_w) = if dir == 0 { (NO as usize, YES as usize) } else { (YES as usize, NO as usize) };
+    require!(acct.bal[in_w] >= amount_in as i64, IfOnlyError::InsufficientBalance);
+
+    // Time decay: released reserves go back to the vault ledger of each world.
+    e.vault_bal[0] = e.vault_bal[0].checked_add(c.decay.released_x as i64).ok_or(IfOnlyError::Overflow)?;
+    e.vault_bal[1] = e.vault_bal[1].checked_add(c.decay.released_y as i64).ok_or(IfOnlyError::Overflow)?;
+    e.pool_l_last = c.decay.l;
+
+    // Input: delta to the pool, fee to the ledgers. Output: from the pool to the trader.
+    acct.bal[in_w] -= (amount_in - c.fee) as i64;
+    perp::charge_fee(e, acct, in_w, c.fee, cfg)?;
+    e.pool_x = c.res.x;
+    e.pool_y = c.res.y;
+    acct.bal[out_w] = acct.bal[out_w].checked_add(c.res.out as i64).ok_or(IfOnlyError::Overflow)?;
+    e.pool_volume = e.pool_volume.saturating_add(amount_in);
+    if in_w == 0 {
+        e.pool_fees_yes = e.pool_fees_yes.saturating_add(c.fee);
+    } else {
+        e.pool_fees_no = e.pool_fees_no.saturating_add(c.fee);
+    }
+
+    check_margin(e, acct, &[in_w], ctx.remaining_accounts, ctx.program_id, cfg, t)?;
+
+    emit!(Swapped {
+        event_id: e.id,
+        owner: acct.owner,
+        dir,
+        amount_in,
+        fee: c.fee,
+        amount_out: c.res.out,
+        pool_x: e.pool_x,
+        pool_y: e.pool_y,
+        pool_l: e.pool_l_last,
+        p_yes: pmamm::to_ppm(pmamm::price(e.pool_x, e.pool_y, e.pool_l_last)),
+        released_yes: c.decay.released_x,
+        released_no: c.decay.released_y,
+        bal_yes: acct.bal[0],
+        bal_no: acct.bal[1],
+        ts: t
+    });
+    Ok(())
+}
+
+// ------------------------------------------------------------------ trade
+
+/// Remaining accounts: [oracle, pyth] for every market of the event, in market order.
+pub fn handle_trade<'info>(
+    ctx: Context<'_, '_, 'info, 'info, UserAction<'info>>,
+    world: u8,
+    market_idx: u8,
+    size_delta: i64,
+    max_slippage_bps: u16,
+) -> Result<()> {
+    let t = now()?;
+    let cfg = &ctx.accounts.config;
+    let e = &mut ctx.accounts.event;
+    let acct = &mut ctx.accounts.acct;
+    require!(world <= NO, IfOnlyError::BadWorld);
+    require!((market_idx as usize) < e.n_markets as usize, IfOnlyError::BadMarket);
+    require!(size_delta != 0, IfOnlyError::ZeroAmount);
+    require!(!acct.landed, IfOnlyError::AlreadyLanded);
+    let w = world as usize;
+    let m = market_idx as usize;
+
+    let old = acct.pos[w][m];
+    let new_size = old.size.checked_add(size_delta).ok_or(IfOnlyError::Overflow)?;
+    let reducing = perp::is_reducing(old.size, new_size);
+
+    if e.is_reality() {
+        require!(w == 0, IfOnlyError::RealityWorldOnly);
+    } else {
+        match e.status {
+            STATUS_OPEN => require!(t < e.close_ts || reducing, IfOnlyError::TradingClosed),
+            STATUS_RESOLVED => {
+                require!(world == e.outcome, IfOnlyError::LosingWorld);
+                require!(reducing, IfOnlyError::ReduceOnly);
+            }
+            _ => return err!(IfOnlyError::EventLanded),
+        }
+    }
+    require!(!cfg.paused || reducing, IfOnlyError::Paused);
+
+    let prices = oracle::load_prices(e, ctx.remaining_accounts, ctx.program_id, t, cfg.max_staleness)?;
+    let s = prices[m];
+    let ss = e.markets[m].skew_scale;
+    let skew = e.markets[m].worlds[w].skew;
+    let new_skew = skew.checked_add(size_delta).ok_or(IfOnlyError::Overflow)?;
+    let over_cap = (new_skew as i128).abs() * BPS > cfg.max_premium_bps as i128 * ss as i128;
+    require!(!over_cap || new_skew.unsigned_abs() <= skew.unsigned_abs(), IfOnlyError::PremiumCap);
+
+    let mark_before = perp::mark(s, skew, ss)?;
+    let fill = perp::fill_price(s, skew, size_delta, ss)?;
+    let dev = (fill as i128 - mark_before as i128).abs();
+    require!(dev * BPS <= max_slippage_bps as i128 * mark_before as i128, IfOnlyError::SlippageExceeded);
+
+    let (new, pnl) = perp::apply_fill(old, size_delta, fill)?;
+    acct.pos[w][m] = new;
+    let notional = perp::notional(size_delta, fill);
+    {
+        let mw = &mut e.markets[m].worlds[w];
+        perp::update_market_world(mw, old, new)?;
+        mw.volume_usd = mw.volume_usd.saturating_add(to_u64(notional)?);
+    }
+    let (applied, haircut) = perp::settle_pnl(e, acct, w, pnl)?;
+    let fee = to_u64(notional * cfg.taker_fee_bps as i128 / BPS)?;
+    perp::charge_fee(e, acct, w, fee, cfg)?;
+    e.trades = e.trades.saturating_add(1);
+
+    if !reducing {
+        let r = perp::world_risk(e, acct, w, &prices, cfg)?;
+        require!(r.equity >= r.im, IfOnlyError::InsufficientMargin);
+        require!(perp::vault_guard_ok(e, w, &prices)?, IfOnlyError::VaultGuard);
+    }
+    perp::absorb_bad_debt(e, acct, w)?;
+
+    let mw = e.markets[m].worlds[w];
+    emit!(Traded {
+        event_id: e.id,
+        world,
+        market_idx,
+        asset_id: e.markets[m].asset_id,
+        owner: acct.owner,
+        size_delta,
+        oracle_price: s,
+        fill_price: fill,
+        notional: to_u64(notional)?,
+        fee,
+        realized_pnl: applied,
+        haircut,
+        new_size: new.size,
+        new_entry: new.entry,
+        bal_after: acct.bal[w],
+        post_skew: mw.skew,
+        post_premium: perp::premium_ppm(mw.skew, ss),
+        post_mark: perp::mark(s, mw.skew, ss)?,
+        oi_long: mw.oi_long,
+        oi_short: mw.oi_short,
+        ts: t
+    });
+    Ok(())
+}
+
+// ------------------------------------------------------------------ liquidate
+
+#[derive(Accounts)]
+pub struct Liquidate<'info> {
+    #[account(mut)]
+    pub liquidator: Signer<'info>,
+    #[account(seeds = [SEED_CONFIG], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(mut, seeds = [SEED_EVENT, event.id.to_le_bytes().as_ref()], bump = event.bump)]
+    pub event: Box<Account<'info, Event>>,
+    #[account(mut, seeds = [SEED_ACCT, event.id.to_le_bytes().as_ref(), acct.owner.as_ref()], bump = acct.bump)]
+    pub acct: Box<Account<'info, WorldAccount>>,
+    /// The liquidator's own account in this event; receives the caller reward in the same world.
+    #[account(
+        init_if_needed,
+        payer = liquidator,
+        space = 8 + WorldAccount::INIT_SPACE,
+        seeds = [SEED_ACCT, event.id.to_le_bytes().as_ref(), liquidator.key().as_ref()],
+        bump
+    )]
+    pub liquidator_acct: Box<Account<'info, WorldAccount>>,
+    pub system_program: Program<'info, System>,
+}
+
+/// Anyone: closes every position of `acct` in `world` if its equity there is below maintenance.
+/// Remaining accounts: price accounts for the event's markets.
+pub fn handle_liquidate<'info>(ctx: Context<'_, '_, 'info, 'info, Liquidate<'info>>, world: u8) -> Result<()> {
+    let t = now()?;
+    require!(world <= NO, IfOnlyError::BadWorld);
+    let liq_key = ctx.accounts.liquidator.key();
+    require_keys_neq!(liq_key, ctx.accounts.acct.owner, IfOnlyError::SelfLiquidation);
+    let w = world as usize;
+    let cfg = &ctx.accounts.config;
+    let e = &mut ctx.accounts.event;
+    let acct = &mut ctx.accounts.acct;
+    require!(!acct.landed, IfOnlyError::AlreadyLanded);
+    if e.is_reality() {
+        require!(w == 0, IfOnlyError::RealityWorldOnly);
+    } else {
+        match e.status {
+            STATUS_OPEN => {}
+            STATUS_RESOLVED => require!(world == e.outcome, IfOnlyError::LosingWorld),
+            _ => return err!(IfOnlyError::EventLanded),
+        }
+    }
+    let la = &mut ctx.accounts.liquidator_acct;
+    if la.owner == Pubkey::default() {
+        init_world_account(la, e, liq_key, ctx.bumps.liquidator_acct, t);
+    }
+
+    let prices = oracle::load_prices(e, ctx.remaining_accounts, ctx.program_id, t, cfg.max_staleness)?;
+    require!(acct.has_positions(w), IfOnlyError::NotLiquidatable);
+    let r = perp::world_risk(e, acct, w, &prices, cfg)?;
+    require!(r.equity < r.mm, IfOnlyError::NotLiquidatable);
+
+    let mut notional_closed: i128 = 0;
+    let mut pnl_total: i64 = 0;
+    for m in 0..e.n_markets as usize {
+        let old = acct.pos[w][m];
+        if old.size == 0 {
+            continue;
+        }
+        let q = -old.size;
+        let ss = e.markets[m].skew_scale;
+        let skew = e.markets[m].worlds[w].skew;
+        let fill = perp::fill_price(prices[m], skew, q, ss)?;
+        let (new, pnl) = perp::apply_fill(old, q, fill)?;
+        acct.pos[w][m] = new;
+        let n = perp::notional(q, fill);
+        notional_closed += n;
+        {
+            let mw = &mut e.markets[m].worlds[w];
+            perp::update_market_world(mw, old, new)?;
+            mw.volume_usd = mw.volume_usd.saturating_add(to_u64(n)?);
+        }
+        let (applied, _) = perp::settle_pnl(e, acct, w, pnl)?;
+        pnl_total = pnl_total.saturating_add(applied);
+    }
+
+    let penalty = to_u64(notional_closed * cfg.liq_penalty_bps as i128 / BPS)?;
+    let take = penalty.min(acct.bal[w].max(0) as u64);
+    let reward = (take as u128 * cfg.liq_caller_pct as u128 / 100) as u64;
+    acct.bal[w] -= take as i64;
+    e.vault_bal[w] = e.vault_bal[w].checked_add((take - reward) as i64).ok_or(IfOnlyError::Overflow)?;
+    la.bal[w] = la.bal[w].checked_add(reward as i64).ok_or(IfOnlyError::Overflow)?;
+    let bad = perp::absorb_bad_debt(e, acct, w)?;
+
+    emit!(Liquidated {
+        event_id: e.id,
+        world,
+        owner: acct.owner,
+        liquidator: liq_key,
+        equity_before: to_i64(r.equity)?,
+        mm_before: to_u64(r.mm.max(0))?,
+        notional_closed: to_u64(notional_closed)?,
+        realized_pnl: pnl_total,
+        penalty: take,
+        caller_reward: reward,
+        bad_debt: bad,
+        bal_after: acct.bal[w],
+        ts: t
+    });
+    Ok(())
+}

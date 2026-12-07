@@ -1,0 +1,148 @@
+//! If Only: perps that only exist if.
+//!
+//! Every event splits the market into a YES world and a NO world. One USDC splits into one YES$
+//! and one NO$; a pm-AMM trades YES$ against NO$ (its price is P(YES)); branch perps in each world
+//! are margined only in that world's dollars. When the event resolves, the losing world is void and
+//! the winning world lands in Reality (event 0) at the original entry prices.
+//!
+//! Conservation: for every event and every live world w,
+//!   escrow USDC == Σ acct.bal[w] + vault_bal[w] + protocol_bal[w] + creator_bal[w] + pool reserve[w]
+//! and every USDC movement between token accounts mirrors a ledger move of the same size.
+
+use anchor_lang::prelude::*;
+
+pub mod errors;
+pub mod events;
+pub mod instructions;
+pub mod oracle;
+pub mod perp;
+pub mod pmamm;
+pub mod state;
+pub mod util;
+
+use instructions::*;
+
+declare_id!("HnUBnTfGvLezvU7VgsZu9y6bb3yhzK8CaMWrCkwh8ngt");
+
+#[program]
+pub mod if_only {
+    use super::*;
+
+    // ------------------------------------------------------------ admin and oracles
+
+    pub fn init_config(ctx: Context<InitConfig>, args: InitConfigArgs) -> Result<()> {
+        admin::handle_init_config(ctx, args)
+    }
+
+    pub fn set_params(ctx: Context<SetParams>, args: ParamsArgs) -> Result<()> {
+        admin::handle_set_params(ctx, args)
+    }
+
+    pub fn init_oracle(ctx: Context<InitOracle>, asset_id: u8, symbol: [u8; 8], feed_id: [u8; 32], source: u8) -> Result<()> {
+        admin::handle_init_oracle(ctx, asset_id, symbol, feed_id, source)
+    }
+
+    pub fn set_oracle(ctx: Context<SetOracle>, source: u8, feed_id: [u8; 32]) -> Result<()> {
+        admin::handle_set_oracle(ctx, source, feed_id)
+    }
+
+    /// Keeper/admin fallback for oracles with the manual source (local validator, tests).
+    pub fn post_price(ctx: Context<PostPrice>, price: u64, conf: u64, ts: i64) -> Result<()> {
+        admin::handle_post_price(ctx, price, conf, ts)
+    }
+
+    /// Permissionless crank: reads the Pyth account and appends to the oracle history.
+    pub fn sample(ctx: Context<SampleOracle>) -> Result<()> {
+        admin::handle_sample(ctx)
+    }
+
+    // ------------------------------------------------------------ vault (LP)
+
+    pub fn vault_deposit(ctx: Context<VaultDeposit>, usdc: u64) -> Result<()> {
+        vault::handle_vault_deposit(ctx, usdc)
+    }
+
+    pub fn vault_withdraw(ctx: Context<VaultWithdraw>, shares: u128) -> Result<()> {
+        vault::handle_vault_withdraw(ctx, shares)
+    }
+
+    pub fn vault_allocate(ctx: Context<VaultAllocate>, amount: u64) -> Result<()> {
+        vault::handle_vault_allocate(ctx, amount)
+    }
+
+    pub fn vault_reclaim<'info>(ctx: Context<'_, '_, 'info, 'info, VaultAllocate<'info>>, amount: u64) -> Result<()> {
+        vault::handle_vault_reclaim(ctx, amount)
+    }
+
+    // ------------------------------------------------------------ events
+
+    pub fn create_reality(ctx: Context<CreateReality>, args: CreateRealityArgs) -> Result<()> {
+        lifecycle::handle_create_reality(ctx, args)
+    }
+
+    pub fn create_event(ctx: Context<CreateEvent>, args: CreateEventArgs) -> Result<()> {
+        lifecycle::handle_create_event(ctx, args)
+    }
+
+    pub fn open_account(ctx: Context<OpenAccount>) -> Result<()> {
+        lifecycle::handle_open_account(ctx)
+    }
+
+    pub fn resolve_oracle(ctx: Context<ResolveOracle>) -> Result<()> {
+        lifecycle::handle_resolve_oracle(ctx)
+    }
+
+    pub fn resolve_manual(ctx: Context<ResolveManual>, outcome: u8) -> Result<()> {
+        lifecycle::handle_resolve_manual(ctx, outcome)
+    }
+
+    pub fn claim_fees(ctx: Context<ClaimFees>) -> Result<()> {
+        lifecycle::handle_claim_fees(ctx)
+    }
+
+    pub fn claim_bond(ctx: Context<ClaimBond>) -> Result<()> {
+        lifecycle::handle_claim_bond(ctx)
+    }
+
+    // ------------------------------------------------------------ trading
+
+    pub fn split(ctx: Context<MoveUsdc>, usdc: u64) -> Result<()> {
+        trade::handle_split(ctx, usdc)
+    }
+
+    pub fn merge<'info>(ctx: Context<'_, '_, 'info, 'info, MoveUsdc<'info>>, usdc: u64) -> Result<()> {
+        trade::handle_merge(ctx, usdc)
+    }
+
+    pub fn swap<'info>(ctx: Context<'_, '_, 'info, 'info, UserAction<'info>>, dir: u8, amount_in: u64, min_out: u64) -> Result<()> {
+        trade::handle_swap(ctx, dir, amount_in, min_out)
+    }
+
+    pub fn quote_swap(ctx: Context<QuoteSwap>, dir: u8, amount_in: u64) -> Result<SwapQuote> {
+        trade::handle_quote_swap(ctx, dir, amount_in)
+    }
+
+    pub fn trade<'info>(
+        ctx: Context<'_, '_, 'info, 'info, UserAction<'info>>,
+        world: u8,
+        market_idx: u8,
+        size_delta: i64,
+        max_slippage_bps: u16,
+    ) -> Result<()> {
+        trade::handle_trade(ctx, world, market_idx, size_delta, max_slippage_bps)
+    }
+
+    pub fn liquidate<'info>(ctx: Context<'_, '_, 'info, 'info, Liquidate<'info>>, world: u8) -> Result<()> {
+        trade::handle_liquidate(ctx, world)
+    }
+
+    // ------------------------------------------------------------ landing
+
+    pub fn land(ctx: Context<Land>) -> Result<()> {
+        land::handle_land(ctx)
+    }
+
+    pub fn land_vault(ctx: Context<LandVault>) -> Result<()> {
+        land::handle_land_vault(ctx)
+    }
+}

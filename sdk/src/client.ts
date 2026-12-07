@@ -1,0 +1,587 @@
+import * as anchor from "@coral-xyz/anchor";
+import { BN, Program, IdlAccounts, IdlTypes } from "@coral-xyz/anchor";
+import { AccountMeta, Connection, Keypair, PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
+import idl from "../idl/if_only.json";
+import type { IfOnly } from "../idl/if_only";
+import {
+  accountPda,
+  configPda,
+  escrowPda,
+  eventPda,
+  lpPda,
+  oraclePda,
+  PROGRAM_ID,
+  REALITY_ID,
+  vaultPda,
+  vaultUsdcPda,
+} from "./pda";
+
+export type { IfOnly };
+export type ConfigAccount = IdlAccounts<IfOnly>["config"];
+export type VaultAccount = IdlAccounts<IfOnly>["vault"];
+export type OracleAccount = IdlAccounts<IfOnly>["oracle"];
+export type EventAccount = IdlAccounts<IfOnly>["event"];
+export type WorldAccount = IdlAccounts<IfOnly>["worldAccount"];
+export type LpPositionAccount = IdlAccounts<IfOnly>["lpPosition"];
+export type CreateEventArgs = IdlTypes<IfOnly>["createEventArgs"];
+export type ParamsArgs = IdlTypes<IfOnly>["paramsArgs"];
+export type MarketArgs = IdlTypes<IfOnly>["marketArgs"];
+
+type Num = number | bigint | BN;
+const bn = (v: Num) => (BN.isBN(v) ? (v as BN) : new BN(v.toString()));
+const big = (v: any): bigint => BigInt(v.toString());
+
+/** Decodes a fixed-size, zero-padded UTF-8 byte array (question, source_url, symbol). */
+export function decodeText(bytes: number[] | Uint8Array): string {
+  const b = Buffer.from(bytes as any);
+  const end = b.indexOf(0);
+  return b.subarray(0, end < 0 ? b.length : end).toString("utf8");
+}
+
+/** Read-only wallet for clients that only fetch and build instructions. */
+class ReadonlyWallet {
+  publicKey = Keypair.generate().publicKey;
+  async signTransaction<T>(tx: T): Promise<T> {
+    throw new Error("read-only wallet");
+  }
+  async signAllTransactions<T>(txs: T[]): Promise<T[]> {
+    throw new Error("read-only wallet");
+  }
+}
+
+/** A wrapper around the Anchor program with PDA-aware fetchers and instruction builders. */
+export class IfOnlyClient {
+  readonly program: Program<IfOnly>;
+  private cfgCache: ConfigAccount | null = null;
+  /** asset id → Pyth account, filled by loadOracles() or setPythAccounts(). */
+  pyth = new Map<number, PublicKey>();
+
+  constructor(program: Program<IfOnly>) {
+    this.program = program;
+  }
+
+  /** Builds a client from a connection. Pass a wallet (anchor.Wallet or adapter) to send transactions through the provider. */
+  static connect(connection: Connection, wallet?: any, programId: PublicKey = PROGRAM_ID): IfOnlyClient {
+    const provider = new anchor.AnchorProvider(connection, wallet ?? (new ReadonlyWallet() as any), { commitment: "confirmed" });
+    const i = { ...(idl as any), address: programId.toBase58() };
+    return new IfOnlyClient(new Program<IfOnly>(i as IfOnly, provider));
+  }
+
+  get programId() {
+    return this.program.programId;
+  }
+
+  // ---------------------------------------------------------------- PDAs
+
+  configPda() { return configPda(this.programId); }
+  vaultPda() { return vaultPda(this.programId); }
+  vaultUsdcPda() { return vaultUsdcPda(this.programId); }
+  oraclePda(assetId: number) { return oraclePda(assetId, this.programId); }
+  eventPda(eventId: Num) { return eventPda(big(eventId), this.programId); }
+  escrowPda(eventId: Num) { return escrowPda(big(eventId), this.programId); }
+  accountPda(eventId: Num, owner: PublicKey) { return accountPda(big(eventId), owner, this.programId); }
+  lpPda(owner: PublicKey) { return lpPda(owner, this.programId); }
+
+  // ---------------------------------------------------------------- fetchers
+
+  async config(refresh = false): Promise<ConfigAccount> {
+    if (!this.cfgCache || refresh) this.cfgCache = await this.program.account.config.fetch(this.configPda());
+    return this.cfgCache;
+  }
+  vault() { return this.program.account.vault.fetch(this.vaultPda()); }
+  oracle(assetId: number) { return this.program.account.oracle.fetch(this.oraclePda(assetId)); }
+  event(eventId: Num) { return this.program.account.event.fetch(this.eventPda(eventId)); }
+  eventOrNull(eventId: Num) { return this.program.account.event.fetchNullable(this.eventPda(eventId)); }
+  worldAccount(eventId: Num, owner: PublicKey) { return this.program.account.worldAccount.fetchNullable(this.accountPda(eventId, owner)); }
+  lp(owner: PublicKey) { return this.program.account.lpPosition.fetchNullable(this.lpPda(owner)); }
+  allEvents() { return this.program.account.event.all(); }
+  allOracles() { return this.program.account.oracle.all(); }
+
+  /** All WorldAccounts of an event (memcmp on event_id at offset 8 + 1 + 1 + 32). */
+  accountsForEvent(eventId: Num) {
+    return this.program.account.worldAccount.all([{ memcmp: { offset: 42, bytes: anchor.utils.bytes.bs58.encode(bn(eventId).toArrayLike(Buffer, "le", 8)) } }]);
+  }
+  /** All WorldAccounts of an owner (memcmp on owner at offset 10). */
+  accountsOf(owner: PublicKey) {
+    return this.program.account.worldAccount.all([{ memcmp: { offset: 10, bytes: owner.toBase58() } }]);
+  }
+
+  /** Fetches the three oracles and caches their Pyth accounts for priceAccounts(). */
+  async loadOracles() {
+    const all = await this.allOracles();
+    for (const o of all) this.pyth.set(o.account.assetId, o.account.pythAccount);
+    return all;
+  }
+  setPythAccounts(map: Record<number, PublicKey>) {
+    for (const [k, v] of Object.entries(map)) this.pyth.set(Number(k), v);
+  }
+
+  /** Remaining accounts the program needs for prices: [oracle, pyth] per event market, in order. */
+  async priceAccounts(event: { nMarkets: number; markets: { assetId: number }[] }): Promise<AccountMeta[]> {
+    const metas: AccountMeta[] = [];
+    for (let m = 0; m < event.nMarkets; m++) {
+      const a = event.markets[m].assetId;
+      if (!this.pyth.has(a)) await this.loadOracles();
+      const p = this.pyth.get(a);
+      if (!p) throw new Error(`no oracle for asset ${a}`);
+      metas.push({ pubkey: this.oraclePda(a), isSigner: false, isWritable: true });
+      metas.push({ pubkey: p, isSigner: false, isWritable: false });
+    }
+    return metas;
+  }
+
+  /** The owner's USDC associated token account. */
+  async usdcAta(owner: PublicKey) {
+    const c = await this.config();
+    return getAssociatedTokenAddressSync(c.usdcMint, owner, true, c.tokenProgram);
+  }
+
+  private async tokenAccounts() {
+    const c = await this.config();
+    return { usdcMint: c.usdcMint, tokenProgram: c.tokenProgram, vaultUsdc: c.vaultUsdc };
+  }
+
+  private async ev(eventId: Num, event?: EventAccount) {
+    return event ?? (await this.event(eventId));
+  }
+
+  // ---------------------------------------------------------------- admin
+
+  async initConfigIx(p: {
+    admin: PublicKey;
+    usdcMint: PublicKey;
+    keeper: PublicKey;
+    protocol: PublicKey;
+    bondUsdc: Num;
+    maxAllocPublic: Num;
+    allowManualOracle: boolean;
+    tokenProgram?: PublicKey;
+  }): Promise<TransactionInstruction> {
+    return this.program.methods
+      .initConfig({
+        keeper: p.keeper,
+        protocol: p.protocol,
+        bondUsdc: bn(p.bondUsdc),
+        maxAllocPublic: bn(p.maxAllocPublic),
+        allowManualOracle: p.allowManualOracle,
+      })
+      .accountsPartial({
+        admin: p.admin,
+        config: this.configPda(),
+        vault: this.vaultPda(),
+        usdcMint: p.usdcMint,
+        vaultUsdc: this.vaultUsdcPda(),
+        tokenProgram: p.tokenProgram ?? TOKEN_2022_PROGRAM_ID,
+      })
+      .instruction();
+  }
+
+  /** Full parameter set; start from paramsFromConfig(await config()) and change fields. */
+  async setParamsIx(admin: PublicKey, args: ParamsArgs) {
+    return this.program.methods.setParams(args).accountsPartial({ admin, config: this.configPda() }).instruction();
+  }
+
+  async initOracleIx(p: { admin: PublicKey; assetId: number; symbol: string; feedIdHex: string; source: number; pythAccount: PublicKey }) {
+    const sym = Buffer.alloc(8);
+    sym.write(p.symbol);
+    return this.program.methods
+      .initOracle(p.assetId, [...sym], [...Buffer.from(p.feedIdHex, "hex")], p.source)
+      .accountsPartial({ admin: p.admin, config: this.configPda(), oracle: this.oraclePda(p.assetId), pythAccount: p.pythAccount })
+      .instruction();
+  }
+
+  async setOracleIx(p: { admin: PublicKey; assetId: number; source: number; feedIdHex: string; pythAccount: PublicKey }) {
+    return this.program.methods
+      .setOracle(p.source, [...Buffer.from(p.feedIdHex, "hex")])
+      .accountsPartial({ admin: p.admin, config: this.configPda(), oracle: this.oraclePda(p.assetId), pythAccount: p.pythAccount })
+      .instruction();
+  }
+
+  async postPriceIx(p: { signer: PublicKey; assetId: number; price: Num; conf: Num; ts: Num }) {
+    return this.program.methods
+      .postPrice(bn(p.price), bn(p.conf), bn(p.ts))
+      .accountsPartial({ signer: p.signer, config: this.configPda(), oracle: this.oraclePda(p.assetId) })
+      .instruction();
+  }
+
+  /** Permissionless: refresh an oracle from Pyth and append to its history (keeper every ~10 s). */
+  async sampleIx(assetId: number, pythAccount?: PublicKey) {
+    let p = pythAccount ?? this.pyth.get(assetId);
+    if (!p) {
+      await this.loadOracles();
+      p = this.pyth.get(assetId);
+    }
+    return this.program.methods.sample().accountsPartial({ oracle: this.oraclePda(assetId), pythAccount: p! }).instruction();
+  }
+
+  // ---------------------------------------------------------------- vault
+
+  async vaultDepositIx(owner: PublicKey, usdc: Num, ownerUsdc?: PublicKey) {
+    const t = await this.tokenAccounts();
+    return this.program.methods
+      .vaultDeposit(bn(usdc))
+      .accountsPartial({
+        owner,
+        config: this.configPda(),
+        vault: this.vaultPda(),
+        lp: this.lpPda(owner),
+        usdcMint: t.usdcMint,
+        ownerUsdc: ownerUsdc ?? (await this.usdcAta(owner)),
+        vaultUsdc: t.vaultUsdc,
+        tokenProgram: t.tokenProgram,
+      })
+      .instruction();
+  }
+
+  async vaultWithdrawIx(owner: PublicKey, shares: Num, ownerUsdc?: PublicKey) {
+    const t = await this.tokenAccounts();
+    return this.program.methods
+      .vaultWithdraw(bn(shares))
+      .accountsPartial({
+        owner,
+        config: this.configPda(),
+        vault: this.vaultPda(),
+        lp: this.lpPda(owner),
+        usdcMint: t.usdcMint,
+        ownerUsdc: ownerUsdc ?? (await this.usdcAta(owner)),
+        vaultUsdc: t.vaultUsdc,
+        tokenProgram: t.tokenProgram,
+      })
+      .instruction();
+  }
+
+  private async allocAccounts(admin: PublicKey, eventId: Num) {
+    const t = await this.tokenAccounts();
+    return {
+      admin,
+      config: this.configPda(),
+      vault: this.vaultPda(),
+      event: this.eventPda(eventId),
+      escrow: this.escrowPda(eventId),
+      vaultUsdc: t.vaultUsdc,
+      usdcMint: t.usdcMint,
+      tokenProgram: t.tokenProgram,
+    };
+  }
+
+  async vaultAllocateIx(admin: PublicKey, eventId: Num, amount: Num) {
+    return this.program.methods.vaultAllocate(bn(amount)).accountsPartial(await this.allocAccounts(admin, eventId)).instruction();
+  }
+
+  async vaultReclaimIx(admin: PublicKey, eventId: Num, amount: Num, event?: EventAccount) {
+    const e = await this.ev(eventId, event);
+    return this.program.methods
+      .vaultReclaim(bn(amount))
+      .accountsPartial(await this.allocAccounts(admin, eventId))
+      .remainingAccounts(await this.priceAccounts(e))
+      .instruction();
+  }
+
+  // ---------------------------------------------------------------- events
+
+  async createRealityIx(admin: PublicKey, args: { question: string; markets: { assetId: number; skewScale: Num }[]; alloc: Num }) {
+    const t = await this.tokenAccounts();
+    return this.program.methods
+      .createReality({
+        question: args.question,
+        markets: args.markets.map((m) => ({ assetId: m.assetId, skewScale: bn(m.skewScale) })),
+        alloc: bn(args.alloc),
+      })
+      .accountsPartial({
+        admin,
+        config: this.configPda(),
+        vault: this.vaultPda(),
+        event: this.eventPda(REALITY_ID),
+        escrow: this.escrowPda(REALITY_ID),
+        usdcMint: t.usdcMint,
+        vaultUsdc: t.vaultUsdc,
+        tokenProgram: t.tokenProgram,
+      })
+      .instruction();
+  }
+
+  /**
+   * Creates the next event. The event id is config.next_event_id at send time; it is returned so you
+   * can find the PDA (re-read config if several creators race).
+   */
+  async createEventIx(
+    creator: PublicKey,
+    args: {
+      question: string;
+      category: number;
+      sourceUrl: string;
+      kind: number;
+      condAsset?: number;
+      condCmp?: number;
+      condThreshold?: Num;
+      resolver?: PublicKey;
+      closeTs: Num;
+      resolveTs: Num;
+      markets: { assetId: number; skewScale: Num }[];
+      alloc: Num;
+      /** P(YES) 6dp, e.g. 500_000. */
+      p0: number;
+      /** Pool liquidity L0, USD 6dp. */
+      l0: Num;
+    },
+  ): Promise<{ ix: TransactionInstruction; eventId: bigint }> {
+    const c = await this.config(true);
+    const id = big(c.nextEventId);
+    const isAdmin = creator.equals(c.admin);
+    const ix = await this.program.methods
+      .createEvent({
+        question: args.question,
+        category: args.category,
+        sourceUrl: args.sourceUrl,
+        kind: args.kind,
+        condAsset: args.condAsset ?? 0,
+        condCmp: args.condCmp ?? 0,
+        condThreshold: bn(args.condThreshold ?? 0),
+        resolver: args.resolver ?? PublicKey.default,
+        closeTs: bn(args.closeTs),
+        resolveTs: bn(args.resolveTs),
+        markets: args.markets.map((m) => ({ assetId: m.assetId, skewScale: bn(m.skewScale) })),
+        alloc: bn(args.alloc),
+        p0: args.p0,
+        l0: bn(args.l0),
+      })
+      .accountsPartial({
+        creator,
+        config: this.configPda(),
+        vault: this.vaultPda(),
+        event: this.eventPda(id),
+        escrow: this.escrowPda(id),
+        usdcMint: c.usdcMint,
+        vaultUsdc: c.vaultUsdc,
+        creatorUsdc: isAdmin ? null : getAssociatedTokenAddressSync(c.usdcMint, creator, true, c.tokenProgram),
+        tokenProgram: c.tokenProgram,
+      })
+      .instruction();
+    return { ix, eventId: id };
+  }
+
+  async openAccountIx(owner: PublicKey, eventId: Num) {
+    return this.program.methods
+      .openAccount()
+      .accountsPartial({ owner, event: this.eventPda(eventId), acct: this.accountPda(eventId, owner) })
+      .instruction();
+  }
+
+  async resolveOracleIx(eventId: Num, event?: EventAccount) {
+    const e = await this.ev(eventId, event);
+    return this.program.methods
+      .resolveOracle()
+      .accountsPartial({ event: this.eventPda(eventId), oracle: this.oraclePda(e.condAsset) })
+      .instruction();
+  }
+
+  async resolveManualIx(resolver: PublicKey, eventId: Num, outcome: 0 | 1) {
+    return this.program.methods
+      .resolveManual(outcome)
+      .accountsPartial({ resolver, config: this.configPda(), event: this.eventPda(eventId) })
+      .instruction();
+  }
+
+  async claimFeesIx(claimant: PublicKey, eventId: Num, claimantUsdc?: PublicKey) {
+    const t = await this.tokenAccounts();
+    return this.program.methods
+      .claimFees()
+      .accountsPartial({
+        claimant,
+        config: this.configPda(),
+        event: this.eventPda(eventId),
+        escrow: this.escrowPda(eventId),
+        claimantUsdc: claimantUsdc ?? (await this.usdcAta(claimant)),
+        usdcMint: t.usdcMint,
+        tokenProgram: t.tokenProgram,
+      })
+      .instruction();
+  }
+
+  async claimBondIx(creator: PublicKey, eventId: Num, creatorUsdc?: PublicKey) {
+    const t = await this.tokenAccounts();
+    return this.program.methods
+      .claimBond()
+      .accountsPartial({
+        creator,
+        config: this.configPda(),
+        vault: this.vaultPda(),
+        event: this.eventPda(eventId),
+        vaultUsdc: t.vaultUsdc,
+        creatorUsdc: creatorUsdc ?? (await this.usdcAta(creator)),
+        usdcMint: t.usdcMint,
+        tokenProgram: t.tokenProgram,
+      })
+      .instruction();
+  }
+
+  // ---------------------------------------------------------------- trading
+
+  private async moveAccounts(owner: PublicKey, eventId: Num, ownerUsdc?: PublicKey) {
+    const t = await this.tokenAccounts();
+    return {
+      owner,
+      config: this.configPda(),
+      event: this.eventPda(eventId),
+      acct: this.accountPda(eventId, owner),
+      escrow: this.escrowPda(eventId),
+      ownerUsdc: ownerUsdc ?? (await this.usdcAta(owner)),
+      usdcMint: t.usdcMint,
+      tokenProgram: t.tokenProgram,
+    };
+  }
+
+  /** Deposit USDC: +usdc in both worlds (open event) or the winning world (resolved event / Reality). */
+  async splitIx(owner: PublicKey, eventId: Num, usdc: Num, ownerUsdc?: PublicKey) {
+    return this.program.methods.split(bn(usdc)).accountsPartial(await this.moveAccounts(owner, eventId, ownerUsdc)).instruction();
+  }
+
+  /** Withdraw USDC: −usdc in both worlds (open event) or the winning world. */
+  async mergeIx(owner: PublicKey, eventId: Num, usdc: Num, opts: { ownerUsdc?: PublicKey; event?: EventAccount } = {}) {
+    const e = await this.ev(eventId, opts.event);
+    return this.program.methods
+      .merge(bn(usdc))
+      .accountsPartial(await this.moveAccounts(owner, eventId, opts.ownerUsdc))
+      .remainingAccounts(await this.priceAccounts(e))
+      .instruction();
+  }
+
+  /** dir 0 = pay NO$, get YES$ (bet YES); dir 1 = pay YES$, get NO$ (bet NO). */
+  async swapIx(owner: PublicKey, eventId: Num, dir: 0 | 1, amountIn: Num, minOut: Num, event?: EventAccount) {
+    const e = await this.ev(eventId, event);
+    return this.program.methods
+      .swap(dir, bn(amountIn), bn(minOut))
+      .accountsPartial({ owner, config: this.configPda(), event: this.eventPda(eventId), acct: this.accountPda(eventId, owner) })
+      .remainingAccounts(await this.priceAccounts(e))
+      .instruction();
+  }
+
+  /** On-chain swap quote via simulation (needs a connection that can simulate). */
+  async quoteSwap(eventId: Num, dir: 0 | 1, amountIn: Num) {
+    return this.program.methods
+      .quoteSwap(dir, bn(amountIn))
+      .accountsPartial({ config: this.configPda(), event: this.eventPda(eventId) })
+      .view();
+  }
+
+  /** Opens, adds, reduces or flips a branch perp. sizeDelta is signed asset 6dp (1_000_000 = 1 SOL). */
+  async tradeIx(
+    owner: PublicKey,
+    eventId: Num,
+    p: { world: 0 | 1; marketIdx: number; sizeDelta: Num; maxSlippageBps: number },
+    event?: EventAccount,
+  ) {
+    const e = await this.ev(eventId, event);
+    return this.program.methods
+      .trade(p.world, p.marketIdx, bn(p.sizeDelta), p.maxSlippageBps)
+      .accountsPartial({ owner, config: this.configPda(), event: this.eventPda(eventId), acct: this.accountPda(eventId, owner) })
+      .remainingAccounts(await this.priceAccounts(e))
+      .instruction();
+  }
+
+  async liquidateIx(liquidator: PublicKey, eventId: Num, owner: PublicKey, world: 0 | 1, event?: EventAccount) {
+    const e = await this.ev(eventId, event);
+    return this.program.methods
+      .liquidate(world)
+      .accountsPartial({
+        liquidator,
+        config: this.configPda(),
+        event: this.eventPda(eventId),
+        acct: this.accountPda(eventId, owner),
+        liquidatorAcct: this.accountPda(eventId, liquidator),
+      })
+      .remainingAccounts(await this.priceAccounts(e))
+      .instruction();
+  }
+
+  // ---------------------------------------------------------------- landing
+
+  /** Permissionless: lands `owner`'s winning-world balance and positions into Reality. */
+  async landIx(cranker: PublicKey, eventId: Num, owner: PublicKey) {
+    const t = await this.tokenAccounts();
+    return this.program.methods
+      .land()
+      .accountsPartial({
+        cranker,
+        config: this.configPda(),
+        event: this.eventPda(eventId),
+        acct: this.accountPda(eventId, owner),
+        owner,
+        reality: this.eventPda(REALITY_ID),
+        realityAcct: this.accountPda(REALITY_ID, owner),
+        escrow: this.escrowPda(eventId),
+        realityEscrow: this.escrowPda(REALITY_ID),
+        usdcMint: t.usdcMint,
+        tokenProgram: t.tokenProgram,
+      })
+      .instruction();
+  }
+
+  /** Permissionless, once every account has landed: moves the vault/protocol ledgers into Reality. */
+  async landVaultIx(eventId: Num) {
+    const t = await this.tokenAccounts();
+    return this.program.methods
+      .landVault()
+      .accountsPartial({
+        config: this.configPda(),
+        vault: this.vaultPda(),
+        event: this.eventPda(eventId),
+        reality: this.eventPda(REALITY_ID),
+        escrow: this.escrowPda(eventId),
+        realityEscrow: this.escrowPda(REALITY_ID),
+        usdcMint: t.usdcMint,
+        tokenProgram: t.tokenProgram,
+      })
+      .instruction();
+  }
+}
+
+/** ParamsArgs from a decoded config, to edit and pass to setParamsIx. */
+export function paramsFromConfig(c: ConfigAccount): ParamsArgs {
+  return {
+    admin: c.admin,
+    keeper: c.keeper,
+    protocol: c.protocol,
+    takerFeeBps: c.takerFeeBps,
+    swapFeeBps: c.swapFeeBps,
+    landFeeBps: c.landFeeBps,
+    feeVaultPct: c.feeVaultPct,
+    feeProtocolPct: c.feeProtocolPct,
+    feeCreatorPct: c.feeCreatorPct,
+    imBps: c.imBps,
+    mmBps: c.mmBps,
+    imBpsReality: c.imBpsReality,
+    mmBpsReality: c.mmBpsReality,
+    liqPenaltyBps: c.liqPenaltyBps,
+    liqCallerPct: c.liqCallerPct,
+    maxPremiumBps: c.maxPremiumBps,
+    maxStaleness: c.maxStaleness,
+    bondUsdc: c.bondUsdc,
+    maxAllocPublic: c.maxAllocPublic,
+    allowManualOracle: c.allowManualOracle,
+    paused: c.paused,
+  };
+}
+
+/** Oracle price history in time order. */
+export function oracleHistory(o: OracleAccount): { ts: number; price: bigint }[] {
+  const n = o.histLen;
+  const out: { ts: number; price: bigint }[] = [];
+  const start = n < 128 ? 0 : o.histHead;
+  for (let i = 0; i < n; i++) {
+    const s = o.history[(start + i) % 128];
+    out.push({ ts: Number(s.ts.toString()), price: big(s.price) });
+  }
+  return out;
+}
+
+/** Oracle prices (6dp) for an event's market slots, from fetched oracles keyed by asset id. */
+export function eventPrices(event: { nMarkets: number; markets: { assetId: number }[] }, oracles: Map<number, { price: any }>): bigint[] {
+  const out: bigint[] = [];
+  for (let m = 0; m < event.nMarkets; m++) {
+    const o = oracles.get(event.markets[m].assetId);
+    out.push(o ? big(o.price) : 0n);
+  }
+  return out;
+}
