@@ -29,13 +29,13 @@ export function OverviewSection() {
     <DocSection
       id="overview"
       title="Overview"
-      lede="If Only is a perpetual futures exchange where every event splits the market into two possible worlds. You trade inside the world you believe in."
+      lede="A perps exchange where every event splits the market into two worlds."
     >
       <P>
-        Take an event such as a rate decision or a price threshold. In one world it happens: that is the YES world. In the other it does not: the NO world. Each world has its own perpetual futures market on SOL, BTC or ETH, and its own
-        dollars. A prediction market sets the exchange rate between the two kinds of dollars, so the price between them is the market&apos;s probability of the event.
+        Take an event, such as a rate decision or a price threshold. In the YES world it happens; in the NO world it doesn&apos;t. Each world has its own perps on SOL, BTC or ETH and its own dollars, and a prediction market
+        prices one kind of dollar against the other, so that price is the event&apos;s probability.
       </P>
-      <P>When the event resolves, the world that did not happen disappears. The world that did happen lands in the normal market, called Reality, with every position kept at its entry price.</P>
+      <P>At resolution the other world disappears, and the world that happened lands in the normal market, Reality, with every position at its entry price.</P>
       <P>Three ideas carry everything else:</P>
       <UL>
         <LI>

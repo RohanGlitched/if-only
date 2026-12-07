@@ -44,11 +44,13 @@ export function DocsToc({ items }: { items: TocItem[] }) {
   // a group label above the first item of each group; the first label sits flush
   const heads = items.map((it, i) => (it.group && it.group !== items[i - 1]?.group ? it.group : null));
   const firstHead = heads.findIndex((h) => h !== null);
+  const at = items.findIndex((i) => i.id === active);
   return (
     <nav aria-label="On this page" className="scroll-quiet sticky top-[88px] max-h-[calc(100dvh-112px)] overflow-y-auto pr-3 pb-8">
       <ul className="relative flex flex-col">
         {items.map((it, i) => {
           const on = it.id === active;
+          const read = i < at;
           const head = heads[i];
           return (
             <li key={it.id}>
@@ -58,11 +60,15 @@ export function DocsToc({ items }: { items: TocItem[] }) {
                 aria-current={on ? "location" : undefined}
                 className={`relative block rounded-[8px] py-[7px] text-sm transition-colors ${it.sub ? "pl-7" : "pl-4"} ${on ? "font-medium text-ink" : "text-ink-2 hover:text-ink"}`}
               >
-                {/* the active section is marked by a lit seam */}
+                {/* the same seam as the page rail: read sections lit azure, the current one the seam, the rest amber-dim */}
                 <span
                   aria-hidden="true"
                   className={`absolute inset-y-0 left-0 transition-[width,background-color,box-shadow] duration-300 ${
-                    on ? "w-[2px] rounded-full bg-ink shadow-[0_0_10px_color-mix(in_srgb,var(--ink)_60%,transparent)]" : "w-px bg-line"
+                    on
+                      ? "w-[2px] rounded-full bg-ink shadow-[-2px_0_6px_-1px_var(--yes),2px_0_6px_-1px_var(--no)]"
+                      : read
+                        ? "w-px bg-[color:color-mix(in_srgb,var(--yes)_65%,transparent)]"
+                        : "w-px bg-[color:color-mix(in_srgb,var(--no)_30%,var(--line))]"
                   }`}
                 />
                 {it.label}

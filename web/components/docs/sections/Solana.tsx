@@ -8,8 +8,11 @@ export function SolanaSection() {
     <DocSection
       id="why-solana"
       title="Why Solana"
-      lede="Two worlds per event means twice the accounts, a price read on every trade and a crank for every position that lands. It works because a transaction costs a fraction of a cent: slots come every quarter of a second, and a trade confirms about 2.5 seconds after the click."
+      lede="Two worlds need a chain where a transaction costs a fraction of a cent."
     >
+      <P>
+        Each event doubles the accounts, reads a price on every trade and lands every position with a crank. Slots come every quarter of a second, and a trade confirms about 2.5 seconds after the click.
+      </P>
       <SolanaFigures />
       <UL>
         <LI>
@@ -29,7 +32,7 @@ export function SolanaSection() {
         </LI>
       </UL>
       <P>
-        The figures above are measured from this deployment at <C>/api/facts</C>: slot time from the cluster&apos;s performance samples, and the fee and compute of the program&apos;s own recent transactions.
+        Measured from this deployment at <C>/api/facts</C>: slot time from the cluster&apos;s performance samples, fee and compute from the program&apos;s own recent transactions.
       </P>
     </DocSection>
   );

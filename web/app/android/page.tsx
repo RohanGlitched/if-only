@@ -16,35 +16,35 @@ const certColons = APK_CERT_SHA256.toUpperCase().match(/../g)!.join(":");
 const SHOTS: { title: string; body: string; dark: string; light?: string }[] = [
   {
     title: "Events",
-    body: "Every open event with its countdown, its odds from the pool and from the perps, and its impact on the asset.",
+    body: "Every open event: countdown, odds two ways, and impact.",
     dark: "devnet-01-events",
     light: "devnet-02-events-light",
   },
   {
     title: "The fork, in your hand",
-    body: "History, the fork at now and both worlds. Drag across the chart to read each world's price.",
+    body: "Drag across the chart to read each world's price.",
     dark: "devnet-03-event",
     light: "devnet-04-event-light",
   },
   {
     title: "Trade a world",
-    body: "The ticket shows what happens in each world before you send: P&L, liquidation, and the refund if the other one happens.",
+    body: "P&L, liquidation and the refund in each world, before you send.",
     dark: "devnet-06-ticket",
   },
   {
     title: "Portfolio",
-    body: "Your dollars in each world, positions with liquidation distance, and Land now once your world happens.",
+    body: "Dollars per world, liquidation distance, and Land now.",
     dark: "devnet-08-portfolio",
     light: "devnet-09-portfolio-light",
   },
   {
     title: "Reality",
-    body: "Plain SOL, BTC and ETH perps. Winning worlds land here at their entry prices.",
+    body: "Plain SOL, BTC and ETH perps, where winning worlds land.",
     dark: "devnet-07-reality",
   },
   {
     title: "Wallet and network",
-    body: "A practice wallet sealed by the Android Keystore, theme, notifications and the devnet endpoints it reads.",
+    body: "A Keystore-sealed practice wallet, theme and notifications.",
     dark: "devnet-10-settings",
   },
 ];
@@ -52,29 +52,29 @@ const SHOTS: { title: string; body: string; dark: string; light?: string }[] = [
 const STEPS: { title: string; body: React.ReactNode }[] = [
   {
     title: "Download",
-    body: "On your phone, tap Download APK, or scan the code with the camera. The file is 3.5 MB.",
+    body: "Tap Download APK on your phone, or scan the code. 3.5 MB.",
   },
   {
     title: "Allow the install",
-    body: "Android asks once to allow your browser to install apps. Turn on Allow from this source, then tap Install.",
+    body: "Turn on Allow from this source when Android asks, then tap Install.",
   },
   {
     title: "Pick a wallet",
-    body: "Start with a practice wallet in one tap, or connect Solflare, Phantom or Backpack through Mobile Wallet Adapter. The faucet sends 1,000 practice USDC and the relayer pays network fees.",
+    body: "A practice wallet in one tap, or Solflare, Phantom or Backpack. You get 1,000 practice USDC; the relayer pays fees.",
   },
   {
     title: "Trade a world",
-    body: "Open an event, swipe the seam to choose a world, split a dollar and trade. You get a notification when your world lands.",
+    body: "Swipe the seam to pick a world, split a dollar, trade. A notification tells you when it lands.",
   },
 ];
 
 const FEATURES: { title: string; body: string }[] = [
-  { title: "Mobile Wallet Adapter", body: "Solflare first, then Phantom, Backpack and Seed Vault. You sign as the owner; the relayer co-signs and pays the fee." },
-  { title: "The world seam", body: "The event panel splits at the odds. Swipe across it to move between worlds, with a haptic tick on each switch." },
-  { title: "Result notifications", body: "A periodic check tells you when an event you follow resolves: your world landed, or your dollar came back." },
-  { title: "Same program, same math", body: "The pm-AMM and perp math mirror the on-chain program line for line, and are tested against the SDK's golden vectors." },
-  { title: "Light and dark", body: "Both themes, edge-to-edge layout and predictive back. With animations off, motion becomes simple crossfades." },
-  { title: "Live devnet", body: "One getMultipleAccounts read per refresh covers config, prices, every event and your accounts." },
+  { title: "Mobile Wallet Adapter", body: "Solflare, Phantom, Backpack and Seed Vault. You sign; the relayer pays the fee." },
+  { title: "The world seam", body: "The panel splits at the odds. Swipe to switch worlds, with a haptic tick." },
+  { title: "Result notifications", body: "Your world landed, or your dollar came back." },
+  { title: "Same program, same math", body: "Mirrors the on-chain math line for line, tested against the SDK's golden vectors." },
+  { title: "Light and dark", body: "Both themes, edge to edge, predictive back. Animations off means crossfades." },
+  { title: "Live devnet", body: "One getMultipleAccounts read per refresh covers everything." },
 ];
 
 function Qr({ value }: { value: string }) {
@@ -145,8 +145,7 @@ export default function AndroidPage() {
               <span className="mt-1 block text-ink-2">Trade a world from your phone.</span>
             </h1>
             <p className="mt-6 max-w-[52ch] text-base text-pretty text-ink-2 md:text-lg md:leading-[30px]">
-              A Kotlin and Jetpack Compose app on the same devnet program as this site. Connect Solflare, Phantom or Backpack through Mobile Wallet Adapter, or start with a practice wallet sealed by the Android
-              Keystore.
+              Kotlin and Jetpack Compose, on the same devnet program as this site.
             </p>
             <div className="mt-9 flex flex-col gap-3 sm:flex-row">
               <ButtonLink href={APK_URL} size="lg" download>
@@ -209,7 +208,7 @@ export default function AndroidPage() {
               Every screen, read from devnet.
             </h2>
             <p className="mt-4 text-base text-ink-2 md:text-lg md:leading-[30px]">
-              These are captures of the app on live devnet data, using a practice wallet that the app&apos;s own flow test funded and traded with through the relayer.
+              Captured on live devnet, with a practice wallet the app&apos;s own flow test funded.
             </p>
           </div>
           <ul className="scroll-quiet -mx-4 mt-12 flex snap-x snap-mandatory gap-6 overflow-x-auto px-4 pb-4 md:mx-0 md:mt-16 md:grid md:grid-cols-3 md:gap-x-10 md:gap-y-16 md:overflow-visible md:px-0 md:pb-0">
@@ -249,7 +248,7 @@ export default function AndroidPage() {
             ))}
           </ol>
           <p className="mt-12 max-w-[72ch] border-t border-line pt-6 text-sm text-ink-2">
-            The app runs on Solana devnet with practice dollars that have no cash value. It is built from the{" "}
+            Runs on devnet with practice dollars that have no cash value. Built from the{" "}
             <a href={`${REPO_URL}/tree/main/android`} target="_blank" rel="noreferrer" className="link">
               android folder of the public repo
             </a>
@@ -266,7 +265,7 @@ export default function AndroidPage() {
               Check what you install.
             </h2>
             <p className="mt-4 text-base text-ink-2 md:text-lg md:leading-[30px]">
-              Compare the file&apos;s hash before you open it. The signing certificate is the same one this site publishes for Android App Links.
+              Compare the hash before you open it. The certificate matches this site&apos;s Android App Links.
             </p>
           </div>
           <div className="flex min-w-0 flex-col gap-10">
@@ -341,7 +340,7 @@ export default function AndroidPage() {
             <h2 id="android-cta" className="display text-[25px] text-balance text-ink md:text-[39px]">
               On a laptop? The terminal is one click away.
             </h2>
-            <p className="mt-4 text-base text-ink-2 md:text-lg md:leading-[30px]">The web app and the Android app trade the same events on the same program. Connect the same wallet and your positions show on both.</p>
+            <p className="mt-4 text-base text-ink-2 md:text-lg md:leading-[30px]">Same events, same program. Connect the same wallet and your positions show on both.</p>
           </div>
           <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
             <ButtonLink href="/events" size="lg">

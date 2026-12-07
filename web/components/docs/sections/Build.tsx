@@ -129,11 +129,11 @@ export function ImpactApiSection() {
     <DocSection
       id="impact-api"
       title="Event Impact API"
-      lede="What is an event worth to an asset? The branch markets answer that in dollars, every second, and the API serves it as data."
+      lede="What an event is worth to an asset, in dollars, every second."
     >
       <P>
-        The gap between the YES-world price and the NO-world price is a conditional spread: an estimate of how far the asset moves because of the event. Desks can hedge with it, newsrooms can quote it (for example: how many dollars higher SOL
-        is priced in the world where BTC ends the week at or above $48,080), and agents can read it to size trades. Each figure comes with the odds, so readers see the chance and the effect side by side.
+        The gap between the YES-world and NO-world prices is a conditional spread: how far the asset moves because of the event. Desks can hedge with it, newsrooms can quote it, and agents can size trades with it. Each figure
+        comes with the odds, so the chance and the effect sit side by side.
       </P>
       <UL>
         <LI>
@@ -270,8 +270,9 @@ export function SdkSection() {
     <DocSection
       id="sdk"
       title="Branch Engine SDK"
-      lede="A TypeScript SDK for reading worlds, quoting trades and building instructions. It lets an existing Solana perp venue offer conditional worlds on its own markets."
+      lede="Add conditional worlds to an existing Solana perp venue."
     >
+      <P>A TypeScript SDK for reading worlds, quoting trades and building instructions.</P>
       <P>
         The SDK lives in the{" "}
         <a href={SDK_PATH} target="_blank" rel="noreferrer" className="link">
@@ -316,7 +317,7 @@ export function SdkSection() {
 
 export function PracticeWalletSection() {
   return (
-    <DocSection id="practice-wallet" title="Practice wallet and fee relayer" lede="Try every flow in under a minute, with nothing to install and no devnet SOL to find.">
+    <DocSection id="practice-wallet" title="Practice wallet and fee relayer" lede="Every flow in under a minute, with nothing to install.">
       <H3 id="pw-how">How the practice wallet works</H3>
       <UL>
         <LI>Choosing the practice wallet creates a new Solana keypair in your browser. The secret key is kept in this browser&apos;s local storage and never sent to our servers.</LI>
@@ -350,7 +351,7 @@ export function PracticeWalletSection() {
 
 export function RisksSection() {
   return (
-    <DocSection id="risks" title="Risks and limits" lede="What to know before you trade, stated plainly.">
+    <DocSection id="risks" title="Risks and limits" lede="What to know before you trade.">
       <FieldTable
         code={false}
         nameLabel="Topic"
@@ -446,7 +447,7 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
 
 export function FaqSection() {
   return (
-    <DocSection id="faq" title="FAQ">
+    <DocSection id="faq" title="FAQ" lede="Short answers to the common questions.">
       <div className="max-w-[760px] border-y border-line">
         {FAQ.map((f) => (
           <details key={f.q} className="group border-b border-line last:border-b-0">

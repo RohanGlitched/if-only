@@ -17,7 +17,7 @@ function Seeds({ seeds }: { seeds: string }) {
 
 export function FeesSection() {
   return (
-    <DocSection id="fees" title="Fees" lede="Four small fees, all booked inside the world where they are paid. Splitting and merging are free.">
+    <DocSection id="fees" title="Fees" lede="Four small fees, each booked in the world where it is paid.">
       <FieldTable
         code={false}
         nameLabel="Fee"
@@ -49,8 +49,9 @@ export function AccountsSection() {
     <DocSection
       id="accounts"
       title="Program accounts"
-      lede="All state lives in program-derived accounts. Amounts are 6-decimal integers; world index 0 is YES and 1 is NO."
+      lede="All state lives in program-derived accounts."
     >
+      <P>Amounts are 6-decimal integers; world index 0 is YES and 1 is NO.</P>
       <H3 id="acct-config">Config</H3>
       <Seeds seeds='["config"]' />
       <FieldTable
@@ -123,7 +124,7 @@ export function AccountsSection() {
 
 export function InstructionsSection() {
   return (
-    <DocSection id="instructions" title="Instructions" lede="What each instruction does, who can call it, and what the program checks before it changes anything.">
+    <DocSection id="instructions" title="Instructions" lede="What each one does, who can call it, and what it checks.">
       <FieldTable
         code="name"
         nameLabel="Instruction"
@@ -175,7 +176,7 @@ const PYTH = [
 
 export function OracleSection() {
   return (
-    <DocSection id="oracle" title="Oracle" lede="Prices come from Pyth's sponsored price accounts on Solana devnet. No API key is involved.">
+    <DocSection id="oracle" title="Oracle" lede="Pyth's sponsored price accounts on devnet, with no API key.">
       <div className="my-6 border-y border-line">
         {PYTH.map((p) => (
           <div key={p.sym} className="grid gap-1.5 border-b border-line py-4 last:border-b-0 md:grid-cols-[72px_1fr] md:gap-5">

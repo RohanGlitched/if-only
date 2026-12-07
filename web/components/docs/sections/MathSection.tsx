@@ -12,8 +12,9 @@ export function MathSection() {
     <DocSection
       id="math"
       title="The math"
-      lede="Every number in the terminal comes from one of these formulas. The program computes them on chain; the SDK and this site reproduce them to within 1e-9."
+      lede="Every number in the terminal comes from one of these formulas."
     >
+      <P>The program computes them on chain; the SDK and this site reproduce them to within 1e-9.</P>
       <Note>
         Amounts on chain are fixed-point integers with 6 decimals: 1,000,000 is one dollar, one whole SOL, or a price of $1. Products use 128-bit intermediates. The pm-AMM uses 64-bit floats inside a single function, which Solana&apos;s
         runtime supports in software.

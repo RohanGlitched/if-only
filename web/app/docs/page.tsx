@@ -33,10 +33,10 @@ const TOC: TocItem[] = [
 ];
 
 const START = [
-  { href: "#mechanism", label: "Mechanism", body: "Conditional dollars, branch perps and landing." },
+  { href: "#mechanism", label: "Mechanism", body: "Split, trade, resolve, land." },
   { href: "#math", label: "The math", body: "Every number in the terminal, derived." },
   { href: "#impact-api", label: "Event Impact API", body: "What an event is worth to an asset." },
-  { href: "#sdk", label: "Branch Engine SDK", body: "Add conditional worlds to a perp venue." },
+  { href: "#sdk", label: "Branch Engine SDK", body: "Worlds for any perp venue." },
 ];
 
 export default function DocsPage() {
@@ -55,7 +55,7 @@ export default function DocsPage() {
         <header className="pt-14 pb-12 md:pt-20 md:pb-16">
           <h1 className="display max-w-[18ch] text-[31px] text-balance text-ink md:text-[49px]">If Only documentation</h1>
           <p className="mt-5 max-w-[60ch] text-base text-pretty text-ink-2 md:text-lg md:leading-[30px]">
-            How perps that only exist if an event happens work, the math behind every number in the terminal, and how to build on the program, the API and the SDK.
+            How it works, the math behind every number, and how to build on it.
           </p>
           <ul className="mt-10 grid max-w-[1000px] gap-x-8 border-t border-line sm:grid-cols-2 lg:grid-cols-4">
             {START.map((x) => (

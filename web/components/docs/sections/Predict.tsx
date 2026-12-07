@@ -22,8 +22,9 @@ export function PredictSection() {
     <DocSection
       id="predict"
       title="Built with PREDICT's pm-AMM"
-      lede="If Only's odds pool runs the same Paradigm pm-AMM as PREDICT's deployed program. Our flagship events each have a twin market on PREDICT's program: the same question, priced side by side with ours, and resolved together."
+      lede="The same Paradigm pm-AMM as PREDICT, with twin markets for our flagship events."
     >
+      <P>Each twin asks the same question on PREDICT&apos;s program, priced side by side with ours and resolved together.</P>
       <PredictTwinsTable />
       <UL>
         <LI>
