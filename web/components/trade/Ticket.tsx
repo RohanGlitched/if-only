@@ -4,17 +4,20 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { EventView, AccountView } from "@/lib/data/derive";
 import type { World, WorldAccount } from "@/lib/data/types";
 import { useData } from "@/components/data/DataProvider";
-import { useTrader, useUserState } from "@/lib/tx/useTrader";
+import { useTrader, useUserState, useFaucetCooldown, waitClock } from "@/lib/tx/useTrader";
 import { useActiveAccount } from "@/components/wallet/WalletProviders";
 import { Button, Segmented, Term, Kbd } from "@/components/ui/primitives";
 import { previewTrade, worldMargin, TAKER_FEE_BPS, MAX_PREMIUM_BPS, type MarginPos } from "@/lib/math/perp";
-import { quoteSwap } from "@/lib/math/pmamm";
+import { quoteSwap, swapFeeAt } from "@/lib/math/pmamm";
 import { countdown, odds, pct, qty, signedUsd, usd } from "@/lib/format";
 import { flySplit } from "./fly";
 import { useRentCheck, RELAYER_PAYS_RENT, WORLD_ACCOUNT_RENT_LAMPORTS } from "./rent";
-import { buyOddsQuote, marginSplit, primaryAction } from "@/lib/data/trading";
+import { buyOddsQuote, marginSplit, marginUse, primaryAction, resolvingState } from "@/lib/data/trading";
 import { blinkShareUrl } from "@/lib/blink";
 import { When, phaseOf, swapCutoff, useLeadOdds } from "./common";
+import { setTicketPreview } from "./ticketPreview";
+import { ResolvingPanel } from "./Resolving";
+import type { ProgramEvent } from "@/lib/tx/events";
 
 export type TicketTab = "trade" | "split" | "odds";
 export type Side = "long" | "short";
@@ -51,7 +54,7 @@ export function Ticket(props: TicketProps) {
   return (
     <div
       data-world={isReality ? undefined : world}
-      className={`relative flex flex-col overflow-hidden rounded-[12px] border bg-[color:color-mix(in_srgb,var(--surface)_62%,transparent)] backdrop-blur-md ${isReality ? "border-line" : "world-frame"}`}
+      className={`relative flex flex-col overflow-clip rounded-[12px] border bg-[color:color-mix(in_srgb,var(--surface)_62%,transparent)] backdrop-blur-md ${isReality ? "border-line" : "world-frame"}`}
     >
       {!isReality && (
         <>
@@ -165,28 +168,30 @@ function Balances({ view, acct, av, world }: TicketProps) {
       {sub && <div className="num mt-0.5 truncate text-[12px] leading-4 text-ink-3">{sub}</div>}
     </div>
   );
+  const cooldown = useFaucetCooldown();
+  const use = (w: World) => (acct && av ? marginUse(acct.bal[w], av.free[w]) : null);
   const money = (v: number | undefined) => (account.address ? (loading ? <span className="skeleton inline-block h-4 w-12 align-middle" /> : usd(v ?? 0, 2)) : "—");
   return (
     <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
       {cell("USDC", money(usdc))}
       {isReality ? (
         <>
-          {cell("Margin", acct ? usd(acct.bal[0], 2) : "—", av && av.im[0] > 0 ? `In use ${usd(av.im[0], 2)}` : undefined)}
-          {cell("Equity", av ? usd(av.equity[0], 2) : "—", av ? `Free ${usd(Math.max(0, av.free[0]), 2)}` : undefined)}
+          {cell("Margin", acct ? usd(acct.bal[0], 2) : "—", use(0) && use(0)!.inUse > 0.005 ? `In use ${usd(use(0)!.inUse, 2)}` : undefined)}
+          {cell("Equity", av ? usd(av.equity[0], 2) : "—", use(0) ? `Free ${usd(use(0)!.free, 2)}` : undefined)}
         </>
       ) : (
         ([0, 1] as World[]).map((w) =>
           cell(
             <span className={w === world ? (w === 0 ? "text-yes" : "text-no-ink") : ""}>
-              <Term tip={w === 0 ? "YES dollars: worth $1 if YES happens, $0 if not. They are your margin in the YES world. Balance, then the part your positions use, then what is free." : "NO dollars: worth $1 if NO happens, $0 if not. They are your margin in the NO world. Balance, then the part your positions use, then what is free."}>
+              <Term tip={`${w === 0 ? "YES dollars: worth $1 if YES happens, $0 if not. They are your margin in the YES world." : "NO dollars: worth $1 if NO happens, $0 if not. They are your margin in the NO world."} Balance, then In use (margin your positions need, their closing impact and any loss at the oracle price) and Free. In use plus Free is the balance.`}>
                 {WNAME[w]}$
               </Term>
             </span>,
             acct ? usd(acct.bal[w], 2) : "—",
             acct && av && !(resolved && ev.outcome !== w) ? (
               <>
-                <span className="block truncate">In use {usd(av.im[w], 2)}</span>
-                <span className="block truncate">Free {usd(Math.max(0, av.free[w]), 2)}</span>
+                <span className="block truncate">In use {usd(use(w)!.inUse, 2)}</span>
+                <span className="block truncate">Free {usd(use(w)!.free, 2)}</span>
               </>
             ) : resolved && ev.outcome !== w ? (
               "Void"
@@ -201,10 +206,10 @@ function Balances({ view, acct, av, world }: TicketProps) {
           <button
             type="button"
             className="inline-flex items-center gap-1.5 font-medium text-ink hover:underline disabled:opacity-60"
-            disabled={busy === "faucet"}
+            disabled={busy === "faucet" || cooldown > 0}
             onClick={() => run({ kind: "faucet" }, { pending: "Sending 1,000 practice USDC…", done: "Added 1,000 practice USDC" })}
           >
-            {busy === "faucet" ? "Sending…" : "Get 1,000"}
+            {busy === "faucet" ? "Sending…" : cooldown > 0 ? `Get 1,000 in ${waitClock(cooldown)}` : "Get 1,000"}
           </button>
         </div>
       )}
@@ -221,6 +226,7 @@ function FundingGate({ usdNeeded, needsAccount, children }: { usdNeeded: number;
   const { run, busy, account } = useTrader();
   const [nonce, setNonce] = useState(0);
   const rent = useRentCheck(account.address, needsAccount, nonce);
+  const cooldown = useFaucetCooldown();
   if (!account.address || loading) return <>{children}</>;
   const faucet = async (pending: string, done: string) => {
     await run({ kind: "faucet" }, { pending, done });
@@ -238,11 +244,14 @@ function FundingGate({ usdNeeded, needsAccount, children }: { usdNeeded: number;
   if (action.kind === "get-usdc") {
     return (
       <div className="flex flex-col gap-2">
-        <Button size="lg" loading={busy === "faucet"} onClick={() => faucet("Sending 1,000 practice USDC…", "Added 1,000 practice USDC")}>
-          Get 1,000 practice USDC
+        <Button size="lg" loading={busy === "faucet"} disabled={cooldown > 0} onClick={() => faucet("Sending 1,000 practice USDC…", "Added 1,000 practice USDC")}>
+          {cooldown > 0 ? `Get practice USDC in ${waitClock(cooldown)}` : "Get 1,000 practice USDC"}
         </Button>
         <p className="num text-xs leading-[18px] text-ink-2">
-          This needs {usd(usdNeeded, 2)} of practice USDC and the wallet has {usd(usdc, 2)}. Practice USDC is free; each wallet can ask once every 30 minutes.
+          This needs {usd(usdNeeded, 2)} of practice USDC and the wallet has {usd(usdc, 2)}.{" "}
+          {cooldown > 0
+            ? `The practice faucet's limit for this network is used up for now; it opens again in ${Math.max(1, Math.ceil(cooldown / 60))} min.`
+            : "Practice USDC is free; each wallet can ask once every 30 minutes."}
         </p>
       </div>
     );
@@ -270,6 +279,7 @@ function FundingGate({ usdNeeded, needsAccount, children }: { usdNeeded: number;
 function ClosedNote({ view }: { view: EventView }) {
   const { now } = useData();
   const ev = view.event;
+  if (resolvingState(ev, now)) return <ResolvingPanel ev={ev} />;
   return (
     <div className="flex flex-col gap-2 rounded-[10px] border border-line bg-raised px-3.5 py-3 text-sm" role="status">
       <div className="font-medium text-ink">Trading closed</div>
@@ -277,6 +287,15 @@ function ClosedNote({ view }: { view: EventView }) {
         The worlds stopped trading at <When ts={ev.closeTs} withDate={false} />. This event resolves in <span className="num text-ink">{countdown(ev.resolveTs - now)}</span>, then
         the world that happened lands in Reality.
       </p>
+    </div>
+  );
+}
+
+/** The primary action. In the phone sheet it stays pinned to the bottom while the rows scroll above it. */
+function StickyCta({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2 max-lg:sticky max-lg:bottom-0 max-lg:z-10 max-lg:-mx-4 max-lg:border-t max-lg:border-line max-lg:bg-bg max-lg:px-4 max-lg:pt-3 max-lg:pb-[max(12px,env(safe-area-inset-bottom))]">
+      {children}
     </div>
   );
 }
@@ -407,16 +426,41 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
           ? "The smallest trade is $1 of notional. Raise the margin or leverage."
           : null;
 
+  // After a fill the ticket says so first, instead of offering the next split straight away.
+  const [opened, setOpened] = useState<{ side: Side; size: number; symbol: string; world: World; fill: number; fee: number | null } | null>(null);
+  useEffect(() => {
+    setOpened(null);
+  }, [marginStr, lev, side, w, marketIdx, ev.id]);
+
+  // the lens shows what this ticket is worth in the other world
+  useEffect(() => {
+    setTicketPreview(preview && size && mv ? { eventId: ev.id, world: w, marketIdx, size, entry: preview.fill, symbol: mv.symbol } : null);
+  }, [preview, size, mv, ev.id, w, marketIdx]);
+  useEffect(() => () => setTicketPreview(null), []);
+
   const submit = () => {
     if (!preview || disabledReason || needSplit) return;
     const verb = side === "long" ? "long" : "short";
+    const sym = mv?.symbol ?? "";
+    const shown = { side, size, symbol: sym, world: w, fill: preview.fill, fee: null as number | null };
     run(
       { kind: "trade", eventId: ev.id, world: w, marketIdx, size, maxSlippageBps: 75 },
       {
-        pending: isReality ? `Opening ${verb} ${qty(Math.abs(size))} ${mv?.symbol}…` : `Opening ${verb} in the ${WNAME[w]} world…`,
-        done: isReality ? `Opened ${verb} ${qty(Math.abs(size))} ${mv?.symbol}` : `Opened ${verb} ${qty(Math.abs(size))} ${mv?.symbol} in the ${WNAME[w]} world`,
+        pending: isReality ? `Opening ${verb} ${qty(Math.abs(size))} ${sym}…` : `Opening ${verb} in the ${WNAME[w]} world…`,
+        done: isReality ? `Opened ${verb} ${qty(Math.abs(size))} ${sym}` : `Opened ${verb} ${qty(Math.abs(size))} ${sym} in the ${WNAME[w]} world`,
+        describe: (evs: ProgramEvent[]) => {
+          const t = evs.find((e) => e.name === "Traded");
+          if (!t) return null;
+          const fill = Number(String(t.data.fillPrice ?? 0)) / 1e6;
+          const fee = Number(String(t.data.fee ?? 0)) / 1e6;
+          const got = Math.abs(Number(String(t.data.sizeDelta ?? 0)) / 1e6);
+          if (fill > 0) setOpened((o) => (o ? { ...o, fill, fee } : o));
+          return fill > 0 ? `Filled ${qty(got, 4)} ${sym} at ${usd(fill)}, fee ${usd(fee, 2)}.` : null;
+        },
       },
-    );
+    ).then((sig) => {
+      if (sig) setOpened(shown);
+    });
   };
 
   const splitAmt = Math.max(10, Math.ceil(post && acct ? -post.free * 1.02 + 1 : Math.max(margin, post ? post.needed * 1.02 + 1 : margin)));
@@ -520,9 +564,15 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
         <Row label={<Term tip="How far your entry price is from this world's current price, because your trade moves it.">Price impact</Term>} value={preview ? pct(Math.abs(preview.impact), 3) : "—"} />
         <Row label={`Fee (${TAKER_FEE_BPS / 100}%)`} value={preview ? usd(preview.fee, 2) : "—"} />
         <Row
+          label={<Term tip="What you put up for this trade, as you typed it: its notional divided by the leverage.">Margin for this trade</Term>}
+          value={size ? usd(margin, 2) : "—"}
+        />
+        <Row
           label={
-            <Term tip={`The margin this trade adds: ${isReality ? 5 : 10}% of its size at the oracle price, plus the price impact of closing it (larger trades need more), plus the fee.`}>
-              Margin for this trade
+            <Term
+              tip={`What your ${isReality ? "margin" : `${WNAME[w]}$`} In use rises by: ${isReality ? 5 : 10}% of the size at the oracle price, the price impact of closing it and the fee, plus any loss at the oracle price when this world trades away from spot. The rest of your margin stays Free as a buffer.`}
+            >
+              Of it, In use
             </Term>
           }
           value={split && post ? <span className={acct && post.free < 0 && !reduces && preNeeded <= 0.005 ? "text-down" : ""}>{usd(split.thisTrade, 2)}</span> : "—"}
@@ -530,8 +580,8 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
         {post && preNeeded > 0.005 && (
           <Row
             label={
-              <Term tip={`Margin is shared across all your positions in ${isReality ? "Reality" : `the ${WNAME[w]} world`}, so your ${isReality ? "margin" : `${WNAME[w]}$ balance`} must cover all of them after this trade, not just this one. Your open positions there already use ${usd(preNeeded, 2)}.`}>
-                {isReality ? "Total margin in Reality" : `Total margin, ${WNAME[w]} world`}
+              <Term tip={`Margin is shared across all your positions in ${isReality ? "Reality" : `the ${WNAME[w]} world`}, so your ${isReality ? "margin" : `${WNAME[w]}$ balance`} must cover all of them after this trade, not just this one. Your open positions there already have ${usd(preNeeded, 2)} In use.`}>
+                {isReality ? "In use after, Reality" : `In use after, ${WNAME[w]} world`}
               </Term>
             }
             value={<span className={acct && post.free < 0 && !reduces ? "text-down" : ""}>{usd(split?.worldTotal ?? 0, 2)}</span>}
@@ -553,7 +603,25 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
         <OutcomePreview view={view} world={w} side={side} size={size} entry={preview.fill} liq={preview.liqPrice} symbol={mv?.symbol ?? ""} acct={acct} />
       )}
 
-      {!account.address ? (
+      <StickyCta>
+      {opened ? (
+        <div className="flex flex-col gap-2.5 rounded-[10px] border border-line bg-raised px-3.5 py-3" role="status">
+          <div className="flex items-center gap-2 text-sm font-medium text-ink">
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+              <path d="M2.5 7.5l3 3 6-7" stroke="var(--up)" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            Position opened
+          </div>
+          <p className="num text-xs leading-[18px] text-ink-2">
+            {opened.side === "long" ? "Long" : "Short"} {qty(Math.abs(opened.size), 4)} {opened.symbol}
+            {isReality ? "" : ` in the ${WNAME[opened.world]} world`} at {usd(opened.fill)}
+            {opened.fee !== null ? `, fee ${usd(opened.fee, 2)}` : ""}. It is in your positions{isReality ? "" : ` under ${WNAME[opened.world]} world`}.
+          </p>
+          <Button size="md" variant="secondary" onClick={() => setOpened(null)}>
+            New trade
+          </Button>
+        </div>
+      ) : !account.address ? (
         <Button size="lg" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>
           Connect to trade
         </Button>
@@ -604,6 +672,7 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
           {disabledReason && <p className="text-xs text-ink-2">{disabledReason}</p>}
         </>
       )}
+      </StickyCta>
       {!isReality && <ShareBlink eventId={ev.id} world={w} side={side} marketIdx={marketIdx} />}
       <p className="hidden text-xs text-ink-3 2xl:flex 2xl:flex-wrap 2xl:items-center 2xl:gap-1.5">
         {!isReality && (
@@ -861,6 +930,7 @@ function SplitForm({ view, acct, av }: TicketProps) {
               ? "Each dollar becomes one YES$ and one NO$. Only one world will happen, so the same dollar is margin in both worlds at once."
               : "One YES$ plus one NO$ always make one dollar. Merge them back into USDC at any time, free."}
       </p>
+      <StickyCta>
       {!account.address ? (
         <Button size="lg" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>
           Connect to {isReality ? "deposit" : "split"}
@@ -874,13 +944,14 @@ function SplitForm({ view, acct, av }: TicketProps) {
         </FundingGate>
       )}
       {over && v > 0 && mode === "merge" && <p className="text-xs text-ink-2">{mergeWhy}</p>}
+      </StickyCta>
       {acct && !isReality && <p className="num text-xs text-ink-3">Total split in this event: {usd(ev.totalSplit, 0)}</p>}
     </div>
   );
 }
 
 function OddsForm({ view, acct, world, onWorld }: TicketProps) {
-  const { snapshot } = useData();
+  const { snapshot, now } = useData();
   const { run, busy, account } = useTrader();
   const [amt, setAmt] = useState("50");
   const ev = view.event;
@@ -888,10 +959,15 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
   const dir = world === 0 ? "noToYes" : "yesToNo";
   const payW: World = world === 0 ? 1 : 0;
   const v = Number(amt) || 0;
+  const cfg = snapshot?.config;
+  const cutoff = swapCutoff(ev, cfg?.swapCutoffMin);
+  // v3: the swap fee rises over the pool's life (Config::swap_fee_at); quote with the fee the program charges now
+  const feeNow = pool ? swapFeeAt(cfg, pool.t0, ev.resolveTs, now) : (cfg?.swapFeeBps ?? 30);
+  const feeLast = pool ? swapFeeAt(cfg, pool.t0, ev.resolveTs, cutoff) : feeNow;
   const q = useMemo(() => {
     if (!pool || !view.L || v <= 0) return null;
-    return quoteSwap(pool.x, pool.y, view.L, dir, v, snapshot?.config.swapFeeBps ?? 30);
-  }, [pool, view.L, v, dir, snapshot?.config.swapFeeBps]);
+    return quoteSwap(pool.x, pool.y, view.L, dir, v, feeNow);
+  }, [pool, view.L, v, dir, feeNow]);
   const have = acct?.bal[payW] ?? 0;
   const over = v > have + 1e-9;
   // a YES$ is worth p today and a NO$ 1 − p, at the pool's odds
@@ -899,8 +975,8 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
   const bq = buyOddsQuote(pNow, world, v, q?.out ?? 0);
   const payValue = bq.payValue;
   const getValue = bq.getValue;
-  const cutoff = swapCutoff(ev);
-  const closed = (snapshot?.now ?? 0) >= cutoff;
+  const closed = Math.max(now, snapshot?.now ?? 0) >= cutoff;
+  const feePct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
 
   return (
     <div className="flex flex-col gap-4">
@@ -965,7 +1041,16 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
           value={bq.avgPrice !== null ? `${cents(bq.avgPrice, 1)} per ${WNAME[world]}$` : "—"}
         />
         <Row label={<Term tip="How much worse your average rate is than the pool's current rate, because your trade moves the odds.">Price impact</Term>} value={q ? pct(Math.max(0, q.impact), 2) : "—"} />
-        <Row label="Fee (0.30%)" value={q ? `${usd(q.fee, 2)} ${WNAME[payW]}$` : "—"} />
+        <Row
+          label={
+            <Term
+              tip={`The odds pool's fee starts at ${feePct(cfg?.swapFeeBps ?? 30)} when the pool opens and rises with its life${cfg?.swapFeeMaxBps ? `, up to ${feePct(Math.max(cfg.swapFeeMaxBps, cfg.swapFeeBps))}` : ""}. This is the fee the program charges right now; the last swap before the cut-off pays ${feePct(feeLast)}.`}
+            >
+              Fee ({feePct(feeNow)}{feeLast > feeNow ? `, rising to ${feePct(feeLast)}` : ""})
+            </Term>
+          }
+          value={q ? `${usd(q.fee, 2)} ${WNAME[payW]}$` : "—"}
+        />
         <Row
           label="Odds of YES"
           value={
@@ -1008,6 +1093,7 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
           </>
         )}
       </p>
+      <StickyCta>
       {!account.address ? (
         <Button size="lg" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>
           Connect to buy odds
@@ -1022,22 +1108,35 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
             q &&
             run(
               { kind: "swap", eventId: ev.id, dir, amountIn: v, minOut: q.out * 0.99 },
-              { pending: `Swapping ${v} ${WNAME[payW]}$ for ${WNAME[world]}$…`, done: `Swapped ${v} ${WNAME[payW]}$ for ${usd(q.out, 2).replace("$", "")} ${WNAME[world]}$` },
+              {
+                pending: `Swapping ${v} ${WNAME[payW]}$ for ${WNAME[world]}$…`,
+                done: `Swapped ${v} ${WNAME[payW]}$ for ${WNAME[world]}$`,
+                // what actually arrived, from the program's Swapped event (fee and output as charged)
+                describe: (evs: ProgramEvent[]) => {
+                  const sw = evs.find((e) => e.name === "Swapped");
+                  if (!sw) return null;
+                  const out = Number(String(sw.data.amountOut ?? 0)) / 1e6;
+                  const fee = Number(String(sw.data.fee ?? 0)) / 1e6;
+                  const bps = v > 0 ? (fee / v) * 10_000 : 0;
+                  return `Received ${usd(out, 2)} ${WNAME[world]}$ (quoted ${usd(q.out, 2)}). Fee ${usd(fee, 2)} ${WNAME[payW]}$, ${(bps / 100).toFixed(2)}%.`;
+                },
+              },
             )
           }
         >
           Swap {v.toLocaleString("en-US")} {WNAME[payW]}$ for {WNAME[world]}$
         </Button>
       )}
+      </StickyCta>
       {over && v > 0 && <p className="text-xs text-ink-2">You hold {usd(have, 2)} {WNAME[payW]}$. Split dollars first to get more.</p>}
       {closed ? (
         <p className="text-xs text-ink-2">
-          Odds trading stopped at <When ts={cutoff} withDate={false} />
+          Odds trading stopped at <When ts={cutoff} withDate={cutoff - now > 20 * 3600 || now - cutoff > 20 * 3600} />
           {ev.kind === "oracle" ? ", in the last stretch before resolution, when the pool lags the price feed the most." : "."}
         </p>
       ) : cutoff < ev.closeTs ? (
         <p className="text-xs text-ink-3">
-          Odds trading stops at <When ts={cutoff} withDate={false} />, before the worlds close.
+          Odds trading stops at <When ts={cutoff} withDate={cutoff - now > 20 * 3600} />, before the worlds close.
         </p>
       ) : null}
     </div>

@@ -15,8 +15,7 @@ import { Header as PageHeader, HeroFigures, Sect as Section, Shell as PageShell,
 import { mergeRows } from "@/components/trade/Positions";
 import { localTime, localZone, utcTimeFull } from "@/components/trade/common";
 import { bestMarketIdx, tradeWords } from "@/lib/eventText";
-
-const MM = 0.05;
+import { liquidationPrice, marginUse } from "@/lib/data/trading";
 
 interface PosRow {
   marketIdx: number;
@@ -28,35 +27,24 @@ interface PosRow {
   liq: number | null;
 }
 
-/** Liquidation mark for one position, holding the rest of the world's equity fixed. */
-function liqFor(size: number, entry: number, mark: number, equity: number): number | null {
-  const other = equity - size * (mark - entry);
-  if (size > 0) {
-    const p = (size * entry - other) / (size * (1 - MM));
-    return p > 0 ? p : null;
-  }
-  if (size < 0) {
-    const s = -size;
-    return (other + s * entry) / (s * (1 + MM));
-  }
-  return null;
-}
-
-function rowsFor(acct: WorldAccount, v: EventView, av: AccountView, w: World): PosRow[] {
-  return acct.pos[w]
-    .map((p, i) => {
-      const m = v.markets[i];
-      if (!m || Math.abs(p.size) < 1e-12) return null;
-      const mark = m.worlds[w].mark;
-      return { marketIdx: i, symbol: m.symbol, size: p.size, entry: p.entry, mark, pnl: p.size * (mark - p.entry), liq: liqFor(p.size, p.entry, mark, av.equity[w]) };
-    })
-    .filter(Boolean) as PosRow[];
+/** The same positions, P&L and liquidation prices as the terminal (lib/data/trading liquidationPrice). */
+function rowsFor(acct: WorldAccount, v: EventView, _av: AccountView, w: World): PosRow[] {
+  const reality = v.event.kind === "reality";
+  const live = acct.pos[w]
+    .map((p, i) => ({ p, i, m: v.markets[i], mk: v.event.markets[i] }))
+    .filter((x) => x.p && Math.abs(x.p.size) >= 1e-12 && x.m && x.mk);
+  const margin = live.map(({ p, m, mk }) => ({ size: p.size, entry: p.entry, spot: m.spot, skewScale: mk.skewScale }));
+  return live.map(({ p, i, m }, j) => {
+    const mark = m.worlds[w].mark;
+    return { marketIdx: i, symbol: m.symbol, size: p.size, entry: p.entry, mark, pnl: p.size * (mark - p.entry), liq: liquidationPrice(acct.bal[w], margin, j, reality ? 250 : 500) };
+  });
 }
 
 const TIPS = {
+  total: "Everything this wallet holds today: practice USDC in the wallet, plus each event at its odds (p × YES-world equity + (1 − p) × NO-world equity), plus Reality. Splitting moves dollars into an event; it does not spend them.",
   ev: "What your event balances are worth today, weighting each world by its odds: p times your YES-world equity plus (1 − p) times your NO-world equity, plus Reality.",
   equity: "Your dollars in this world plus the profit or loss on open positions, marked at this world's price.",
-  margin: "The margin your open positions need in this world: 10% of their size before the event resolves.",
+  margin: "The part of this balance your open positions use: 10% of their size at the oracle price, the price impact of closing them and any loss at the oracle price. Margin used plus what is free is the balance; it is the same In use the trade ticket shows.",
   liq: "The world's mark price at which this position would be closed by a liquidation, if nothing else changed.",
   upnl: "Profit or loss on open positions, with each world weighted by its odds of happening.",
 };
@@ -154,11 +142,11 @@ export function PortfolioPage() {
       />
 
       <HeroFigures
-        lead={{ label: <Term tip={TIPS.ev}>Expected value in events</Term>, value: usd(totals.ev, 2), sub: `${eventRows.length} open ${eventRows.length === 1 ? "event" : "events"}` }}
+        lead={{ label: <Term tip={TIPS.total}>Total value</Term>, value: usd(usdc + totals.ev, 2), sub: `${usd(usdc, 2)} USDC plus ${usd(totals.ev, 2)} in events and Reality` }}
         rest={[
+          { label: <Term tip={TIPS.ev}>In events and Reality</Term>, value: usd(totals.ev, 2), sub: `${eventRows.length} ${eventRows.length === 1 ? "event" : "events"}, odds-weighted` },
           { label: "Practice USDC in wallet", value: usd(usdc, 2), sub: "Ready to split into worlds" },
-          { label: <Term tip={TIPS.upnl}>Unrealized P&amp;L</Term>, value: <PnlText v={totals.upnl} format={(n) => signedUsd(n, 2)} />, sub: "Odds-weighted across worlds" },
-          { label: "Fees paid", value: usd(totals.fees, 2), sub: "Across every event" },
+          { label: <Term tip={TIPS.upnl}>Unrealized P&amp;L</Term>, value: <PnlText v={totals.upnl} format={(n) => signedUsd(n, 2)} />, sub: `Odds-weighted. Fees paid ${usd(totals.fees, 2)}` },
         ]}
       />
       <PreviewNote />
@@ -230,27 +218,27 @@ function WorldColumn({ w, a, v, av }: { w: World; a: WorldAccount; v: EventView;
           <dt className="text-xs text-ink-2">
             <Term tip={TIPS.equity}>Equity</Term>
           </dt>
-          <dd className="display-num mt-1 truncate text-[20px] text-ink">{usd(av.equity[w], 2)}</dd>
+          <dd className="display-num mt-1 truncate text-[20px] text-ink">{void_ ? "—" : usd(av.equity[w], 2)}</dd>
         </div>
         <div className="min-w-0">
           <dt className="text-xs text-ink-2">
             <Term tip={TIPS.margin}>Margin used</Term>
           </dt>
-          <dd className="display-num mt-1 truncate text-[20px] text-ink">{usd(av.im[w], 2)}</dd>
+          <dd className="display-num mt-1 truncate text-[20px] text-ink">{void_ ? "—" : usd(marginUse(a.bal[w], av.free[w]).inUse, 2)}</dd>
         </div>
       </dl>
       <div className="relative mt-5">
         {rows.length === 0 ? (
           <p className="text-sm text-ink-3">No open positions in this world.</p>
         ) : (
-          <PositionList rows={rows} />
+          <PositionList rows={rows} voided={void_} />
         )}
       </div>
     </div>
   );
 }
 
-function PositionList({ rows }: { rows: PosRow[] }) {
+function PositionList({ rows, voided = false }: { rows: PosRow[]; voided?: boolean }) {
   return (
     <table className="num w-full text-sm">
       <thead>
@@ -274,9 +262,15 @@ function PositionList({ rows }: { rows: PosRow[] }) {
             <td className="py-2.5 text-right text-ink">{qty(Math.abs(r.size), 4)}</td>
             <td className="hidden py-2.5 text-right text-ink-2 sm:table-cell">{usd(r.entry)}</td>
             <td className="py-2.5 text-right">
-              <PnlText v={r.pnl} format={(n) => signedUsd(n, 2)} />
+              {voided ? (
+                <span className="text-ink-2" title="This world did not happen, so the position never existed: no P&L, no fee. The dollars behind it come back in the winning world.">
+                  Void (refunded)
+                </span>
+              ) : (
+                <PnlText v={r.pnl} format={(n) => signedUsd(n, 2)} />
+              )}
             </td>
-            <td className="hidden py-2.5 text-right text-ink-2 md:table-cell">{r.liq ? usd(r.liq) : "—"}</td>
+            <td className="hidden py-2.5 text-right text-ink-2 md:table-cell">{voided ? "—" : r.liq ? usd(r.liq) : "—"}</td>
           </tr>
         ))}
       </tbody>
@@ -362,7 +356,7 @@ function RealityBlock({ r, loading }: { r: { a: WorldAccount; v: EventView; av: 
         {[
           ["Balance", usd(r.a.bal[0], 2)],
           ["Equity", usd(r.av.equity[0], 2)],
-          ["Margin used", usd(r.av.im[0], 2)],
+          ["Margin used", usd(marginUse(r.a.bal[0], r.av.free[0]).inUse, 2)],
         ].map(([k, val]) => (
           <div key={k} className="min-w-0 px-5 py-4 md:px-6">
             <dt className="text-xs text-ink-2">{k}</dt>

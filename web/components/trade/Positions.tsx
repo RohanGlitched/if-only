@@ -15,7 +15,7 @@ import { HideBotsToggle, useBots, useHideBots, Who } from "@/components/data/Bot
 import { activityLabel } from "@/lib/eventText";
 import type { ProgramEvent } from "@/lib/tx/events";
 import { localTime, localZone, phaseOf, utcTimeFull } from "./common";
-import { closeQuote } from "@/lib/data/trading";
+import { closeQuote, liquidationPrice } from "@/lib/data/trading";
 import { Term } from "@/components/ui/primitives";
 
 /** "Realized P&L +$0.26, fee $0.15, net +$0.11" from the close's Traded event. */
@@ -28,6 +28,13 @@ export function closeSummary(evs: ProgramEvent[]): string | null {
 }
 
 type Tab = "yes" | "no" | "landed" | "activity";
+
+/** One line on a voided position: it never happened, and the dollar behind it comes back in the winning world. */
+function VOID_LINE(r: { symbol: string; size: number; world: World }, refund: { name: string; bal: number | null } | null): string {
+  const lost = r.world === 0 ? "YES" : "NO";
+  const back = refund ? (refund.bal !== null ? ` The dollars that backed it come back as your ${usd(refund.bal, 2)} ${refund.name}$, which land in Reality.` : ` The dollars that backed it came back as ${refund.name}$ and landed in Reality.`) : "";
+  return `${lost} did not happen, so this ${r.size > 0 ? "long" : "short"} never existed: no P&L, no fee.${back}`;
+}
 
 interface Row {
   key: string;
@@ -42,31 +49,29 @@ interface Row {
   /** what closing it now pays: P&L at the exit fill (price impact included) minus the taker fee */
   closeNet: number;
   exit: number;
+  /** the world did not happen: the position never existed there */
+  voided: boolean;
+}
+
+/** Close tolerance: about 30 bps of price movement on top of the quoted price impact of closing. */
+export function closeSlippageBps(exit: number, mark: number): number {
+  const impact = mark > 0 ? Math.abs(exit - mark) / mark : 0;
+  return Math.max(10, Math.round(30 + impact * 10_000));
 }
 
 function rowsFor(acct: WorldAccount | null, view: EventView | null, w: World): Row[] {
   if (!acct || !view) return [];
   const reality = view.event.kind === "reality";
-  const mmr = (reality ? 250 : 500) / 10_000;
   const rows: Row[] = [];
   const live = acct.pos[w]
     .map((p, i) => ({ p, i, m: view.markets[i], mk: view.event.markets[i] }))
     .filter((x) => x.p && Math.abs(x.p.size) >= 1e-12 && x.m && x.mk);
-  for (const { p, i, m, mk } of live) {
+  const voided = view.event.kind !== "reality" && view.event.status !== "open" && view.event.outcome !== w;
+  const margin = live.map(({ p, m, mk }) => ({ size: p.size, entry: p.entry, spot: m.spot, skewScale: mk.skewScale }));
+  live.forEach(({ p, i, m, mk }, j) => {
     const mark = m.worlds[w].mark;
-    // program v2 liquidates at the oracle price with the closing impact; hold the other markets fixed
-    let other = acct.bal[w];
-    let otherReq = 0;
-    for (const o of live) {
-      if (o.i === i) continue;
-      other += o.p.size * (o.m.spot - o.p.entry);
-      const n = Math.abs(o.p.size) * o.m.spot;
-      otherReq += n * mmr + (n * Math.abs(o.p.size)) / (2 * o.mk.skewScale);
-    }
-    const k = mmr + Math.abs(p.size) / (2 * mk.skewScale);
-    let liq: number | null = null;
-    if (p.size > 0 && k < 1) liq = (p.size * p.entry - other + otherReq) / (p.size * (1 - k));
-    else if (p.size < 0) liq = (other - otherReq - p.size * p.entry) / (-p.size * (1 + k));
+    // program v2+ liquidates at the oracle price with the closing impact; hold the other markets fixed
+    const liq = liquidationPrice(acct.bal[w], margin, j, reality ? 250 : 500);
     const cq = closeQuote(p.size, p.entry, m.spot, mk.worlds[w].skew, mk.skewScale);
     rows.push({
       key: `${w}-${i}`,
@@ -77,11 +82,12 @@ function rowsFor(acct: WorldAccount | null, view: EventView | null, w: World): R
       entry: p.entry,
       mark,
       pnl: p.size * (mark - p.entry),
-      liq: liq && liq > 0 ? liq : null,
+      liq,
       exit: cq.exit,
       closeNet: cq.net,
+      voided,
     });
-  }
+  });
   return rows;
 }
 
@@ -146,12 +152,15 @@ export function Positions({ view }: { view: EventView }) {
   };
   const close = (r: Row, evId: number) =>
     run(
-      { kind: "trade", eventId: evId, world: r.world, marketIdx: r.marketIdx, size: -r.size, maxSlippageBps: 100 },
+      { kind: "trade", eventId: evId, world: r.world, marketIdx: r.marketIdx, size: -r.size, maxSlippageBps: closeSlippageBps(r.exit, r.mark) },
       { pending: `Closing ${r.symbol} ${r.size > 0 ? "long" : "short"}…`, done: `Closed ${r.symbol} ${r.size > 0 ? "long" : "short"}`, describe: closeSummary },
     );
   const canClose = tab === "landed" || phaseOf(ev, now) === "open";
 
   const rows = tab === "yes" ? yes : tab === "no" ? no : tab === "landed" ? landed : [];
+  // what comes back for a voided position: the winning world's dollars, which land in Reality
+  const winW = (ev.outcome ?? 0) as World;
+  const voidedRefund = acct && !isReality && ev.status !== "open" ? { name: winW === 0 ? "YES" : "NO", bal: acct.landed ? null : acct.bal[winW] } : null;
   const rowEvent = tab === "landed" ? 0 : ev.id;
 
   return (
@@ -217,11 +226,21 @@ export function Positions({ view }: { view: EventView }) {
                   <span className={r.size > 0 ? "text-up" : "text-down"}>{r.size > 0 ? "Long" : "Short"}</span> {qty(Math.abs(r.size), 4)} {r.symbol}
                   {tab !== "landed" && <span className="ml-1.5 text-xs text-ink-3">{r.world === 0 ? "if YES" : "if NO"}</span>}
                 </span>
-                <span className="text-right">
-                  <span className={`block text-sm font-medium ${r.closeNet >= 0 ? "text-up" : "text-down"}`}>{signedUsd(r.closeNet, 2)}</span>
-                  <span className="block text-xs text-ink-3">if you close now</span>
-                </span>
+                {r.voided ? (
+                  <span className="text-right">
+                    <span className="block text-sm font-medium text-ink-2">Void (refunded)</span>
+                    <span className="block text-xs text-ink-3">this world did not happen</span>
+                  </span>
+                ) : (
+                  <span className="text-right">
+                    <span className={`block text-sm font-medium ${r.closeNet >= 0 ? "text-up" : "text-down"}`}>{signedUsd(r.closeNet, 2)}</span>
+                    <span className="block text-xs text-ink-3">if you close now</span>
+                  </span>
+                )}
               </div>
+              {r.voided ? (
+                <p className="mt-1.5 text-xs leading-[18px] text-ink-3">{VOID_LINE(r, voidedRefund)}</p>
+              ) : (
               <div className="mt-1.5 grid grid-cols-4 gap-2 text-xs">
                 <span className="min-w-0">
                   <span className="block text-ink-3">Mark P&amp;L</span>
@@ -240,7 +259,8 @@ export function Positions({ view }: { view: EventView }) {
                   <span className="block truncate text-ink-2">{r.liq ? usd(r.liq) : "—"}</span>
                 </span>
               </div>
-              {canClose && (
+              )}
+              {canClose && !r.voided && (
                 <button
                   type="button"
                   disabled={busy === "trade"}
@@ -285,13 +305,25 @@ export function Positions({ view }: { view: EventView }) {
                   <td className="px-4 py-3 text-right text-ink">{qty(Math.abs(r.size), 4)}</td>
                   <td className="px-4 py-3 text-right text-ink">{usd(r.entry)}</td>
                   <td className="px-4 py-3 text-right text-ink">{usd(r.mark)}</td>
-                  <td className={`px-4 py-3 text-right ${r.pnl >= 0 ? "text-up" : "text-down"}`}>{signedUsd(r.pnl, 2)}</td>
-                  <td className={`px-4 py-3 text-right font-medium ${r.closeNet >= 0 ? "text-up" : "text-down"}`} title={`Closes at about ${usd(r.exit)}`}>
-                    {signedUsd(r.closeNet, 2)}
-                  </td>
-                  <td className="px-4 py-3 text-right text-ink-2">{r.liq ? usd(r.liq) : "—"}</td>
+                  {r.voided ? (
+                    <>
+                      <td className="px-4 py-3 text-right text-ink-3">—</td>
+                      <td className="px-4 py-3 text-right font-medium text-ink-2" title={VOID_LINE(r, voidedRefund)}>
+                        Void (refunded)
+                      </td>
+                      <td className="px-4 py-3 text-right text-ink-3">—</td>
+                    </>
+                  ) : (
+                    <>
+                      <td className={`px-4 py-3 text-right ${r.pnl >= 0 ? "text-up" : "text-down"}`}>{signedUsd(r.pnl, 2)}</td>
+                      <td className={`px-4 py-3 text-right font-medium ${r.closeNet >= 0 ? "text-up" : "text-down"}`} title={`Closes at about ${usd(r.exit)}`}>
+                        {signedUsd(r.closeNet, 2)}
+                      </td>
+                      <td className="px-4 py-3 text-right text-ink-2">{r.liq ? usd(r.liq) : "—"}</td>
+                    </>
+                  )}
                   <td className="px-4 py-3 text-right">
-                    {canClose && (
+                    {canClose && !r.voided && (
                       <button
                         type="button"
                         disabled={busy === "trade"}
