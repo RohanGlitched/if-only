@@ -14,11 +14,13 @@ import { activityLabel } from "@/lib/eventText";
 import { PreviewNote, TableSkeleton, useIndexed } from "../common";
 import { Header, HeroFigures, Ledger, Sect as Section, Shell, SplitBar, Surface, WorldName } from "./kit";
 import { TEAM_CUT } from "@/lib/copy";
+import { RELAYER_PAYS_RENT } from "@/lib/data/rent";
+import { useStatsSummary } from "@/lib/statsSummary";
 import { LABEL, TIP, useProof } from "@/lib/proof";
 import { explorerAddr } from "@/components/ui/Toast";
 import { FeesChart, FeesLegend, VolumeChart } from "./charts";
 import { botBlurb } from "@/lib/botBlurbs";
-import { houseShareFromLeaderboard, houseShareFromSummary, houseShareText, type HouseShare } from "@/lib/houseShare";
+import { houseShareFromLeaderboard, houseShareText, type HouseShare } from "@/lib/houseShare";
 
 type Range = "48h" | "30d";
 
@@ -30,6 +32,8 @@ const TIPS = {
   expected: "p × fees in YES worlds + (1 − p) × fees in NO worlds, summed over events, plus Reality fees. This is the fee income the business expects to keep.",
   creator: "Event creators earn 10% of their event's fees. Today the If Only team creates every event, so this share goes to the team.",
   outside: "Distinct wallets that traded at least once and are not one of our labelled market-making bots. Many of these are our own test runs and judges' practice wallets.",
+  peopleSplit:
+    "Distinct wallets that traded at least once and are neither one of our labelled market-making bots nor one of the team's own test wallets. Both of those are labelled in the indexer and counted apart.",
   protocol: "The protocol keeps 20% of fees. The World Vault keeps 70%.",
   traders: "Wallets with an account in at least one event.",
 };
@@ -84,11 +88,17 @@ export function StatsPage() {
             rest={[
               { label: <Term tip={TIP.protocol}>{LABEL.protocol}</Term>, value: proof ? usd(proof.fees.protocol, 2) : "—", sub: `${proof?.split.protocol ?? 20}%, odds-weighted` },
               { label: <Term tip={TIP.volume}>{LABEL.volume}</Term>, value: proof ? compactUsd(proof.volume) : "—", sub: `${n} events and Reality` },
-              {
-                label: <Term tip={TIPS.outside}>Wallets other than our bots</Term>,
-                value: proof?.wallets ? proof.wallets.people.toLocaleString("en-US") : "—",
-                sub: proof?.wallets ? `Of ${proof.wallets.total} in total; many are our own test runs` : "From the indexer",
-              },
+              proof?.wallets?.split
+                ? {
+                    label: <Term tip={TIPS.peopleSplit}>People who traded</Term>,
+                    value: proof.wallets.split.outside.toLocaleString("en-US"),
+                    sub: `Outside wallets. Plus ${proof.wallets.split.team !== null ? `${proof.wallets.split.team} team test wallets and ` : ""}${proof.wallets.split.bots ?? proof.wallets.bots} house bots, of ${proof.wallets.total}`,
+                  }
+                : {
+                    label: <Term tip={TIPS.outside}>Wallets other than our bots</Term>,
+                    value: proof?.wallets ? proof.wallets.people.toLocaleString("en-US") : "—",
+                    sub: proof?.wallets ? `Of ${proof.wallets.total} in total, ${proof.wallets.bots} house bots; many are our own test runs` : "From the indexer",
+                  },
             ]}
           />
           {proof && <WorldFees yes={proof.fees.yes} no={proof.fees.no} reality={proof.fees.reality} />}
@@ -526,7 +536,10 @@ function UnitEconomics() {
         ))}
       </dl>
       <p className="mt-3 text-xs text-ink-3">
-        The faucet tops up a practice wallet with SOL for this rent while its hourly budget lasts. A wallet past that budget needs devnet SOL for its first trade in a new event. Source:{" "}
+        {RELAYER_PAYS_RENT
+          ? "On program v3 the relayer pays this rent inside the trade (open_account_v2) and gets it back when the account closes, so a trader needs no SOL. The relayer sponsors new accounts within hourly budgets per wallet, per network and in total."
+          : "The faucet tops up a practice wallet with SOL for this rent while its hourly budget lasts. A wallet past that budget needs devnet SOL for its first trade in a new event."}{" "}
+        Source:{" "}
         <a href="/api/facts" className="link text-ink-2">
           /api/facts
         </a>
@@ -538,24 +551,11 @@ function UnitEconomics() {
 
 /** "House market makers: X% of volume, Y% of fees", from the indexer summary, else the leaderboard. */
 export function HouseShareLine() {
-  const { mode, now } = useData();
+  const { mode } = useData();
   const bots = useBots();
   const { data: board } = useIndexed((ix) => ix.leaderboard({ limit: 200 }), [], 60_000);
-  const [fromSummary, setFromSummary] = useState<HouseShare | null>(null);
-  const day = Math.floor((now || 0) / 86400);
-  useEffect(() => {
-    if (mode !== "chain" || !day) return;
-    let stop = false;
-    fetch(`/api/indexer/stats?bucket=1d&from=${day * 86400 - 86400}`)
-      .then((r) => (r.ok ? (r.json() as Promise<{ houseShare?: unknown }>) : null))
-      .then((j) => {
-        if (!stop) setFromSummary(houseShareFromSummary(j?.houseShare));
-      })
-      .catch(() => {});
-    return () => {
-      stop = true;
-    };
-  }, [mode, day]);
+  const summary = useStatsSummary(mode === "chain");
+  const fromSummary: HouseShare | null = summary?.houseShare ?? null;
   const h = fromSummary ?? (board ? houseShareFromLeaderboard(board, (o) => bots.has(o)) : null);
   if (mode === "mock" || !h) return null;
   return (
@@ -595,6 +595,7 @@ function Leaderboard() {
   }, [bots, data]);
   const rows = useMemo(() => (data ?? []).filter((r) => !hide || !known.has(r.owner)).slice(0, 20), [data, hide, known]);
   const people = (data ?? []).filter((r) => !known.has(r.owner)).length;
+  const proof = useProof();
   return (
     <Section
       id="leaderboard"
@@ -633,7 +634,8 @@ function Leaderboard() {
       </Surface>
       {data && data.length > 0 && (
         <p className="num mt-3 text-xs text-ink-3">
-          {data.length.toLocaleString("en-US")} wallets: {(data.length - people).toLocaleString("en-US")} labelled bots and {people.toLocaleString("en-US")} other wallets, many of them our own test runs. Updates every few seconds from the indexer.
+          Top {data.length.toLocaleString("en-US")} wallets by volume: {(data.length - people).toLocaleString("en-US")} labelled bots and {people.toLocaleString("en-US")} other wallets
+          {proof?.wallets?.source === "summary" ? `, of ${proof.wallets.total.toLocaleString("en-US")} that have traded` : ""}. Updates every few seconds from the indexer.
         </p>
       )}
     </Section>

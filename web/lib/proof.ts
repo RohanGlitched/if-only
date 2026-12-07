@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useData } from "@/components/data/DataProvider";
 import { useIndexed } from "@/components/pages/common";
 import { useBots } from "@/components/data/Bots";
+import { useStatsSummary, type PeopleSplit } from "@/lib/statsSummary";
 
 /** Test files in iff/tests and their case counts, run with anchor-bankrun against the compiled program. */
 export const TESTS = [
@@ -40,7 +41,12 @@ export const TIP = {
 
 export interface Proof {
   volume: number;
-  wallets: { total: number; bots: number; people: number } | null;
+  /**
+   * Distinct wallets, each counted once: from the indexer's lifetime summary when it has one (so every page shows the
+   * same figure), else from the leaderboard. `people` is every wallet other than the labelled bots; `split` separates
+   * outside traders from the team's own test wallets once the keeper labels them.
+   */
+  wallets: { total: number; bots: number; people: number; split: PeopleSplit | null; source: "summary" | "leaderboard" } | null;
   landed: number;
   open: number;
   fees: { weighted: number; vault: number; protocol: number; creator: number; yes: number; no: number; reality: number };
@@ -55,6 +61,7 @@ export function useProof(): Proof | null {
   const { views, snapshot } = useData();
   const bots = useBots();
   const { data: board } = useIndexed((ix) => ix.leaderboard({ limit: 200 }), [], 60_000);
+  const summary = useStatsSummary();
   return useMemo(() => {
     if (!snapshot) return null;
     const split = snapshot.config.feeSplit ?? { vault: 70, protocol: 20, creator: 10 };
@@ -77,10 +84,12 @@ export function useProof(): Proof | null {
       }
     }
     let wallets: Proof["wallets"] = null;
-    if (board) {
+    if (summary) {
+      wallets = { total: summary.uniqueWallets, bots: summary.uniqueBots, people: summary.uniqueOther, split: summary.people, source: "summary" };
+    } else if (board && summary === null) {
       const isBot = (r: { owner: string; bot: boolean }) => r.bot || bots.has(r.owner);
       const nb = board.filter(isBot).length;
-      wallets = { total: board.length, bots: nb, people: board.length - nb };
+      wallets = { total: board.length, bots: nb, people: board.length - nb, split: null, source: "leaderboard" };
     }
     return {
       volume,
@@ -98,5 +107,5 @@ export function useProof(): Proof | null {
       },
       split,
     };
-  }, [views, snapshot, board, bots]);
+  }, [views, snapshot, board, bots, summary]);
 }

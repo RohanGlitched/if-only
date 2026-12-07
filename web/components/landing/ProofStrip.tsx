@@ -41,6 +41,16 @@ function CopyProgram({ id }: { id: string }) {
   );
 }
 
+/** "4 outside traders, 12 team tests, 8 house bots" once the keeper labels team wallets; else the bot count. Same source as /stats. */
+function walletSub(w: NonNullable<NonNullable<ReturnType<typeof useProof>>["wallets"]>): string {
+  const s = w.split;
+  if (!s) return `${w.bots} are house market makers`;
+  const parts = [`${s.outside.toLocaleString("en-US")} outside`];
+  if (s.team !== null) parts.push(`${s.team.toLocaleString("en-US")} team tests`);
+  parts.push(`${(s.bots ?? w.bots).toLocaleString("en-US")} house bots`);
+  return parts.join(", ");
+}
+
 /** Live figures right under the hero: volume, unique wallets, events landed, tests, program. */
 export function ProofStrip() {
   const { snapshot, mode } = useData();
@@ -54,7 +64,7 @@ export function ProofStrip() {
         <Cell
           label={<Term tip={TIP.wallets}>{LABEL.wallets}</Term>}
           value={proof?.wallets ? proof.wallets.total.toLocaleString("en-US") : sk}
-          sub={proof?.wallets ? `${proof.wallets.bots} are house market makers` : "From the indexer"}
+          sub={proof?.wallets ? walletSub(proof.wallets) : "From the indexer"}
         />
         <Cell label={<Term tip={TIP.landed}>{LABEL.landed}</Term>} value={proof ? proof.landed.toLocaleString("en-US") : sk} sub={proof ? `${proof.open} open now` : undefined} />
         <Cell label="Program tests" value={TEST_COUNT} sub="Run against the compiled program" />
