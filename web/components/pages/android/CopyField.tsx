@@ -6,20 +6,19 @@ import { useState } from "react";
 export function CopyField({ label, value, breakAt }: { label: string; value: string; breakAt?: string }) {
   const [done, setDone] = useState(false);
   // wrap only at the separator (66:FA:…), never inside a pair; break anywhere when there is none
-  const parts = breakAt ? value.split(breakAt) : null;
+  const sep = breakAt ?? "";
+  const parts = sep ? value.split(sep) : null;
   return (
     <div className="flex items-center gap-3 rounded-[10px] border border-line bg-bg py-2.5 pr-2.5 pl-4">
       <code className={`min-w-0 flex-1 font-mono text-[13px] leading-[22px] text-ink select-all ${parts ? "break-normal" : "break-all"}`}>
         {parts
           ? parts.map((x, i) => (
               <span key={i}>
-                {x}
-                {i < parts.length - 1 && (
-                  <>
-                    {breakAt}
-                    <wbr />
-                  </>
-                )}
+                <span className="whitespace-nowrap">
+                  {x}
+                  {i < parts.length - 1 && sep.trim() ? sep : ""}
+                </span>
+                {i < parts.length - 1 && (sep.trim() ? <wbr /> : " ")}
               </span>
             ))
           : value}
