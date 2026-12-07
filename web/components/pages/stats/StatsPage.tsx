@@ -9,8 +9,11 @@ import { ago, compactUsd, odds, signedUsd, usd } from "@/lib/format";
 import type { ActivityRow, BotRow, LeaderboardRow, StatsPoint } from "@/lib/data/indexer";
 import { BotTag, HideBotsToggle, useBots, useHideBots, Who } from "@/components/data/Bots";
 import { explorerTx } from "@/components/ui/Toast";
+import { PublicKey } from "@solana/web3.js";
 import { activityLabel } from "@/lib/eventText";
 import { Figures, PageHeader, PageShell, PreviewNote, Section, TableSkeleton, useIndexed } from "../common";
+import { LABEL, TIP, useProof } from "@/lib/proof";
+import { explorerAddr } from "@/components/ui/Toast";
 import { FeesChart, FeesLegend, VolumeChart } from "./charts";
 
 type Range = "48h" | "30d";
@@ -38,18 +41,8 @@ export function StatsPage() {
     60_000,
   );
 
-  const k = useMemo(() => {
-    const evs = views.filter((v) => v.event.id !== 0);
-    const reality = views.find((v) => v.event.id === 0);
-    const feesYes = evs.reduce((s, v) => s + v.feesYes, 0);
-    const feesNo = evs.reduce((s, v) => s + v.feesNo, 0);
-    const feesReality = reality?.feesYes ?? 0;
-    const expected = views.reduce((s, v) => s + v.expectedRevenue, 0);
-    const creator = evs.reduce((s, v) => s + v.creatorExpected, 0);
-    const volume = views.reduce((s, v) => s + v.volume, 0);
-    const traders = views.reduce((s, v) => s + v.event.stats.nAccounts, 0);
-    return { feesYes, feesNo, feesReality, expected, creator, protocol: expected * FEE_SPLIT.protocol, volume, traders, n: evs.length };
-  }, [views]);
+  const proof = useProof();
+  const n = views.filter((v) => v.event.id !== 0).length;
 
   const rows = useMemo(
     () =>
@@ -82,19 +75,24 @@ export function StatsPage() {
           <Figures
             cols={4}
             items={[
-              { label: <Term tip={TIPS.expected}>Expected revenue</Term>, value: <span className="num">{compactUsd(k.expected)}</span>, sub: "All fees, odds-weighted" },
-              { label: <Term tip={TIPS.volume}>Total volume</Term>, value: <span className="num">{compactUsd(k.volume)}</span>, sub: `${k.n} events and Reality` },
-              { label: <Term tip={TIPS.feesYes}>Fees in YES worlds</Term>, value: <span className="num">{compactUsd(k.feesYes)}</span>, sub: "Kept where YES happens" },
-              { label: <Term tip={TIPS.feesNo}>Fees in NO worlds</Term>, value: <span className="num">{compactUsd(k.feesNo)}</span>, sub: "Kept where NO happens" },
-              { label: <Term tip={TIPS.feesReality}>Fees in Reality</Term>, value: <span className="num">{compactUsd(k.feesReality)}</span>, sub: "Final" },
-              { label: <Term tip={TIPS.creator}>Creator earnings</Term>, value: <span className="num">{compactUsd(k.creator)}</span>, sub: "10% of event fees, expected" },
-              { label: <Term tip={TIPS.protocol}>Protocol share</Term>, value: <span className="num">{compactUsd(k.protocol)}</span>, sub: "20% of expected revenue" },
-              { label: <Term tip={TIPS.traders}>Trader accounts</Term>, value: <span className="num">{k.traders.toLocaleString("en-US")}</span>, sub: "Across all events" },
+              { label: <Term tip={TIP.feesWeighted}>{LABEL.feesWeighted}</Term>, value: <span className="num">{proof ? usd(proof.fees.weighted, 2) : "—"}</span>, sub: "Every fee, by its world's odds" },
+              { label: <Term tip={TIP.protocol}>{LABEL.protocol}</Term>, value: <span className="num">{proof ? usd(proof.fees.protocol, 2) : "—"}</span>, sub: `${proof?.split.protocol ?? 20}% of fees, odds-weighted` },
+              { label: <Term tip={TIP.volume}>{LABEL.volume}</Term>, value: <span className="num">{proof ? compactUsd(proof.volume) : "—"}</span>, sub: `${n} listed events and Reality` },
+              {
+                label: <Term tip={TIP.wallets}>{LABEL.wallets}</Term>,
+                value: <span className="num">{proof?.wallets ? proof.wallets.total.toLocaleString("en-US") : "—"}</span>,
+                sub: proof?.wallets ? `${proof.wallets.people} people, ${proof.wallets.bots} house market makers` : "From the indexer",
+              },
+              { label: <Term tip={TIPS.feesYes}>Fees in YES worlds</Term>, value: <span className="num">{proof ? usd(proof.fees.yes, 2) : "—"}</span>, sub: "Kept where YES happens" },
+              { label: <Term tip={TIPS.feesNo}>Fees in NO worlds</Term>, value: <span className="num">{proof ? usd(proof.fees.no, 2) : "—"}</span>, sub: "Kept where NO happens" },
+              { label: <Term tip={TIPS.feesReality}>Fees in Reality</Term>, value: <span className="num">{proof ? usd(proof.fees.reality, 2) : "—"}</span>, sub: "Final" },
+              { label: <Term tip={TIP.creator}>{LABEL.creator}</Term>, value: <span className="num">{proof ? usd(proof.fees.creator, 2) : "—"}</span>, sub: `${proof?.split.creator ?? 10}% of fees, odds-weighted` },
             ]}
           />
         )}
         <PreviewNote />
         <BotsNote />
+        <Ledgers />
       </div>
 
       <Section
@@ -152,7 +150,7 @@ export function StatsPage() {
         </div>
       </Section>
 
-      <Section id="by-event" title="Revenue by event" lede="Each event's fees in both worlds, the odds today, and what it is expected to earn.">
+      <Section id="by-event" title="Revenue by event" lede="Each event's fees in both worlds, today's odds, and its fees odds-weighted. Every event's ledgers live in its own account; the link opens it on the explorer.">
         <div className="overflow-hidden rounded-[14px] border border-line bg-surface">
           <div className="hidden grid-cols-[minmax(0,1fr)_100px_100px_80px_120px_110px] gap-6 border-b border-line px-6 py-3 text-xs text-ink-2 lg:grid">
             <span>Event</span>
@@ -160,7 +158,7 @@ export function StatsPage() {
             <span className="text-right">Fees, NO</span>
             <span className="text-right">Odds</span>
             <span className="text-right">
-              <Term tip={TIPS.expected}>Expected</Term>
+              <Term tip={TIP.feesWeighted}>Odds-weighted</Term>
             </span>
             <span className="text-right">
               <Term tip={TIPS.creator}>Creator</Term>
@@ -180,13 +178,28 @@ export function StatsPage() {
                     >
                       <div className="min-w-0">
                         <div className="text-sm text-ink lg:truncate">{v.event.question}</div>
-                        <div className="mt-0.5 text-xs text-ink-3">{open ? `${compactUsd(v.volume)} volume` : v.event.outcome === 0 ? "Resolved YES, YES fees kept" : "Resolved NO, NO fees kept"}</div>
+                        <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-ink-3">
+                          <span>{open ? `${compactUsd(v.volume)} volume` : v.event.outcome === 0 ? "Resolved YES, YES fees kept" : "Resolved NO, NO fees kept"}</span>
+                          {v.event.address && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                window.open(explorerAddr(v.event.address), "_blank", "noopener");
+                              }}
+                              className="underline decoration-dotted underline-offset-[3px] hover:text-ink"
+                            >
+                              Ledger account
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <div className="num grid grid-cols-3 gap-3 text-sm sm:grid-cols-5 lg:contents">
                         <Cell label="Fees, YES" v={usd(v.feesYes, 0)} dim={!open && v.event.outcome !== 0} dot="yes" />
                         <Cell label="Fees, NO" v={usd(v.feesNo, 0)} dim={!open && v.event.outcome !== 1} dot="no" />
                         <Cell label="Odds" v={open ? odds(p) : p === 1 ? "YES" : "NO"} />
-                        <Cell label="Expected" v={usd(v.expectedRevenue, 0)} strong />
+                        <Cell label="Odds-weighted" v={usd(v.expectedRevenue, 2)} strong />
                         <Cell label="Creator" v={usd(v.creatorExpected, 2)} />
                       </div>
                     </Link>
@@ -337,7 +350,6 @@ function WhyWeighted() {
   );
 }
 
-const BOTS_NOTE = "Market-making bots run by If Only provide liquidity and keep the two odds aligned.";
 
 function BotsNote() {
   const { mode } = useData();
@@ -346,15 +358,11 @@ function BotsNote() {
     <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
       <BotTag />
       <span>
-        {BOTS_NOTE} Their wallets carry a bot tag, and you can hide them in the{" "}
+        House market makers quote these markets from a published model. Their wallets carry a bot tag, and{" "}
         <a href="#leaderboard" className="link">
-          leaderboard
+          Hide bots
         </a>{" "}
-        and{" "}
-        <a href="#activity" className="link">
-          activity
-        </a>
-        .
+        removes them from the leaderboard and activity.
       </span>
     </p>
   );
@@ -517,7 +525,7 @@ function BotsSection() {
   const { data } = useIndexed((ix) => ix.bots(), [], 10 * 60_000);
   if (mode === "mock" || !data || !data.length) return null;
   return (
-    <Section id="bots" title="The bots" lede={`${BOTS_NOTE} Each one trades small sizes on devnet so the markets always have a price.`}>
+    <Section id="bots" title="The bots" lede="House market makers quote every market from a published model so there is always a price. Each wallet is listed here and tagged wherever it appears.">
       <ul className="grid gap-px overflow-hidden rounded-[14px] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
         {data.map((b) => (
           <li key={b.address} className="min-w-0 bg-surface px-5 py-4">
@@ -533,5 +541,39 @@ function BotsSection() {
         ))}
       </ul>
     </Section>
+  );
+}
+
+/** Where the fee balances sit on chain, each linked to the explorer. */
+function Ledgers() {
+  const { snapshot, mode } = useData();
+  if (mode === "mock" || !snapshot) return null;
+  let vault: string | null = null;
+  try {
+    vault = PublicKey.findProgramAddressSync([new TextEncoder().encode("vault")], new PublicKey(snapshot.programId))[0].toBase58();
+  } catch {}
+  const items: { k: string; a: string | null; note: string }[] = [
+    { k: "Protocol fee recipient", a: snapshot.config.protocol, note: "Claims the 20% protocol share from each event's ledgers" },
+    { k: "World Vault account", a: vault, note: "Shares, free USDC, allocations and fees earned" },
+    { k: "Practice USDC mint", a: snapshot.config.usdcMint, note: "Token-2022" },
+  ];
+  return (
+    <dl className="mt-6 grid gap-px overflow-hidden rounded-[14px] border border-line bg-line sm:grid-cols-3">
+      {items.map((it) => (
+        <div key={it.k} className="min-w-0 bg-surface px-4 py-3.5 md:px-6">
+          <dt className="text-xs text-ink-2">{it.k}</dt>
+          <dd className="mt-1 truncate">
+            {it.a ? (
+              <a href={explorerAddr(it.a)} target="_blank" rel="noreferrer" className="link font-mono text-xs">
+                {it.a.slice(0, 6)}…{it.a.slice(-6)}
+              </a>
+            ) : (
+              "—"
+            )}
+          </dd>
+          <dd className="mt-0.5 truncate text-xs text-ink-3">{it.note}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

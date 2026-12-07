@@ -7,16 +7,22 @@ import { useActiveAccount } from "@/components/wallet/WalletProviders";
 import { useToast } from "@/components/ui/Toast";
 import { useUserState } from "@/lib/tx/useTrader";
 import { Button, EmptyState, Segmented, Term } from "@/components/ui/primitives";
-import { FEE_SPLIT } from "@/lib/math/perp";
 import { compactUsd, odds, pct, signedUsd, usd } from "@/lib/format";
 import { Figures, PageHeader, PageShell, PreviewNote, Section, TableSkeleton } from "../common";
+import { LABEL, TIP, useProof } from "@/lib/proof";
+import { HOUSE_MM } from "@/lib/site";
+import { explorerTx } from "@/components/ui/Toast";
+import { readLp, vaultAction, type LpState } from "./vaultTx";
+import { useCallback, useEffect } from "react";
 
 const TIPS = {
   tvl: "All practice USDC the vault holds: the free part plus what is allocated to open events.",
   share: "What one vault share is worth: total value divided by shares. It rises as the vault books fees.",
   free: "USDC not tied to any event. Withdrawals are paid from this part.",
   allocated: "USDC the vault put into events so it can take the other side of trades in both worlds.",
-  expected: "Fees the vault keeps once events resolve, weighting each world's fees by its odds. Fees booked in the world that does not happen vanish with it.",
+  realised:
+    "The vault's 70% of the fees of events that have landed. The program's fees_earned counters hold all fees of landed events (vault, protocol and creator), so this shows 70% of them.",
+  pnl: "For landed events: what the vault got back minus what it put in. It already includes the vault's fees, traders' profits and losses against it, and what the odds pool paid to traders who moved the odds.",
   vbal: "The vault's conditional dollars inside the event, one balance per world.",
   value: "What the vault's stake in the event is worth today: p times its YES-world balance plus (1 − p) times its NO-world balance.",
 };
@@ -42,13 +48,14 @@ export function VaultPage() {
     [views],
   );
 
-  const expectedFees = useMemo(() => views.reduce((s, x) => s + x.expectedRevenue * FEE_SPLIT.vault, 0), [views]);
+  const proof = useProof();
+  const vaultPct = (snapshot?.config.feeSplit.vault ?? 70) / 100;
 
   return (
     <PageShell>
       <PageHeader
         title="World Vault"
-        lede="The vault is the other side of every branch perp, in both worlds of every event. Liquidity providers deposit practice USDC and earn 70% of all fees."
+        lede="The vault is the other side of every branch perp, in both worlds of every event, and it seeds every odds pool. Liquidity providers deposit practice USDC, receive shares and earn 70% of all fees."
       />
 
       <div className="mt-10">
@@ -62,14 +69,29 @@ export function VaultPage() {
               { label: <Term tip={TIPS.share}>Share price</Term>, value: <span className="num">{sharePrice != null ? `$${sharePrice.toFixed(4)}` : "—"}</span>, sub: "Book value per share" },
               { label: <Term tip={TIPS.free}>Free USDC</Term>, value: <span className="num">{compactUsd(v.freeUsdc)}</span>, sub: tvl ? `${pct(v.freeUsdc / tvl, 0)} of total` : undefined },
               { label: <Term tip={TIPS.allocated}>Allocated to events</Term>, value: <span className="num">{compactUsd(v.allocated)}</span>, sub: tvl ? `${pct(v.allocated / tvl, 0)} of total` : undefined },
-              { label: "Fees earned in YES worlds", value: <span className="num">{compactUsd(v.feesEarnedYes)}</span>, sub: "Kept only where YES happens" },
-              { label: "Fees earned in NO worlds", value: <span className="num">{compactUsd(v.feesEarnedNo)}</span>, sub: "Kept only where NO happens" },
-              { label: <Term tip={TIPS.expected}>Expected fee income</Term>, value: <span className="num">{compactUsd(expectedFees)}</span>, sub: "Odds-weighted, 70% share" },
-              { label: "Realized P&L against traders", value: <span className={`num ${v.pnlRealized >= 0 ? "text-ink" : "text-down"}`}>{signedUsd(v.pnlRealized, 0)}</span>, sub: "From closed positions" },
+              { label: <Term tip={TIP.vault}>{LABEL.vault}</Term>, value: <span className="num">{proof ? usd(proof.fees.vault, 2) : "—"}</span>, sub: "70% of fees, odds-weighted" },
+              {
+                label: <Term tip={TIPS.realised}>Fees realised</Term>,
+                value: <span className="num">{usd((v.feesEarnedYes + v.feesEarnedNo) * vaultPct, 2)}</span>,
+                sub: "Vault's 70%, landed events",
+              },
+              {
+                label: <Term tip={TIPS.pnl}>Result of landed events</Term>,
+                value: <span className={`num ${v.pnlRealized >= 0 ? "text-ink" : "text-down"}`}>{signedUsd(v.pnlRealized, 2)}</span>,
+                sub: "Fees in, trader profits and odds out",
+              },
+              { label: "Events landed", value: <span className="num">{proof ? proof.landed : "—"}</span>, sub: proof ? `${proof.open} open now` : undefined },
             ]}
           />
         )}
         <PreviewNote />
+        {v && v.pnlRealized < 0 && (
+          <p className="mt-4 max-w-[860px] text-sm leading-[22px] text-ink-2">
+            <span className="text-ink">Why the result can be negative.</span> The vault takes the other side of every trade and seeds every odds pool. On landed events, traders&apos; winning positions and traders who moved the odds
+            toward the outcome took out {usd(Math.abs(v.pnlRealized), 2)} more than the fees paid in. That is the price of always quoting; fees on open events and in Reality are not in this figure yet.
+          </p>
+        )}
+        <p className="mt-3 text-xs text-ink-3">{HOUSE_MM}</p>
       </div>
 
       <div className="mt-16 grid gap-10 md:mt-24 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-12">
@@ -146,6 +168,8 @@ export function VaultPage() {
             ["Traders can win", "The vault is the counterparty to every position. When traders profit in the world that happens, the vault pays them from its balance in that world."],
             ["Allocations are locked per event", "Dollars allocated to an event return to the free balance only after the event resolves and every position has landed."],
             ["Withdrawals use free USDC", "You can withdraw shares against the free part of the vault. If most of the vault is allocated, a withdrawal can wait for the next events to land."],
+            ["The odds pools cost something", "The vault seeds every odds pool. Traders who move the odds toward the real outcome are paid from those reserves, the usual cost of always quoting. Fees are meant to cover it over many events."],
+            ["Who holds the keys", "On devnet one admin key resolves the Fed and CPI events, sets parameters and holds the program's upgrade authority. Price events resolve from Pyth with no resolver. The mainnet plan is a multisig with a timelock."],
             ["Guards on every trade", "Each world caps how far its price can move from spot (15%), and trades that would leave the vault short of what it owes in a world are refused."],
           ].map(([t, b]) => (
             <div key={t} className="bg-surface p-6">
@@ -193,29 +217,76 @@ function AllocationBar({ free, allocated }: { free: number; allocated: number })
 }
 
 function DepositPanel({ sharePrice }: { sharePrice: number | null }) {
-  const { mode, snapshot } = useData();
+  const { mode, snapshot, refresh } = useData();
   const acct = useActiveAccount();
   const { usdc } = useUserState();
-  const { toast } = useToast();
+  const { toast, update } = useToast();
   const [side, setSide] = useState<"deposit" | "withdraw">("deposit");
   const [amount, setAmount] = useState("");
+  const [lp, setLp] = useState<LpState | null>(null);
+  const [busy, setBusy] = useState(false);
   const n = Number(amount) || 0;
-  const shares = sharePrice ? n / sharePrice : 0;
-  const err =
-    side === "deposit" && acct.address && n > usdc ? `You have ${usd(usdc, 2)} practice USDC.` : side === "withdraw" && n > 0 ? "You have no vault shares yet." : null;
+  const live = mode === "chain";
 
-  const submit = (e: React.FormEvent) => {
+  const loadLp = useCallback(() => {
+    if (!acct.address || !live) return;
+    readLp(acct.address)
+      .then(setLp)
+      .catch(() => setLp((x) => x ?? { shares: 0, lastDepositTs: null }));
+  }, [acct.address, live]);
+  useEffect(() => {
+    loadLp();
+  }, [loadLp]);
+
+  const myShares = lp?.shares ?? 0;
+  const lockLeft = lp?.lastDepositTs ? lp.lastDepositTs + 3600 - Math.floor(Date.now() / 1000) : 0;
+  const shares = sharePrice ? n / sharePrice : 0;
+  const freeVault = snapshot?.vault.freeUsdc ?? 0;
+  const err =
+    side === "deposit"
+      ? acct.address && n > usdc
+        ? `You have ${usd(usdc, 2)} practice USDC.`
+        : null
+      : n > myShares + 1e-9
+        ? myShares > 0
+          ? `You hold ${myShares.toLocaleString("en-US", { maximumFractionDigits: 4 })} shares.`
+          : "You have no vault shares yet. Deposit first."
+        : lockLeft > 0 && n > 0
+          ? `Deposits unlock an hour after they land, in about ${Math.ceil(lockLeft / 60)} minutes.`
+          : sharePrice && n * sharePrice > freeVault
+          ? "That is more than the vault's free USDC right now. Try a smaller amount."
+          : null;
+
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!acct.address) {
       window.dispatchEvent(new Event("ifonly:open-wallet"));
       return;
     }
-    if (!(n > 0) || err) return;
-    toast({
-      tone: "info",
-      title: mode === "mock" ? "Vault deposits open with the devnet program" : "Vault deposits are connected through the program SDK",
-      body: mode === "mock" ? "This page is showing preview data, so nothing was deposited." : "Depositing from this panel arrives with the SDK wiring.",
-    });
+    if (!(n > 0) || err || busy) return;
+    if (!live) {
+      toast({ tone: "info", title: "Vault deposits run on devnet", body: "This page is showing preview data, so nothing was sent." });
+      return;
+    }
+    setBusy(true);
+    const verb = side === "deposit" ? `Depositing ${usd(n, 2)}` : `Withdrawing ${n.toLocaleString("en-US", { maximumFractionDigits: 4 })} shares`;
+    const id = toast({ tone: "pending", title: `${verb}…` });
+    try {
+      const sig = await vaultAction(side, n, acct);
+      update(id, {
+        tone: "success",
+        title: side === "deposit" ? `Deposited ${usd(n, 2)} into the World Vault` : `Withdrew about ${usd(sharePrice ? n * sharePrice : 0, 2)}`,
+        href: explorerTx(sig),
+      });
+      setAmount("");
+      window.dispatchEvent(new CustomEvent("ifonly:ledger"));
+      refresh();
+      setTimeout(loadLp, 1200);
+    } catch (x) {
+      update(id, { tone: "error", title: `${verb} did not go through`, body: x instanceof Error ? x.message : "Try again." });
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -235,8 +306,13 @@ function DepositPanel({ sharePrice }: { sharePrice: number | null }) {
       <label htmlFor="vault-amt" className="mt-5 flex items-baseline justify-between text-sm">
         <span className="font-medium text-ink">{side === "deposit" ? "Amount (USDC)" : "Shares to withdraw"}</span>
         {acct.address && side === "deposit" && (
-          <button type="button" onClick={() => setAmount(usdc.toFixed(2))} className="num text-xs text-ink-2 hover:text-ink">
+          <button type="button" onClick={() => setAmount((Math.floor(usdc * 100) / 100).toFixed(2))} className="num text-xs text-ink-2 hover:text-ink">
             Wallet {usd(usdc, 2)}
+          </button>
+        )}
+        {acct.address && side === "withdraw" && myShares > 0 && (
+          <button type="button" onClick={() => setAmount(String(Math.floor(myShares * 10_000) / 10_000))} className="num text-xs text-ink-2 hover:text-ink">
+            Max {myShares.toLocaleString("en-US", { maximumFractionDigits: 4 })}
           </button>
         )}
       </label>
@@ -261,17 +337,22 @@ function DepositPanel({ sharePrice }: { sharePrice: number | null }) {
         </div>
         <div className="flex justify-between">
           <dt className="text-ink-2">Your shares</dt>
-          <dd className="text-ink">0</dd>
+          <dd className="text-ink">
+            {acct.address ? (lp ? `${myShares.toLocaleString("en-US", { maximumFractionDigits: 4 })}${sharePrice && myShares ? `, ${usd(myShares * sharePrice, 2)}` : ""}` : "…") : "Connect to see"}
+          </dd>
         </div>
         <div className="flex justify-between">
           <dt className="text-ink-2">Withdrawable now</dt>
           <dd className="text-ink">{snapshot ? compactUsd(snapshot.vault.freeUsdc) : "—"} vault-wide</dd>
         </div>
       </dl>
-      <Button type="submit" size="lg" className="mt-6 w-full" disabled={!!acct.address && (!(n > 0) || !!err)}>
+      <Button type="submit" size="lg" className="mt-6 w-full" loading={busy} disabled={!!acct.address && (!(n > 0) || !!err)}>
         {!acct.address ? "Connect to deposit" : side === "deposit" ? (n > 0 ? `Deposit ${usd(n, 2)}` : "Enter an amount") : n > 0 ? "Withdraw shares" : "Enter shares"}
       </Button>
-      <p className="mt-3 text-xs text-ink-3">Deposits are in practice USDC on devnet. Shares track the vault&apos;s book value.</p>
+      <p className="mt-3 text-xs leading-[18px] text-ink-3">
+        Practice USDC on devnet; the relayer pays the network fee. Shares track the vault&apos;s book value.
+        {side === "withdraw" && lockLeft > 0 ? ` A new deposit can be withdrawn after an hour; about ${Math.ceil(lockLeft / 60)} minutes to go.` : ""}
+      </p>
     </form>
   );
 }
