@@ -3,7 +3,14 @@
 //
 // Env: IFONLY_RPC, KEEPER_KEYPAIR, FAUCET_KEYPAIR (test-USDC mint authority, used for vault top-ups),
 //      ADMIN_KEYPAIR (optional: enables vault_reclaim),
-//      KEEPER_EVENTS=0 to stop creating rolling events, KEEPER_SAMPLE_MS (10000).
+//      KEEPER_EVENTS=0 to stop creating rolling events, KEEPER_SAMPLE_MS (10000), KEEPER_BURST_S (20),
+//      RELAYER_KEYPAIR (optional: enables the rent reclaim job and the relayer runway doc, iff_meta/relayer).
+//
+// Resolution timing: in the ±KEEPER_BURST_S seconds around every open oracle event's resolve_ts the sample loop
+// reads the condition feed every second and stores every new Pyth update, so the oracle history holds the first
+// update after resolve_ts. A fast loop then resolves as soon as the program accepts it (program v4: at once from
+// that stored sample; v3: from resolve_ts + 300 s). Each resolution's path, sample and lag are written into the
+// event's model doc (iff_model/{id}.resolution) and iff_resolutions/all.
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import {
   TOKEN_2022_PROGRAM_ID,
@@ -11,7 +18,9 @@ import {
   createMintToInstruction,
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
+import { Transaction } from "@solana/web3.js";
 import { conn, sdk, send, log, errMsg, sleep, nowS, big, keyPath, loadKey, guardProcess, USD } from "./common";
+import { commit, getDoc } from "./firestore";
 import { decodeText, oracleHistory, EventAccount, WorldAccount, RESOLVE_FALLBACK_DELAY } from "../../sdk/src/client";
 import { ASSETS, PYTH_DEVNET, KIND, STATUS, CATEGORY, CMP, REALITY_ID } from "../../sdk/src/pda";
 import { worldRisk } from "../../sdk/src/perp";
@@ -25,6 +34,9 @@ const keeper = loadKey(keyPath("KEEPER_KEYPAIR", "keys/keeper.json"));
 const faucet = loadKey(keyPath("FAUCET_KEYPAIR", "keys/faucet.json"));
 const adminPath = process.env.ADMIN_KEYPAIR;
 const admin = adminPath && fs.existsSync(keyPath("ADMIN_KEYPAIR", adminPath)) ? loadKey(keyPath("ADMIN_KEYPAIR", adminPath)) : null;
+const relayerPath = process.env.RELAYER_KEYPAIR;
+/** The web relayer (fee and rent payer for practice wallets): only used to take back rent it paid (reclaim_rent). */
+const relayer = relayerPath && fs.existsSync(keyPath("RELAYER_KEYPAIR", relayerPath)) ? loadKey(keyPath("RELAYER_KEYPAIR", relayerPath)) : null;
 const MEMO = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 const memoIx = (text: string) => new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from(text) });
 
@@ -46,20 +58,55 @@ const pythKeys = ASSETS.map((s) => PYTH_DEVNET[s].account);
 let lastSampleTs = [0, 0, 0];
 let spot = [0n, 0n, 0n];
 let sampleFails = 0;
+/** Seconds either side of a resolve_ts in which the condition feed is read every second. */
+const BURST_S = Number(process.env.KEEPER_BURST_S ?? 20);
+/** Program SAMPLE_SPACING: v3 stores a sample only this long after the previous one. */
+const SAMPLE_SPACING = 5;
+/** resolve_ts and condition asset of every open oracle event (refreshed by the main loop). */
+let watch: { id: bigint; ts: number; asset: number }[] = [];
+/** Newest publish time sent per asset (samples sent in a burst are not awaited). */
+const sentTs = [0, 0, 0];
+/** Pyth updates seen around each resolve_ts: `${eventId}` → [{ ts, prev, price, stored }] */
+const burstSeen = new Map<string, { ts: number; prev: number; price: number; sent: boolean }[]>();
 
-function pythPublishTs(data: Buffer): { price: bigint; ts: number } {
+function pythPublishTs(data: Buffer): { price: bigint; ts: number; prev: number } {
   // disc 8 + write_authority 32 + verification tag (1 = Full → 1 byte; 0 = Partial → 2 bytes)
   const tag = data[40];
   const o = 8 + 32 + (tag === 1 ? 1 : 2) + 32;
   const p = data.readBigInt64LE(o);
   const expo = data.readInt32LE(o + 16);
   const ts = Number(data.readBigInt64LE(o + 20));
+  const prev = Number(data.readBigInt64LE(o + 28));
   const scale = expo + 6;
   const price = scale >= 0 ? p * 10n ** BigInt(scale) : p / 10n ** BigInt(-scale);
-  return { price, ts };
+  return { price, ts, prev };
+}
+
+/** The resolve_ts each asset is bursting around right now, if any. */
+function bursts(t: number): Map<number, { ts: number; ids: bigint[] }> {
+  const m = new Map<number, { ts: number; ids: bigint[] }>();
+  for (const w of watch) {
+    if (Math.abs(t - w.ts) > BURST_S) continue;
+    const cur = m.get(w.asset);
+    if (cur && cur.ts === w.ts) cur.ids.push(w.id);
+    else if (!cur || Math.abs(t - w.ts) < Math.abs(t - cur.ts)) m.set(w.asset, { ts: w.ts, ids: [w.id] });
+  }
+  return m;
+}
+
+/** Signs and sends without waiting for confirmation (burst samples: the next second's read decides what to send). */
+async function sendNoWait(ixs: TransactionInstruction[]) {
+  const tx = new Transaction().add(...ixs);
+  const { blockhash } = await conn.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash;
+  tx.feePayer = keeper.publicKey;
+  tx.sign(keeper);
+  return conn.sendRawTransaction(tx.serialize(), { skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 2 });
 }
 
 async function sampleTick() {
+  const t = nowS();
+  const burst = bursts(t);
   const infos = await conn.getMultipleAccountsInfo([...oracleKeys, ...pythKeys], "confirmed");
   const ixs: TransactionInstruction[] = [];
   for (let a = 0; a < 3; a++) {
@@ -72,11 +119,30 @@ async function sampleTick() {
     spot[a] = big(o.price);
     const p = pythPublishTs(pi.data);
     // the program only accepts Full-verified updates; a Partial one would fail the whole transaction
-    if (pi.data[40] === 1 && p.ts >= lastSampleTs[a] + 5) ixs.push(await sdk.sampleIx(a, o.pythAccount));
+    if (pi.data[40] !== 1) continue;
+    const b = burst.get(a);
+    if (b) {
+      for (const id of b.ids) {
+        const k = String(id);
+        const seen = burstSeen.get(k) ?? [];
+        if (!seen.some((x) => x.ts === p.ts)) seen.push({ ts: p.ts, prev: p.prev, price: Number(p.price) / 1e6, sent: false });
+        burstSeen.set(k, seen);
+      }
+      // every new update; but none in the SAMPLE_SPACING seconds before resolve_ts, so the v3 spacing can never
+      // drop the first update at or after it
+      const fresh = p.ts > Math.max(lastSampleTs[a], sentTs[a]);
+      const blocked = p.ts < b.ts && p.ts >= b.ts - SAMPLE_SPACING;
+      if (fresh && !blocked) {
+        ixs.push(await sdk.sampleIx(a, o.pythAccount));
+        sentTs[a] = p.ts;
+        for (const id of b.ids) for (const x of burstSeen.get(String(id)) ?? []) if (x.ts === p.ts) x.sent = true;
+      }
+    } else if (p.ts >= lastSampleTs[a] + 5) ixs.push(await sdk.sampleIx(a, o.pythAccount));
   }
   if (!ixs.length) return;
   try {
-    await send([memoIx("iff:sample"), ...ixs], [keeper]);
+    if (burst.size) await sendNoWait([memoIx("iff:sample"), ...ixs]);
+    else await send([memoIx("iff:sample"), ...ixs], [keeper]);
     sampleFails = 0;
   } catch (e) {
     if (++sampleFails % 5 === 1) log("sample failed", errMsg(e));
@@ -87,7 +153,10 @@ async function sampleLoop() {
   for (;;) {
     const t0 = Date.now();
     await sampleTick().catch((e) => log("sample tick", errMsg(e)));
-    await sleep(Math.max(1000, SAMPLE_MS - (Date.now() - t0)));
+    // every second from BURST_S before a resolve_ts to BURST_S after it
+    const t = nowS();
+    const soon = watch.some((w) => w.ts - t <= BURST_S + SAMPLE_MS / 1000 && t - w.ts <= BURST_S);
+    await sleep(soon ? Math.max(200, 1000 - (Date.now() - t0)) : Math.max(1000, SAMPLE_MS - (Date.now() - t0)));
   }
 }
 
@@ -113,25 +182,118 @@ const pricesFor = (e: EventAccount, pm: Map<number, bigint>) => Array.from({ len
 // ------------------------------------------------------------------ resolution + landing
 
 const resolveFailLogged = new Set<string>();
+const resolving = new Set<string>();
+const resolvedDone = new Set<string>();
+const resolveNext = new Map<string, number>();
+let lastEvs: Ev[] = [];
+
+/** "canonical update" (a PriceUpdateV2 passed in), "canonical sample" (v4, the stored first update after
+ *  resolve_ts), "fallback sample" (the earliest stored sample at or after resolve_ts, from resolve_ts + 300 s). */
+const PATHS = ["canonical update", "canonical sample", "fallback sample"] as const;
+
+async function resolveOne(e: Ev) {
+  const k = String(e.id);
+  if (resolving.has(k) || resolvedDone.has(k)) return;
+  const t = nowS();
+  const rts = Number(big(e.a.resolveTs));
+  if (t < rts || t < (resolveNext.get(k) ?? 0)) return;
+  resolving.add(k);
+  try {
+    // Without a Hermes key no PriceUpdateV2 is passed: the program takes the stored canonical sample (v4) at once,
+    // or the deterministic history fallback from resolve_ts + RESOLVE_FALLBACK_DELAY.
+    const sig = await send([await sdk.resolveOracleIx(e.id, undefined, e.a)], [keeper]);
+    resolvedDone.add(k);
+    log(`resolved event ${e.id} "${decodeText(e.a.question)}" ${t - rts}s after its time`, sig.slice(0, 12));
+    await recordResolution(e, sig).catch((err) => log(`resolution record ${e.id}`, errMsg(err)));
+  } catch (err) {
+    const m = errMsg(err);
+    // before the fallback opens, retry every 2 s for a canonical sample (v4), then wait for resolve_ts + 300 s
+    const early = /FallbackTooEarly|only 300 s after|No oracle sample in the resolution window/i.test(m);
+    resolveNext.set(k, early ? (t - rts < 60 ? t + 2 : Math.min(t + 15, rts + RESOLVE_FALLBACK_DELAY + 1)) : t + 15);
+    if (!early && (!resolveFailLogged.has(k) || t % 600 < 30)) log(`resolve ${e.id} failed`, m);
+    if (!early) resolveFailLogged.add(k);
+    if (/EventNotOpen|not open/i.test(m)) resolvedDone.add(k);
+  } finally {
+    resolving.delete(k);
+  }
+}
 
 async function resolveDue(evs: Ev[]) {
-  const t = nowS();
   for (const e of evs) {
     if (e.a.kind !== KIND.ORACLE || e.a.status !== STATUS.OPEN) continue;
-    const rts = Number(big(e.a.resolveTs));
-    // v3: without the canonical Pyth update the program resolves from history only from resolve_ts + 300 s
-    // (RESOLVE_FALLBACK_DELAY), from the earliest sample at or after resolve_ts (the sample loop takes one every ~10 s).
-    if (t < rts + RESOLVE_FALLBACK_DELAY + 3) continue;
-    try {
-      // No canonical Pyth update passed (Hermes needs an API key): the deterministic history fallback.
-      const sig = await send([await sdk.resolveOracleIx(e.id, undefined, e.a)], [keeper]);
-      log(`resolved event ${e.id} "${decodeText(e.a.question)}"`, sig.slice(0, 12));
-    } catch (err) {
-      const k = `${e.id}`;
-      if (!resolveFailLogged.has(k) || t % 600 < 30) log(`resolve ${e.id} failed`, errMsg(err));
-      resolveFailLogged.add(k);
-    }
+    await resolveOne(e);
   }
+}
+
+/** Fast loop: every second, any open oracle event past its resolve_ts is tried (see resolveOne for the back-off). */
+async function resolveLoop() {
+  for (;;) {
+    const t = nowS();
+    const due = lastEvs.filter((e) => e.a.kind === KIND.ORACLE && e.a.status === STATUS.OPEN && t >= Number(big(e.a.resolveTs)));
+    for (const e of due) await resolveOne(e).catch(() => {});
+    await sleep(1000);
+  }
+}
+
+/** Writes how the event resolved (path, sample, lags, the Pyth updates seen around resolve_ts) into its model doc. */
+async function recordResolution(e: Ev, sig: string) {
+  const rts = Number(big(e.a.resolveTs));
+  const tx = await conn.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+  const evs = sdk.parseEvents(tx?.meta?.logMessages ?? []);
+  const r = evs.find((x) => /^resolved$/i.test(x.name))?.data;
+  if (!r) return;
+  const sampleTs = Number(big(r.sampleTs));
+  const at = Number(big(r.ts));
+  const pathIdx = r.path === undefined || r.path === null ? (at < rts + RESOLVE_FALLBACK_DELAY ? 1 : 2) : Number(r.path);
+  const price = Number(big(r.resolvedPrice)) / 1e6;
+  const thr = Number(big(e.a.condThreshold)) / 1e6;
+  // the oracle history around resolve_ts, as stored on chain
+  const o = sdk.decodeAccount("oracle", (await conn.getAccountInfo(sdk.oraclePda(e.a.condAsset), "confirmed"))!.data);
+  const hist = oracleHistory(o).filter((s) => s.ts >= rts - 60 && s.ts <= rts + 300).map((s) => ({ ts: s.ts, price: Number(s.price) / 1e6 }));
+  const before = hist.filter((s) => s.ts < rts).pop() ?? null;
+  const seen = (burstSeen.get(String(e.id)) ?? []).sort((a, b) => a.ts - b.ts);
+  const firstAfter = seen.find((x) => x.ts >= rts) ?? null;
+  const resolution = {
+    path: PATHS[pathIdx] ?? "sample",
+    rule:
+      pathIdx === 2
+        ? "earliest stored sample at or after the resolve time, accepted from resolve time + 300 s"
+        : pathIdx === 1
+          ? "the stored first Pyth update after the resolve time (prev_publish_time < resolve time <= publish_time)"
+          : "a Pyth PriceUpdateV2 with prev_publish_time < resolve time <= publish_time",
+    resolveTs: rts,
+    samplePublishTs: sampleTs,
+    sampleLagS: sampleTs - rts,
+    resolvedAt: at,
+    resolveLagS: at - rts,
+    price,
+    threshold: thr,
+    cmp: (e.a.condCmp as number) === 1 ? "<" : ">=",
+    outcome: Number(r.outcome) === 0 ? "YES" : "NO",
+    sig,
+    lastSampleBefore: before,
+    storedAround: hist.slice(0, 20),
+    firstPythUpdateAfter: firstAfter && { ts: firstAfter.ts, prevPublishTs: firstAfter.prev, price: firstAfter.price, lagS: firstAfter.ts - rts },
+    pythUpdatesSeen: seen.slice(0, 40),
+    burstS: BURST_S,
+    note: "The keeper reads the condition feed every second from 20 s before to 20 s after the resolve time and stores each new Pyth update in the oracle history.",
+  };
+  burstSeen.delete(String(e.id));
+  const id = String(e.id);
+  const cur = await getDoc("iff_model", id).catch(() => null);
+  const doc = cur?.json ? JSON.parse(cur.json) : { eventId: Number(e.id), question: decodeText(e.a.question) };
+  doc.resolution = resolution;
+  doc.status = "resolved";
+  const all = await getDoc("iff_resolutions", "all").catch(() => null);
+  const rows: any[] = all?.json ? JSON.parse(all.json).rows ?? [] : [];
+  const row = { eventId: Number(e.id), question: decodeText(e.a.question), ...resolution, pythUpdatesSeen: undefined, storedAround: undefined };
+  const next = [row, ...rows.filter((x) => x.eventId !== Number(e.id))].slice(0, 200);
+  const lags = next.map((x) => x.resolveLagS).filter((v) => Number.isFinite(v));
+  await commit([
+    { col: "iff_model", id, data: { ...(cur ?? {}), json: JSON.stringify(doc), kind: doc.kind ?? "oracle", updatedAt: cur?.updatedAt ?? nowS(), resolvedPath: resolution.path, resolveLagS: resolution.resolveLagS } },
+    { col: "iff_resolutions", id: "all", data: { json: JSON.stringify({ rows: next }), n: next.length, medianResolveLagS: lags.length ? lags.sort((a, b) => a - b)[Math.floor(lags.length / 2)] : null, updatedAt: nowS() } },
+  ]);
+  log(`resolution #${e.id}: ${resolution.path}, sample ${resolution.sampleLagS}s after its time, resolved ${resolution.resolveLagS}s after`);
 }
 
 /** Only the owner may land during the first 10 minutes after resolution (program LAND_OWNER_WINDOW). */
@@ -247,11 +409,13 @@ function fmtUsd(v: bigint): string {
 
 const FLASH_EVERY = Number(process.env.KEEPER_FLASH_EVERY_MIN ?? 20) * 60;
 const FLASH_LEN = Number(process.env.KEEPER_FLASH_LEN_MIN ?? 15) * 60;
-// Pool and vault allocation per rolling event. A pm-AMM pool's loss to arbitrage scales with its depth L0, and a
-// 15-minute event trades a few hundred dollars, so flash and hourly pools are sized to that demand.
-const FLASH_ALLOC = BigInt(process.env.KEEPER_FLASH_ALLOC_USDC ?? 750) * USD;
-const HOURLY_ALLOC = BigInt(process.env.KEEPER_HOURLY_ALLOC_USDC ?? 2_500) * USD;
-const DAILY_ALLOC = BigInt(process.env.KEEPER_DAILY_ALLOC_USDC ?? 50_000) * USD;
+// Pool and vault allocation per rolling event, sized to the demand each kind has shown (indexer iff_event_stats,
+// Dec 7): flash events trade $0–$870 outside the house (most $0), hourly events a few hundred to a few thousand,
+// and the daily pool's depth only paid arbitrage (event 1's $300k pool lost $39k in the odds pool). A pm-AMM pool's
+// loss to arbitrage scales with its depth L0, so depth follows demand: flash $500, hourly $1,500, daily $25,000.
+const FLASH_ALLOC = BigInt(process.env.KEEPER_FLASH_ALLOC_USDC ?? 500) * USD;
+const HOURLY_ALLOC = BigInt(process.env.KEEPER_HOURLY_ALLOC_USDC ?? 1_500) * USD;
+const DAILY_ALLOC = BigInt(process.env.KEEPER_DAILY_ALLOC_USDC ?? 25_000) * USD;
 /** Free USDC the vault keeps after any allocation, as a share of its book value (LPs can always withdraw this much). */
 const VAULT_FREE_FLOOR_BPS = BigInt(process.env.KEEPER_VAULT_FREE_FLOOR_BPS ?? 1_000);
 
@@ -411,19 +575,132 @@ async function reclaim(evs: Ev[]) {
   }
 }
 
+// ------------------------------------------------------------------ relayer rent reclaim + runway
+
+/** Lamports the relayer keeps for fees; /api/relay pauses below it (web RELAYER_POLICY.relayReserveSol). */
+const RELAYER_RESERVE_SOL = Number(process.env.RELAYER_RESERVE_SOL ?? 0.05);
+type RelayerPoint = { t: number; sol: number; reclaimedSol: number };
+let relayerHist: RelayerPoint[] = [];
+let reclaimedSol = 0;
+let reclaimedAccounts = 0;
+let relayerLoaded = false;
+
+/**
+ * The relayer's sponsored world accounts that hold nothing live any more: landed accounts, and accounts in a
+ * resolved or landed event with nothing in the winning world. reclaim_rent (signed by the relayer as the rent
+ * payer) closes them and returns the rent to the relayer. Open events are left alone, so a trader who merged out
+ * keeps their account.
+ */
+async function reclaimRelayerRent(evs: Ev[]) {
+  if (!relayer) return;
+  const byId = new Map(evs.map((e) => [e.id, e]));
+  const all = await sdk.program.account.worldAccount.all();
+  const todo: { id: bigint; owner: PublicKey }[] = [];
+  for (const x of all) {
+    const a = x.account as any;
+    const payer = a.rentPayer as PublicKey | undefined;
+    if (!payer || !payer.equals(relayer.publicKey) || a.owner.equals(relayer.publicKey)) continue;
+    const e = byId.get(big(a.eventId));
+    if (!e || e.a.kind === KIND.REALITY || e.id === REALITY_ID) continue;
+    let ok = false;
+    if (a.landed) ok = true;
+    else if (e.a.status === STATUS.LANDED) ok = true;
+    else if (e.a.status === STATUS.RESOLVED) {
+      const w = e.a.outcome;
+      ok = big(a.bal[w]) === 0n && Array.from({ length: e.a.nMarkets }, (_, m) => big(a.pos[w][m].size) === 0n).every(Boolean);
+    }
+    if (ok) todo.push({ id: e.id, owner: a.owner });
+  }
+  if (!todo.length) return;
+  const before = await conn.getBalance(relayer.publicKey);
+  let n = 0;
+  for (let i = 0; i < todo.length; i += 4) {
+    const batch = todo.slice(i, i + 4);
+    try {
+      await send(await Promise.all(batch.map((x) => sdk.reclaimRentIx(relayer.publicKey, x.id, x.owner))), [relayer], { cu: 200_000 });
+      n += batch.length;
+    } catch (err) {
+      for (const x of batch) {
+        try {
+          await send([await sdk.reclaimRentIx(relayer.publicKey, x.id, x.owner)], [relayer], { cu: 100_000 });
+          n++;
+        } catch (err2) {
+          log(`reclaim_rent ${x.id}/${x.owner.toBase58().slice(0, 6)} failed`, errMsg(err2));
+        }
+      }
+    }
+  }
+  const after = await conn.getBalance(relayer.publicKey);
+  const got = Math.max(0, (after - before) / 1e9);
+  reclaimedSol += got;
+  reclaimedAccounts += n;
+  if (n) log(`reclaim_rent: ${n} relayer-sponsored accounts closed, ${got.toFixed(6)} SOL back to the relayer (now ${(after / 1e9).toFixed(4)})`);
+}
+
+/** Relayer balance, burn rate (net of reclaimed rent) and hours of runway to its reserve, in iff_meta/relayer. */
+async function relayerRunway() {
+  if (!relayer) return;
+  if (!relayerLoaded) {
+    relayerLoaded = true;
+    const d = await getDoc("iff_meta", "relayer").catch(() => null);
+    if (d?.json) {
+      const j = JSON.parse(d.json);
+      relayerHist = j.history ?? [];
+      reclaimedSol = j.reclaimed?.sol ?? 0;
+      reclaimedAccounts = j.reclaimed?.accounts ?? 0;
+    }
+  }
+  const sol = (await conn.getBalance(relayer.publicKey)) / 1e9;
+  const t = nowS();
+  relayerHist.push({ t, sol, reclaimedSol });
+  relayerHist = relayerHist.filter((p) => p.t >= t - 48 * 3600).slice(-600);
+  // burn over the last 3 hours (at least 30 minutes of data): the balance drop, as it happened (reclaims included)
+  const win = relayerHist.filter((p) => p.t >= t - 3 * 3600);
+  const first = win[0];
+  let burn: number | null = null;
+  if (first && t - first.t >= 1800) burn = Math.max(0, ((first.sol - sol) / (t - first.t)) * 3600);
+  const gross = first && t - first.t >= 1800 ? Math.max(0, ((first.sol - sol + (reclaimedSol - first.reclaimedSol)) / (t - first.t)) * 3600) : null;
+  const runwayH = burn === null ? null : burn <= 1e-9 ? null : Math.max(0, (sol - RELAYER_RESERVE_SOL) / burn);
+  const status = sol <= RELAYER_RESERVE_SOL ? "paused" : runwayH !== null && runwayH < 6 ? "low" : runwayH !== null && runwayH < 24 ? "warn" : "ok";
+  const body = {
+    address: relayer.publicKey.toBase58(),
+    sol: Math.round(sol * 1e6) / 1e6,
+    reserveSol: RELAYER_RESERVE_SOL,
+    burnSolPerHour: burn === null ? null : Math.round(burn * 1e6) / 1e6,
+    grossBurnSolPerHour: gross === null ? null : Math.round(gross * 1e6) / 1e6,
+    runwayHours: runwayH === null ? null : Math.round(runwayH * 10) / 10,
+    status,
+    alert: status === "ok" ? null : status === "paused" ? "Relayer at its reserve: sponsored transactions are paused." : `Relayer has about ${runwayH!.toFixed(1)} h of SOL left at the current burn.`,
+    reclaimed: { sol: Math.round(reclaimedSol * 1e6) / 1e6, accounts: reclaimedAccounts, method: "reclaim_rent signed by the relayer as rent payer, every 10 minutes" },
+    method: "burn = drop in the relayer's balance over the last 3 hours (net of rent taken back); runway = (balance − reserve) / burn. Devnet airdrops are closed, so reclaimed rent is the only refill.",
+    history: relayerHist.filter((_, i, a) => i % Math.max(1, Math.floor(a.length / 150)) === 0 || i === a.length - 1),
+    updatedAt: t,
+  };
+  if (status !== "ok") log(`relayer ${status}: ${body.alert}`);
+  await commit([{ col: "iff_meta", id: "relayer", data: { json: JSON.stringify(body), sol: body.sol, burnSolPerHour: body.burnSolPerHour, runwayHours: body.runwayHours, status, updatedAt: t } }]);
+}
+
 // ------------------------------------------------------------------ main
 
 async function mainLoop() {
   let lastLiq = 0;
+  let lastRent = Date.now() - 9 * 60_000;
   for (;;) {
     const t0 = Date.now();
     try {
       cfg = await sdk.config(true);
       const evs = await loadEvents();
+      lastEvs = evs;
+      watch = evs.filter((e) => e.a.kind === KIND.ORACLE && e.a.status === STATUS.OPEN).map((e) => ({ id: e.id, ts: Number(big(e.a.resolveTs)), asset: e.a.condAsset as number }));
       await resolveDue(evs);
       await landResolved(evs);
       if (CREATE_EVENTS) await createRolling(evs);
       await reclaim(evs);
+      if (relayer && Date.now() - lastRent > 10 * 60_000) {
+        lastRent = Date.now();
+        await reclaimRelayerRent(evs).catch((e) => log("reclaim_rent", errMsg(e)));
+        await relayerRunway().catch((e) => log("relayer runway", errMsg(e)));
+      }
       if (Date.now() - lastLiq > 15_000) {
         lastLiq = Date.now();
         await liquidations(evs);
@@ -438,14 +715,17 @@ async function mainLoop() {
 
 async function main() {
   const bal = await conn.getBalance(keeper.publicKey);
-  log(`keeper ${keeper.publicKey.toBase58()} ${bal / 1e9} SOL, mint authority ${faucet.publicKey.toBase58()}, admin ${admin ? "loaded" : "absent"}, rpc ${new URL(conn.rpcEndpoint).host}`);
+  log(`keeper ${keeper.publicKey.toBase58()} ${bal / 1e9} SOL, mint authority ${faucet.publicKey.toBase58()}, admin ${admin ? "loaded" : "absent"}, relayer ${relayer ? relayer.publicKey.toBase58().slice(0, 6) + " (rent reclaim on)" : "absent"}, burst ±${BURST_S}s, rpc ${new URL(conn.rpcEndpoint).host}`);
   await sdk.loadOracles();
   setInterval(async () => {
     const b = await conn.getBalance(keeper.publicKey).catch(() => -1);
     log(`heartbeat keeper ${b / 1e9} SOL, last samples ${lastSampleTs.map((x) => nowS() - x).join("/")}s ago`);
   }, 10 * 60_000);
   sampleLoop();
-  if (!SAMPLE_ONLY) mainLoop();
+  if (!SAMPLE_ONLY) {
+    mainLoop();
+    resolveLoop();
+  }
 }
 
 main();

@@ -16,8 +16,8 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf -- "$STAGE"' EXIT
 mkdir -p "$STAGE/p"
 cp keeper/dist/predict.js keys/predict.json keeper/deploy/ifonly-predict.service "$STAGE/p/"
-# flagship order (week-long BTC/ETH first), twins only
-EVENTS="$(node -e "const d=require('./deployments/devnet.json');const t=d.predictTwins||{};console.log((d.flagship||[]).map(f=>String(f.id)).filter(id=>t[id]).join(','))")"
+# every recorded twin (each must still be resolved with its event): flagship order first, then the rest
+EVENTS="$(node -e "const d=require('./deployments/devnet.json');const t=d.predictTwins||{};const f=(d.flagship||[]).map(f=>String(f.id)).filter(id=>t[id]);console.log([...f,...Object.keys(t).filter(id=>!f.includes(id))].join(','))")"
 {
   echo "PREDICT_KEYPAIR=/home/rohan/ifonly/keys/predict.json"
   echo "PREDICT_STATE=/home/rohan/ifonly/state/predict-state.json"

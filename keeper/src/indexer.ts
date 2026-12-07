@@ -11,12 +11,13 @@
 //   iff_event_stats/all                                     { rows }
 //   iff_leaderboard/all                                     { rows }
 //   iff_bots/all                                            { rows }
+//   iff_team/all                                            { rows }   the team's own test wallets (see teamRefresh)
 //   iff_meta/indexer                                        health: updatedAt, lastSlot, lastSlotAt, processed, lastSig
 import * as fs from "fs";
 import * as path from "path";
 import { PublicKey } from "@solana/web3.js";
 import { conn, sdk, log, errMsg, sleep, nowS, big, guardProcess, readJson, writeJson } from "./common";
-import { commit } from "./firestore";
+import { commit, getDoc, listDocs } from "./firestore";
 import { poolPrice } from "../../sdk/src/pmamm";
 import botsList from "../bots.json";
 
@@ -540,10 +541,49 @@ function buildDoc(key: string): { col: string; id: string; data: Record<string, 
   return null;
 }
 
+// ------------------------------------------------------------------ team test wallets
+//
+// The team's own test wallets (judge agents, live-flow runs, local dev) are told apart from people by where their
+// practice USDC came from: the web faucet records a keyed hash of the client IP per wallet (iff_wallet_meta/{wallet},
+// backfilled from the faucet's rate-limit records from 07:33 UTC Dec 7 2026, scripts/team-wallets.mjs), and a wallet
+// is "team" if any of its hashes is in iff_config/teamIpHashes, or it is listed in iff_config/teamWallets (the
+// keeper, relayer and other team keys). Refreshed every 5 minutes.
+const TEAM = new Map<string, string>(); // address → why
+let teamAt = 0;
+let teamSince: number | null = null;
+async function teamRefresh() {
+  const [cfg, extra, metas] = await Promise.all([getDoc("iff_config", "teamIpHashes"), getDoc("iff_config", "teamWallets"), listDocs("iff_wallet_meta")]);
+  const hashes = new Set<string>(Array.isArray(cfg?.hashes) ? cfg!.hashes : []);
+  TEAM.clear();
+  let first = Infinity;
+  for (const m of metas) {
+    const w = String(m.data.wallet ?? m.id);
+    if (Number(m.data.firstAt) > 0) first = Math.min(first, Number(m.data.firstAt));
+    const hs: string[] = Array.isArray(m.data.ipHashes) ? m.data.ipHashes : [];
+    if (hs.some((h) => hashes.has(h))) TEAM.set(w, "faucet claim from a team network");
+  }
+  const listed: any[] = extra?.json ? JSON.parse(extra.json).rows ?? [] : [];
+  for (const r of listed) if (r?.address) TEAM.set(String(r.address), String(r.role ?? "team key"));
+  teamSince = Number.isFinite(first) ? first : null;
+  teamAt = nowS();
+  if (!DRY)
+    await commit([
+      {
+        col: "iff_team",
+        id: "all",
+        data: { json: JSON.stringify({ rows: [...TEAM].map(([address, why]) => ({ address, why })), since: teamSince, updatedAt: teamAt }), n: TEAM.size, updatedAt: teamAt },
+      },
+    ]);
+}
+
 /** Lifetime distinct wallets: every owner that split, merged, swapped, traded, was liquidated or landed, counted once. */
 function summaryDoc() {
   const owners = Object.keys(S.lb);
   const bots = owners.filter((o) => BOTS.has(o)).length;
+  const isPerson = (o: string) => !BOTS.has(o) && !TEAM.has(o);
+  const people = owners.filter(isPerson);
+  const team = owners.filter((o) => !BOTS.has(o) && TEAM.has(o));
+  const sum = (xs: string[], f: (l: Lb) => number) => Math.round(xs.reduce((s, o) => s + f(S.lb[o]), 0) * 100) / 100;
   const now = nowS();
   const active24h = owners.filter((o) => S.lb[o].lastT >= now - 86400);
   // house market makers' share of lifetime volume (trades + swaps, USD notional) and fees paid
@@ -565,6 +605,18 @@ function summaryDoc() {
     otherWallets: owners.length - bots,
     activeWallets24h: active24h.length,
     activePeople24h: active24h.filter((o) => !BOTS.has(o)).length,
+    // people = neither a labelled house bot nor a team test wallet (iff_team/all)
+    people: {
+      wallets: people.length,
+      volumeUsd: sum(people, (l) => l.volume),
+      feesUsd: sum(people, (l) => l.fees),
+      trades: people.reduce((s, o) => s + S.lb[o].trades, 0),
+      active24h: active24h.filter(isPerson).length,
+    },
+    teamWallets: team.length,
+    teamVolumeUsd: sum(team, (l) => l.volume),
+    teamTaggedAt: teamAt || null,
+    peopleNote: `People exclude the ${bots} labelled house bots and ${team.length} team test wallets (judge agents, live-flow runs, local dev): wallets whose practice USDC came from a team network, by a keyed IP hash the faucet records${teamSince ? ` since ${new Date(teamSince * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}, plus the team's own keys. A team wallet funded before then, or never from the faucet, still counts as a person. uniquePeople and otherWallets keep their old meaning: every wallet except the bots.`,
     houseShare: {
       volume: share(volHouse, vol),
       fees: share(feesHouse, fees),
@@ -642,6 +694,8 @@ async function main() {
   await commit([{ col: "iff_bots", id: "all", data: { json: JSON.stringify({ rows: botsList }), n: (botsList as any[]).length, updatedAt: nowS() } }]).catch((e) => log("bots doc", errMsg(e)));
   log(`caught up: ${S.processed} txs, ${Object.keys(S.ev).length} events, ${S.activity.length} activity rows`);
 
+  await teamRefresh().catch((e) => log("team wallets", errMsg(e)));
+  setInterval(() => teamRefresh().then(() => dirty.add("leaderboard")).catch((e) => log("team wallets", errMsg(e))), 5 * 60_000);
   setInterval(flush, FLUSH_MS);
   setInterval(saveState, 30_000);
   setInterval(() => minuteSample().catch((e) => log("minute sample", errMsg(e))), 60_000);

@@ -11,7 +11,8 @@
   "rates": "2-year Treasury yield (FRED DGS2, daily close) change on the announcement day vs the previous trading day, in bp: the rates market's surprise proxy",
   "fixes": {
    "2025-12-18": "two-month change (September to November 2025): BLS collected no October 2025 data, as the release states"
-  }
+  },
+  "cpiConsensus": "expected first print from Kalshi's CPI 'Above X%' ladder just before the release (build-cpi-consensus.mjs)"
  },
  "sources": {
   "fomcCalendar": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
@@ -23,7 +24,8 @@
   "fomcRateChanges": "https://www.federalreserve.gov/monetarypolicy/openmarket.htm",
   "cpiReleases": "https://www.bls.gov/bls/news-release/cpi.htm",
   "prices": "https://api.binance.com/api/v3/klines (SOLUSDT, BTCUSDT, ETHUSDT; 5m and 1h)",
-  "rates": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS2"
+  "rates": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS2",
+  "cpiConsensus": "https://api.elections.kalshi.com/trade-api/v2 (events?series_ticker=KXCPI, markets / historical/markets, candlesticks)"
  },
  "fomc": [
   {
@@ -2408,7 +2410,8 @@
     "prevDate": "2018-01-11",
     "prevClose": 1.98,
     "changeBp": 1
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2018-02-14",
@@ -2440,7 +2443,8 @@
     "prevDate": "2018-02-13",
     "prevClose": 2.1,
     "changeBp": 7
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2018-03-13",
@@ -2472,7 +2476,8 @@
     "prevDate": "2018-03-12",
     "prevClose": 2.27,
     "changeBp": -1
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2018-04-11",
@@ -2504,7 +2509,8 @@
     "prevDate": "2018-04-10",
     "prevClose": 2.32,
     "changeBp": 0
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2018-05-10",
@@ -2536,7 +2542,8 @@
     "prevDate": "2018-05-09",
     "prevClose": 2.54,
     "changeBp": 0
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2018-06-12",
@@ -2568,7 +2575,8 @@
     "prevDate": "2018-06-11",
     "prevClose": 2.52,
     "changeBp": 2
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2018-07-12",
@@ -2600,7 +2608,8 @@
     "prevDate": "2018-07-11",
     "prevClose": 2.58,
     "changeBp": 2
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2018-08-10",
@@ -2632,7 +2641,8 @@
     "prevDate": "2018-08-09",
     "prevClose": 2.64,
     "changeBp": -3
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2018-09-13",
@@ -2664,7 +2674,8 @@
     "prevDate": "2018-09-12",
     "prevClose": 2.74,
     "changeBp": 2
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2018-10-11",
@@ -2696,7 +2707,8 @@
     "prevDate": "2018-10-10",
     "prevClose": 2.88,
     "changeBp": -3
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2018-11-14",
@@ -2728,7 +2740,8 @@
     "prevDate": "2018-11-13",
     "prevClose": 2.89,
     "changeBp": -3
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2018-12-12",
@@ -2760,7 +2773,8 @@
     "prevDate": "2018-12-11",
     "prevClose": 2.78,
     "changeBp": -1
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2019-01-11",
@@ -2792,7 +2806,8 @@
     "prevDate": "2019-01-10",
     "prevClose": 2.56,
     "changeBp": -1
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2019-02-13",
@@ -2824,7 +2839,8 @@
     "prevDate": "2019-02-12",
     "prevClose": 2.5,
     "changeBp": 3
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2019-03-12",
@@ -2856,7 +2872,8 @@
     "prevDate": "2019-03-11",
     "prevClose": 2.47,
     "changeBp": -2
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2019-04-10",
@@ -2888,7 +2905,8 @@
     "prevDate": "2019-04-09",
     "prevClose": 2.35,
     "changeBp": -4
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2019-05-10",
@@ -2920,7 +2938,8 @@
     "prevDate": "2019-05-09",
     "prevClose": 2.26,
     "changeBp": 0
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2019-06-12",
@@ -2952,7 +2971,8 @@
     "prevDate": "2019-06-11",
     "prevClose": 1.93,
     "changeBp": -5
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2019-07-11",
@@ -2984,7 +3004,8 @@
     "prevDate": "2019-07-10",
     "prevClose": 1.82,
     "changeBp": 3
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2019-08-13",
@@ -3016,7 +3037,8 @@
     "prevDate": "2019-08-12",
     "prevClose": 1.58,
     "changeBp": 8
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2019-09-12",
@@ -3048,7 +3070,8 @@
     "prevDate": "2019-09-11",
     "prevClose": 1.68,
     "changeBp": 4
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2019-10-10",
@@ -3080,7 +3103,8 @@
     "prevDate": "2019-10-09",
     "prevClose": 1.47,
     "changeBp": 6
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2019-11-13",
@@ -3112,7 +3136,8 @@
     "prevDate": "2019-11-12",
     "prevClose": 1.66,
     "changeBp": -3
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2019-12-11",
@@ -3144,7 +3169,8 @@
     "prevDate": "2019-12-10",
     "prevClose": 1.65,
     "changeBp": -4
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2020-01-14",
@@ -3176,7 +3202,8 @@
     "prevDate": "2020-01-13",
     "prevClose": 1.58,
     "changeBp": 0
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2020-02-13",
@@ -3208,7 +3235,8 @@
     "prevDate": "2020-02-12",
     "prevClose": 1.44,
     "changeBp": 0
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2020-03-11",
@@ -3240,7 +3268,8 @@
     "prevDate": "2020-03-10",
     "prevClose": 0.5,
     "changeBp": 0
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2020-04-10",
@@ -3266,7 +3295,8 @@
      "r24h": 0.003663
     }
    },
-   "rates": null
+   "rates": null,
+   "consensus": null
   },
   {
    "release": "2020-05-12",
@@ -3298,7 +3328,8 @@
     "prevDate": "2020-05-11",
     "prevClose": 0.17,
     "changeBp": 0
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2020-06-10",
@@ -3330,7 +3361,8 @@
     "prevDate": "2020-06-09",
     "prevClose": 0.2,
     "changeBp": -3
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2020-07-14",
@@ -3362,7 +3394,8 @@
     "prevDate": "2020-07-13",
     "prevClose": 0.16,
     "changeBp": -2
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2020-08-12",
@@ -3399,7 +3432,8 @@
     "prevDate": "2020-08-11",
     "prevClose": 0.16,
     "changeBp": 0
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2020-09-11",
@@ -3436,7 +3470,8 @@
     "prevDate": "2020-09-10",
     "prevClose": 0.14,
     "changeBp": -1
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2020-10-13",
@@ -3473,7 +3508,8 @@
     "prevDate": "2020-10-09",
     "prevClose": 0.16,
     "changeBp": 0
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2020-11-12",
@@ -3510,7 +3546,8 @@
     "prevDate": "2020-11-10",
     "prevClose": 0.19,
     "changeBp": -2
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2020-12-10",
@@ -3547,7 +3584,8 @@
     "prevDate": "2020-12-09",
     "prevClose": 0.16,
     "changeBp": -2
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2021-01-13",
@@ -3584,7 +3622,8 @@
     "prevDate": "2021-01-12",
     "prevClose": 0.14,
     "changeBp": 0
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2021-02-10",
@@ -3621,7 +3660,8 @@
     "prevDate": "2021-02-09",
     "prevClose": 0.11,
     "changeBp": 0
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2021-03-10",
@@ -3658,7 +3698,8 @@
     "prevDate": "2021-03-09",
     "prevClose": 0.17,
     "changeBp": -1
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2021-04-13",
@@ -3695,7 +3736,8 @@
     "prevDate": "2021-04-12",
     "prevClose": 0.18,
     "changeBp": -2
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2021-05-12",
@@ -3732,7 +3774,8 @@
     "prevDate": "2021-05-11",
     "prevClose": 0.16,
     "changeBp": 0
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2021-06-10",
@@ -3769,7 +3812,8 @@
     "prevDate": "2021-06-09",
     "prevClose": 0.16,
     "changeBp": -2
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2021-07-13",
@@ -3806,7 +3850,8 @@
     "prevDate": "2021-07-12",
     "prevClose": 0.23,
     "changeBp": 3
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2021-08-11",
@@ -3843,7 +3888,8 @@
     "prevDate": "2021-08-10",
     "prevClose": 0.24,
     "changeBp": -1
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2021-09-14",
@@ -3880,7 +3926,8 @@
     "prevDate": "2021-09-13",
     "prevClose": 0.21,
     "changeBp": 0
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2021-10-13",
@@ -3917,7 +3964,8 @@
     "prevDate": "2021-10-12",
     "prevClose": 0.35,
     "changeBp": 2
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2021-11-10",
@@ -3954,6 +4002,15 @@
     "prevDate": "2021-11-09",
     "prevClose": 0.41,
     "changeBp": 10
+   },
+   "consensus": {
+    "expectedPrint": 0.5025,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-21OCT",
+    "at": "2021-11-10T00:00:00.000Z",
+    "strikes": 3,
+    "tailMass": 0.505,
+    "actualKalshi": 0.9
    }
   },
   {
@@ -3991,6 +4048,15 @@
     "prevDate": "2021-12-09",
     "prevClose": 0.7,
     "changeBp": -3
+   },
+   "consensus": {
+    "expectedPrint": 0.6805,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-21NOV",
+    "at": "2021-12-10T04:59:00.000Z",
+    "strikes": 3,
+    "tailMass": 0.285,
+    "actualKalshi": 0.8
    }
   },
   {
@@ -4028,6 +4094,15 @@
     "prevDate": "2022-01-11",
     "prevClose": 0.9,
     "changeBp": 2
+   },
+   "consensus": {
+    "expectedPrint": 0.645,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-21DEC",
+    "at": "2022-01-12T04:59:00.000Z",
+    "strikes": 4,
+    "tailMass": 0.415,
+    "actualKalshi": 0.5
    }
   },
   {
@@ -4065,6 +4140,15 @@
     "prevDate": "2022-02-09",
     "prevClose": 1.36,
     "changeBp": 25
+   },
+   "consensus": {
+    "expectedPrint": 0.5635,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-22JAN",
+    "at": "2022-02-10T13:25:00.000Z",
+    "strikes": 4,
+    "tailMass": 0.345,
+    "actualKalshi": 0.6
    }
   },
   {
@@ -4102,6 +4186,15 @@
     "prevDate": "2022-03-09",
     "prevClose": 1.68,
     "changeBp": 4
+   },
+   "consensus": {
+    "expectedPrint": 0.7095,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-22FEB",
+    "at": "2022-03-10T13:25:00.000Z",
+    "strikes": 4,
+    "tailMass": 0.59,
+    "actualKalshi": 0.8
    }
   },
   {
@@ -4139,6 +4232,15 @@
     "prevDate": "2022-04-11",
     "prevClose": 2.5,
     "changeBp": -11
+   },
+   "consensus": {
+    "expectedPrint": 1.0915,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-22MAR",
+    "at": "2022-04-12T12:25:00.000Z",
+    "strikes": 7,
+    "tailMass": 0.49,
+    "actualKalshi": 1.2
    }
   },
   {
@@ -4176,6 +4278,15 @@
     "prevDate": "2022-05-10",
     "prevClose": 2.62,
     "changeBp": 4
+   },
+   "consensus": {
+    "expectedPrint": 0.3315,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-22APR",
+    "at": "2022-05-11T12:25:52.000Z",
+    "strikes": 12,
+    "tailMass": 0.17,
+    "actualKalshi": 0.3
    }
   },
   {
@@ -4213,6 +4324,15 @@
     "prevDate": "2022-06-09",
     "prevClose": 2.83,
     "changeBp": 23
+   },
+   "consensus": {
+    "expectedPrint": 0.8045,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-22MAY",
+    "at": "2022-06-10T12:25:44.000Z",
+    "strikes": 12,
+    "tailMass": 0.025,
+    "actualKalshi": 1
    }
   },
   {
@@ -4250,6 +4370,15 @@
     "prevDate": "2022-07-12",
     "prevClose": 3.03,
     "changeBp": 10
+   },
+   "consensus": {
+    "expectedPrint": 1.0815,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-22JUN",
+    "at": "2022-07-13T12:25:00.000Z",
+    "strikes": 13,
+    "tailMass": 0.08,
+    "actualKalshi": 1.3
    }
   },
   {
@@ -4287,6 +4416,15 @@
     "prevDate": "2022-08-09",
     "prevClose": 3.28,
     "changeBp": -5
+   },
+   "consensus": {
+    "expectedPrint": 0.3235,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-22JUL",
+    "at": "2022-08-10T12:25:30.000Z",
+    "strikes": 11,
+    "tailMass": 0.225,
+    "actualKalshi": 0
    }
   },
   {
@@ -4324,6 +4462,15 @@
     "prevDate": "2022-09-12",
     "prevClose": 3.58,
     "changeBp": 17
+   },
+   "consensus": {
+    "expectedPrint": 0.0335,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-22AUG",
+    "at": "2022-09-13T12:25:00.000Z",
+    "strikes": 11,
+    "tailMass": 0.835,
+    "actualKalshi": 0.1
    }
   },
   {
@@ -4361,6 +4508,15 @@
     "prevDate": "2022-10-12",
     "prevClose": 4.28,
     "changeBp": 19
+   },
+   "consensus": {
+    "expectedPrint": 0.2845,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-22SEP",
+    "at": "2022-10-13T12:25:00.000Z",
+    "strikes": 9,
+    "tailMass": 0.08,
+    "actualKalshi": 0.4
    }
   },
   {
@@ -4398,6 +4554,15 @@
     "prevDate": "2022-11-09",
     "prevClose": 4.61,
     "changeBp": -27
+   },
+   "consensus": {
+    "expectedPrint": 0.693,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-22OCT",
+    "at": "2022-11-10T13:25:00.000Z",
+    "strikes": 6,
+    "tailMass": 0.075,
+    "actualKalshi": 0.4
    }
   },
   {
@@ -4435,6 +4600,15 @@
     "prevDate": "2022-12-12",
     "prevClose": 4.39,
     "changeBp": -17
+   },
+   "consensus": {
+    "expectedPrint": 0.2995,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-22NOV",
+    "at": "2022-12-13T13:25:00.000Z",
+    "strikes": 8,
+    "tailMass": 0.08,
+    "actualKalshi": 0.1
    }
   },
   {
@@ -4472,6 +4646,15 @@
     "prevDate": "2023-01-11",
     "prevClose": 4.2,
     "changeBp": -8
+   },
+   "consensus": {
+    "expectedPrint": -0.113,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-22DEC",
+    "at": "2023-01-12T13:25:00.000Z",
+    "strikes": 6,
+    "tailMass": 0.135,
+    "actualKalshi": -0.1
    }
   },
   {
@@ -4509,6 +4692,15 @@
     "prevDate": "2023-02-13",
     "prevClose": 4.52,
     "changeBp": 8
+   },
+   "consensus": {
+    "expectedPrint": 0.46,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-23JAN",
+    "at": "2023-02-14T13:25:00.000Z",
+    "strikes": 6,
+    "tailMass": 0.1,
+    "actualKalshi": 0.5
    }
   },
   {
@@ -4546,6 +4738,15 @@
     "prevDate": "2023-03-13",
     "prevClose": 4.03,
     "changeBp": 17
+   },
+   "consensus": {
+    "expectedPrint": 0.413,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-23FEB",
+    "at": "2023-03-14T12:25:00.000Z",
+    "strikes": 7,
+    "tailMass": 0.11,
+    "actualKalshi": 0.4
    }
   },
   {
@@ -4583,6 +4784,15 @@
     "prevDate": "2023-04-11",
     "prevClose": 4.03,
     "changeBp": -8
+   },
+   "consensus": {
+    "expectedPrint": 0.2205,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-23MAR",
+    "at": "2023-04-12T12:25:00.000Z",
+    "strikes": 4,
+    "tailMass": 0.11,
+    "actualKalshi": 0.1
    }
   },
   {
@@ -4620,6 +4830,15 @@
     "prevDate": "2023-05-09",
     "prevClose": 4.01,
     "changeBp": -11
+   },
+   "consensus": {
+    "expectedPrint": 0.4105,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-23APR",
+    "at": "2023-05-10T12:25:00.000Z",
+    "strikes": 6,
+    "tailMass": 0.06,
+    "actualKalshi": 0.4
    }
   },
   {
@@ -4657,6 +4876,15 @@
     "prevDate": "2023-06-12",
     "prevClose": 4.55,
     "changeBp": 12
+   },
+   "consensus": {
+    "expectedPrint": 0.1245,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-23MAY",
+    "at": "2023-06-13T12:25:00.000Z",
+    "strikes": 8,
+    "tailMass": 0.04,
+    "actualKalshi": 0.1
    }
   },
   {
@@ -4694,6 +4922,15 @@
     "prevDate": "2023-07-11",
     "prevClose": 4.88,
     "changeBp": -16
+   },
+   "consensus": {
+    "expectedPrint": 0.191,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-23JUN",
+    "at": "2023-07-12T12:25:00.000Z",
+    "strikes": 5,
+    "tailMass": 0.105,
+    "actualKalshi": 0.2
    }
   },
   {
@@ -4731,6 +4968,15 @@
     "prevDate": "2023-08-09",
     "prevClose": 4.79,
     "changeBp": 3
+   },
+   "consensus": {
+    "expectedPrint": 0.201,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-23JUL",
+    "at": "2023-08-10T12:25:00.000Z",
+    "strikes": 5,
+    "tailMass": 0.075,
+    "actualKalshi": 0.2
    }
   },
   {
@@ -4768,6 +5014,15 @@
     "prevDate": "2023-09-12",
     "prevClose": 4.98,
     "changeBp": -2
+   },
+   "consensus": {
+    "expectedPrint": 0.64,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-23AUG",
+    "at": "2023-09-13T12:25:00.000Z",
+    "strikes": 4,
+    "tailMass": 0.1,
+    "actualKalshi": 0.6
    }
   },
   {
@@ -4805,6 +5060,15 @@
     "prevDate": "2023-10-11",
     "prevClose": 4.99,
     "changeBp": 7
+   },
+   "consensus": {
+    "expectedPrint": 0.336,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-23SEP",
+    "at": "2023-10-12T12:25:00.000Z",
+    "strikes": 5,
+    "tailMass": 0.035,
+    "actualKalshi": 0.4
    }
   },
   {
@@ -4842,6 +5106,15 @@
     "prevDate": "2023-11-13",
     "prevClose": 5.02,
     "changeBp": -22
+   },
+   "consensus": {
+    "expectedPrint": 0.099,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-23OCT",
+    "at": "2023-11-14T13:25:00.000Z",
+    "strikes": 5,
+    "tailMass": 0.25,
+    "actualKalshi": 0
    }
   },
   {
@@ -4879,6 +5152,15 @@
     "prevDate": "2023-12-11",
     "prevClose": 4.71,
     "changeBp": 2
+   },
+   "consensus": {
+    "expectedPrint": 0.0555,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-23NOV",
+    "at": "2023-12-12T13:25:00.000Z",
+    "strikes": 5,
+    "tailMass": 0.025,
+    "actualKalshi": 0.1
    }
   },
   {
@@ -4916,7 +5198,8 @@
     "prevDate": "2024-01-10",
     "prevClose": 4.37,
     "changeBp": -11
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2024-02-13",
@@ -4953,6 +5236,15 @@
     "prevDate": "2024-02-12",
     "prevClose": 4.46,
     "changeBp": 18
+   },
+   "consensus": {
+    "expectedPrint": 0.1345,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-24JAN",
+    "at": "2024-02-13T13:25:00.000Z",
+    "strikes": 3,
+    "tailMass": 0.095,
+    "actualKalshi": 0.3
    }
   },
   {
@@ -4990,6 +5282,15 @@
     "prevDate": "2024-03-11",
     "prevClose": 4.51,
     "changeBp": 7
+   },
+   "consensus": {
+    "expectedPrint": 0.227,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-24FEB",
+    "at": "2024-03-12T12:25:00.000Z",
+    "strikes": 8,
+    "tailMass": 0.635,
+    "actualKalshi": 0.4
    }
   },
   {
@@ -5027,6 +5328,15 @@
     "prevDate": "2024-04-09",
     "prevClose": 4.74,
     "changeBp": 23
+   },
+   "consensus": {
+    "expectedPrint": 0.2935,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-24MAR",
+    "at": "2024-04-10T12:25:00.000Z",
+    "strikes": 4,
+    "tailMass": 0.065,
+    "actualKalshi": 0.4
    }
   },
   {
@@ -5064,6 +5374,15 @@
     "prevDate": "2024-05-14",
     "prevClose": 4.81,
     "changeBp": -8
+   },
+   "consensus": {
+    "expectedPrint": 0.3745,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-24APR",
+    "at": "2024-05-15T12:25:00.000Z",
+    "strikes": 6,
+    "tailMass": 0.065,
+    "actualKalshi": 0.3
    }
   },
   {
@@ -5101,6 +5420,15 @@
     "prevDate": "2024-06-11",
     "prevClose": 4.81,
     "changeBp": -6
+   },
+   "consensus": {
+    "expectedPrint": 0.1155,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-24MAY",
+    "at": "2024-06-12T12:25:00.000Z",
+    "strikes": 5,
+    "tailMass": 0.295,
+    "actualKalshi": 0
    }
   },
   {
@@ -5138,7 +5466,8 @@
     "prevDate": "2024-07-10",
     "prevClose": 4.62,
     "changeBp": -12
-   }
+   },
+   "consensus": null
   },
   {
    "release": "2024-08-14",
@@ -5175,6 +5504,15 @@
     "prevDate": "2024-08-13",
     "prevClose": 3.93,
     "changeBp": 1
+   },
+   "consensus": {
+    "expectedPrint": 0.1255,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-24JUL",
+    "at": "2024-08-14T12:25:00.000Z",
+    "strikes": 4,
+    "tailMass": 0.025,
+    "actualKalshi": 0.2
    }
   },
   {
@@ -5212,6 +5550,15 @@
     "prevDate": "2024-09-10",
     "prevClose": 3.59,
     "changeBp": 3
+   },
+   "consensus": {
+    "expectedPrint": 0.157,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-24AUG",
+    "at": "2024-09-11T12:25:00.000Z",
+    "strikes": 6,
+    "tailMass": 0.035,
+    "actualKalshi": 0.2
    }
   },
   {
@@ -5249,6 +5596,15 @@
     "prevDate": "2024-10-09",
     "prevClose": 3.99,
     "changeBp": -1
+   },
+   "consensus": {
+    "expectedPrint": 0.0855,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-24SEP",
+    "at": "2024-10-10T12:25:00.000Z",
+    "strikes": 3,
+    "tailMass": 0.265,
+    "actualKalshi": 0.2
    }
   },
   {
@@ -5286,6 +5642,15 @@
     "prevDate": "2024-11-12",
     "prevClose": 4.34,
     "changeBp": -7
+   },
+   "consensus": {
+    "expectedPrint": 0.374,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "CPI-24OCT",
+    "at": "2024-11-13T13:25:00.000Z",
+    "strikes": 7,
+    "tailMass": 0.535,
+    "actualKalshi": 0.2
    }
   },
   {
@@ -5323,6 +5688,15 @@
     "prevDate": "2024-12-10",
     "prevClose": 4.15,
     "changeBp": 0
+   },
+   "consensus": {
+    "expectedPrint": 0.296,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-24NOV",
+    "at": "2024-12-11T13:25:00.000Z",
+    "strikes": 3,
+    "tailMass": 0.275,
+    "actualKalshi": 0.3
    }
   },
   {
@@ -5360,6 +5734,15 @@
     "prevDate": "2025-01-14",
     "prevClose": 4.37,
     "changeBp": -10
+   },
+   "consensus": {
+    "expectedPrint": 0.3825,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-24DEC",
+    "at": "2025-01-15T13:25:00.000Z",
+    "strikes": 4,
+    "tailMass": 0.085,
+    "actualKalshi": 0.4
    }
   },
   {
@@ -5397,6 +5780,15 @@
     "prevDate": "2025-02-11",
     "prevClose": 4.29,
     "changeBp": 7
+   },
+   "consensus": {
+    "expectedPrint": 0.3185,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-25JAN",
+    "at": "2025-02-12T13:25:00.000Z",
+    "strikes": 4,
+    "tailMass": 0.07,
+    "actualKalshi": 0.5
    }
   },
   {
@@ -5434,6 +5826,15 @@
     "prevDate": "2025-03-11",
     "prevClose": 3.94,
     "changeBp": 7
+   },
+   "consensus": {
+    "expectedPrint": 0.3095,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-25FEB",
+    "at": "2025-03-12T12:25:00.000Z",
+    "strikes": 4,
+    "tailMass": 0.09,
+    "actualKalshi": 0.2
    }
   },
   {
@@ -5471,6 +5872,15 @@
     "prevDate": "2025-04-09",
     "prevClose": 3.91,
     "changeBp": -7
+   },
+   "consensus": {
+    "expectedPrint": 0.0715,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-25MAR",
+    "at": "2025-04-10T12:25:00.000Z",
+    "strikes": 5,
+    "tailMass": 0.07,
+    "actualKalshi": -0.1
    }
   },
   {
@@ -5508,6 +5918,15 @@
     "prevDate": "2025-05-12",
     "prevClose": 3.98,
     "changeBp": 4
+   },
+   "consensus": {
+    "expectedPrint": 0.269,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-25APR",
+    "at": "2025-05-13T12:25:00.000Z",
+    "strikes": 7,
+    "tailMass": 0.055,
+    "actualKalshi": 0.2
    }
   },
   {
@@ -5545,6 +5964,15 @@
     "prevDate": "2025-06-10",
     "prevClose": 4.01,
     "changeBp": -7
+   },
+   "consensus": {
+    "expectedPrint": 0.175,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-25MAY",
+    "at": "2025-06-11T12:25:00.000Z",
+    "strikes": 7,
+    "tailMass": 0.03,
+    "actualKalshi": null
    }
   },
   {
@@ -5582,6 +6010,15 @@
     "prevDate": "2025-07-14",
     "prevClose": 3.9,
     "changeBp": 5
+   },
+   "consensus": {
+    "expectedPrint": 0.2425,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-25JUN",
+    "at": "2025-07-15T12:29:00.000Z",
+    "strikes": 8,
+    "tailMass": 0.04,
+    "actualKalshi": 0.3
    }
   },
   {
@@ -5619,6 +6056,15 @@
     "prevDate": "2025-08-11",
     "prevClose": 3.76,
     "changeBp": -4
+   },
+   "consensus": {
+    "expectedPrint": 0.258,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-25JUL",
+    "at": "2025-08-12T12:29:00.000Z",
+    "strikes": 6,
+    "tailMass": 0.035,
+    "actualKalshi": 0.2
    }
   },
   {
@@ -5656,6 +6102,15 @@
     "prevDate": "2025-09-10",
     "prevClose": 3.54,
     "changeBp": -2
+   },
+   "consensus": {
+    "expectedPrint": 0.323,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-25AUG",
+    "at": "2025-09-11T12:25:00.000Z",
+    "strikes": 6,
+    "tailMass": 0.085,
+    "actualKalshi": 0.4
    }
   },
   {
@@ -5693,6 +6148,15 @@
     "prevDate": "2025-10-23",
     "prevClose": 3.48,
     "changeBp": 0
+   },
+   "consensus": {
+    "expectedPrint": 0.3745,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-25SEP",
+    "at": "2025-10-15T12:29:00.000Z",
+    "strikes": 6,
+    "tailMass": 0.23,
+    "actualKalshi": 0.3
    }
   },
   {
@@ -5732,7 +6196,16 @@
     "changeBp": -3
    },
    "printAsPublished": 0.2,
-   "excluded": "two-month change (September to November 2025): BLS collected no October 2025 data, as the release states"
+   "excluded": "two-month change (September to November 2025): BLS collected no October 2025 data, as the release states",
+   "consensus": {
+    "expectedPrint": 0.235,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-25NOV",
+    "at": "2025-12-18T13:29:00.000Z",
+    "strikes": 5,
+    "tailMass": 0.04,
+    "actualKalshi": 0.2
+   }
   },
   {
    "release": "2026-01-13",
@@ -5770,7 +6243,16 @@
     "prevClose": 3.54,
     "changeBp": -1
    },
-   "note": "previous release was a two-month change, so no prior one-month print"
+   "note": "previous release was a two-month change, so no prior one-month print",
+   "consensus": {
+    "expectedPrint": 0.322,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-25DEC",
+    "at": "2026-01-13T13:29:00.000Z",
+    "strikes": 6,
+    "tailMass": 0.105,
+    "actualKalshi": null
+   }
   },
   {
    "release": "2026-02-13",
@@ -5807,6 +6289,15 @@
     "prevDate": "2026-02-12",
     "prevClose": 3.47,
     "changeBp": -7
+   },
+   "consensus": {
+    "expectedPrint": 0.2475,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-26JAN",
+    "at": "2026-02-13T13:29:00.000Z",
+    "strikes": 6,
+    "tailMass": 0.06,
+    "actualKalshi": 0.2
    }
   },
   {
@@ -5844,6 +6335,15 @@
     "prevDate": "2026-03-10",
     "prevClose": 3.57,
     "changeBp": 7
+   },
+   "consensus": {
+    "expectedPrint": 0.255,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-26FEB",
+    "at": "2026-03-11T12:29:00.000Z",
+    "strikes": 6,
+    "tailMass": 0.02,
+    "actualKalshi": 0.3
    }
   },
   {
@@ -5881,6 +6381,15 @@
     "prevDate": "2026-04-09",
     "prevClose": 3.78,
     "changeBp": 3
+   },
+   "consensus": {
+    "expectedPrint": 0.9,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-26MAR",
+    "at": "2026-04-10T12:25:00.000Z",
+    "strikes": 15,
+    "tailMass": 0.015,
+    "actualKalshi": 0.9
    }
   },
   {
@@ -5918,6 +6427,15 @@
     "prevDate": "2026-05-11",
     "prevClose": 3.95,
     "changeBp": 5
+   },
+   "consensus": {
+    "expectedPrint": 0.5975,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-26APR",
+    "at": "2026-05-12T12:25:00.000Z",
+    "strikes": 12,
+    "tailMass": 0.01,
+    "actualKalshi": 0.6
    }
   },
   {
@@ -5955,6 +6473,15 @@
     "prevDate": "2026-06-09",
     "prevClose": 4.13,
     "changeBp": 0
+   },
+   "consensus": {
+    "expectedPrint": 0.498,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-26MAY",
+    "at": "2026-06-10T12:25:00.000Z",
+    "strikes": 13,
+    "tailMass": 0.015,
+    "actualKalshi": 0.5
    }
   },
   {
@@ -5992,6 +6519,15 @@
     "prevDate": "2026-07-13",
     "prevClose": 4.26,
     "changeBp": -8
+   },
+   "consensus": {
+    "expectedPrint": -0.144,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-26JUN",
+    "at": "2026-07-14T12:25:00.000Z",
+    "strikes": 9,
+    "tailMass": 0.09,
+    "actualKalshi": -0.4
    }
   },
   {
@@ -6029,6 +6565,15 @@
     "prevDate": "2026-08-11",
     "prevClose": 4.22,
     "changeBp": -2
+   },
+   "consensus": {
+    "expectedPrint": 0.087,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-26JUL",
+    "at": "2026-08-12T12:25:00.000Z",
+    "strikes": 10,
+    "tailMass": 0.01,
+    "actualKalshi": 0.1
    }
   },
   {
@@ -6066,6 +6611,15 @@
     "prevDate": "2026-09-10",
     "prevClose": 4.56,
     "changeBp": 7
+   },
+   "consensus": {
+    "expectedPrint": 0.356,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-26AUG",
+    "at": "2026-09-11T12:25:00.000Z",
+    "strikes": 12,
+    "tailMass": 0.01,
+    "actualKalshi": 0.4
    }
   },
   {
@@ -6103,6 +6657,15 @@
     "prevDate": "2026-10-13",
     "prevClose": 4.79,
     "changeBp": 3
+   },
+   "consensus": {
+    "expectedPrint": 0.574,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-26SEP",
+    "at": "2026-10-14T12:29:00.000Z",
+    "strikes": 14,
+    "tailMass": 0.01,
+    "actualKalshi": 0.6
    }
   },
   {
@@ -6140,8 +6703,18 @@
     "prevDate": "2026-11-09",
     "prevClose": 4.56,
     "changeBp": 17
+   },
+   "consensus": {
+    "expectedPrint": 0.2815,
+    "source": "Kalshi KXCPI 'Above X%' ladder, yes bid/ask mid of the last hourly bar before trading stopped",
+    "event": "KXCPI-26OCT",
+    "at": "2026-11-10T13:29:00.000Z",
+    "strikes": 12,
+    "tailMass": 0.01,
+    "actualKalshi": 0.4
    }
   }
  ],
- "ratesFetchedAt": "2026-12-07T09:16:35.147Z"
+ "ratesFetchedAt": "2026-12-07T09:16:35.147Z",
+ "consensusFetchedAt": "2026-12-07T12:20:27.544Z"
 }

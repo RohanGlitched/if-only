@@ -7,7 +7,19 @@
 export type Bucket = { id: string; title: string; bid: number | null; ask: number | null; mid: number; side: string };
 /** Live demand on a venue for the matched market: lifetime and 24 h volume and open interest, as the venue reports them. */
 export type VenueVolume = { venue: "Kalshi" | "Polymarket"; page: string; api: string; unit: string; volume: number | null; volume24h: number | null; openInterest: number | null; scope: string };
-export type VenueOdds = { venue: "Kalshi" | "Polymarket"; api: string; page: string; question: string; pYes: number; sides: Record<string, number>; buckets: Bucket[]; fetchedAt: number; volume?: VenueVolume };
+export type VenueOdds = {
+  venue: "Kalshi" | "Polymarket";
+  api: string;
+  page: string;
+  question: string;
+  pYes: number;
+  sides: Record<string, number>;
+  buckets: Bucket[];
+  /** Kalshi CPI: P(print > strike) at the bid/ask mid for every strike of the release */
+  ladder?: { strike: number; p: number }[];
+  fetchedAt: number;
+  volume?: VenueVolume;
+};
 export type Reference = {
   pYes: number;
   sides: Record<string, number>;
@@ -144,6 +156,14 @@ async function kalshi(spec: MacroSpec): Promise<VenueOdds> {
   if (!m) throw new Error(`Kalshi has no ${want}`);
   const bid = num(m.yes_bid_dollars), ask = num(m.yes_ask_dollars);
   const p = mid(bid, ask, num(m.last_price_dollars));
+  // the whole "Above X%" ladder of the release (P(print > X) per strike), for the print distribution (macroModel)
+  const ladder = ms
+    .map((x) => {
+      const strike = num(x.floor_strike) ?? num((String(x.ticker).match(/-T(-?\d+(?:\.\d+)?)$/) ?? [])[1]);
+      return strike === null || (x.strike_type && x.strike_type !== "greater") ? null : { strike, p: mid(num(x.yes_bid_dollars), num(x.yes_ask_dollars), num(x.last_price_dollars)) };
+    })
+    .filter((x): x is { strike: number; p: number } => x !== null)
+    .sort((a, b) => a.strike - b.strike);
   return {
     venue: "Kalshi",
     api,
@@ -152,6 +172,7 @@ async function kalshi(spec: MacroSpec): Promise<VenueOdds> {
     pYes: p,
     sides: { hot: p, cool: 1 - p },
     buckets: [{ id: m.ticker, title: m.yes_sub_title ?? m.title, bid, ask, mid: p, side: "hot" }],
+    ladder,
     fetchedAt: now,
     volume: kalshiVolume([m], api, page, `the matched market ${m.ticker}`),
   };

@@ -3,7 +3,8 @@
 # Run from Git Bash on Windows (gcloud is logged in there):   bash keeper/deploy/deploy.sh [--seed-state FILE]
 # SKIP_BUILD=1 ships keeper/dist as it is (e.g. bundles built against the SDK that matches the live program).
 #
-# On the VM: /home/rohan/ifonly/{dist,keys,state,.env} (keys: keeper.json, faucet.json = test-USDC mint authority, bots/), mode 700/600, units ifonly-keeper/-bots/-indexer.
+# On the VM: /home/rohan/ifonly/{dist,keys,state,.env} (keys: keeper.json, faucet.json = test-USDC mint authority,
+# relayer.json = the web relayer, used only to reclaim the rent it sponsored, bots/), mode 700/600, units ifonly-keeper/-bots/-indexer.
 # Other services on the VM are not touched.
 set -euo pipefail
 cd "$(dirname "$0")/../.."           # iff/
@@ -22,7 +23,7 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf -- "$STAGE"' EXIT
 mkdir -p "$STAGE/ifonly/dist" "$STAGE/ifonly/keys/bots" "$STAGE/ifonly/state" "$STAGE/units"
 cp keeper/dist/{keeper,bots,indexer,status}.js "$STAGE/ifonly/dist/"
-cp keys/keeper.json keys/faucet.json "$STAGE/ifonly/keys/"
+cp keys/keeper.json keys/faucet.json keys/relayer.json "$STAGE/ifonly/keys/"
 cp keys/bots/bot-*.json "$STAGE/ifonly/keys/bots/"
 cp keeper/deploy/ifonly-*.service "$STAGE/units/"
 DELISTED="$(node -e "console.log((require('./deployments/devnet.json').delisted||[]).join(','))")"
@@ -31,6 +32,7 @@ FLAGSHIP="$(node -e "console.log((require('./deployments/devnet.json').flagship|
   grep -E '^IFONLY_(RPC|WS)=' keeper/.env
   echo "KEEPER_KEYPAIR=/home/rohan/ifonly/keys/keeper.json"
   echo "FAUCET_KEYPAIR=/home/rohan/ifonly/keys/faucet.json"
+  echo "RELAYER_KEYPAIR=/home/rohan/ifonly/keys/relayer.json"
   echo "BOTS_DIR=/home/rohan/ifonly/keys/bots"
   echo "INDEXER_STATE=/home/rohan/ifonly/state/indexer-state.json"
   echo "IFONLY_DELISTED=$DELISTED"
@@ -49,7 +51,7 @@ umask 077
 mkdir -p ~/ifonly-unpack && tar -xzf /tmp/ifonly.tgz -C ~/ifonly-unpack && shred -u /tmp/ifonly.tgz 2>/dev/null || true
 mkdir -p ~/ifonly/dist ~/ifonly/keys/bots ~/ifonly/state
 cp ~/ifonly-unpack/ifonly/dist/*.js ~/ifonly/dist/
-cp ~/ifonly-unpack/ifonly/keys/keeper.json ~/ifonly-unpack/ifonly/keys/faucet.json ~/ifonly/keys/
+cp ~/ifonly-unpack/ifonly/keys/keeper.json ~/ifonly-unpack/ifonly/keys/faucet.json ~/ifonly-unpack/ifonly/keys/relayer.json ~/ifonly/keys/
 cp ~/ifonly-unpack/ifonly/keys/bots/*.json ~/ifonly/keys/bots/
 cp ~/ifonly-unpack/ifonly/.env ~/ifonly/.env
 if [ -f ~/ifonly-unpack/ifonly/state/indexer-state.seed.json ] && [ ! -f ~/ifonly/state/indexer-state.json ]; then cp ~/ifonly-unpack/ifonly/state/indexer-state.seed.json ~/ifonly/state/indexer-state.json; fi

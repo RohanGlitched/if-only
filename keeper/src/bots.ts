@@ -18,20 +18,29 @@
 //                 when it needs margin, so books converge within minutes instead of hours.
 //   profit sweep  every BOT_SWEEP_S seconds the house bots' net profit on landed events (cash basis: merged out +
 //                 landed into Reality − split in, from the indexer's per-event activity) goes back to the World Vault
-//                 with vault_deposit, and each sweep is recorded in Firestore iff_sweeps. The house's pool arbitrage
-//                 is paid by the vault's LPs, so the house returns it.
+//                 with vault_donate (program v4: no shares minted, so every LP's share price rises), and each sweep is
+//                 recorded in Firestore iff_sweeps. The house's pool arbitrage is paid by the vault's LPs, so the house
+//                 returns it. The vault shares the bots got from earlier vault_deposit sweeps are withdrawn and donated
+//                 too. Before v4 the profit is held as owed.
+//   flash loop    every BOT_FLASH_S seconds (5) the flash events (15-minute oracle events) get their own fair keeping
+//                 and a model doc written whenever p_fair or the pool moves, up to their resolve time.
+//
+// Program v4 (IFONLY_V4=1): the pool is re-centred toward p_fair by the keeper with reprice_pool, inside the vault's
+// books, instead of fair-value swaps by a house bot, so the rebalancing value stays with the LPs. Branch trades use
+// trade_v2 with a worst price BOT_WORST_BPS (20) from the quoted fill.
 //
 // Env: BOTS_DIR (keys/bots), KEEPER_KEYPAIR (pays for top-ups), FAUCET_KEYPAIR (test-USDC mint authority),
 //      BOT_MIN_S (20), BOT_MAX_S (60), BOT_FLASH_N (2), BOT_HOURLY_N (2), BOT_DAILY_N (4), BOT_OTHER_N (3),
 //      BOT_FAIR_BAND (0.006), BOT_FAIR_URGENT (0.04), BOT_FAIR_MAX_USD (60000), BOT_MODEL_WRITE_S (60),
 //      BOT_MODEL_DRY=1 (no Firestore writes), BOT_MODEL_ONCE=1 (print the models and exit),
-//      BOT_ARB_S (10), BOT_ARB_BAND (0.0015), BOT_ARB_MAX_USD (40000), BOT_SWEEP_S (3600), BOT_SWEEP_DRY=1.
+//      BOT_ARB_S (10), BOT_ARB_BAND (0.0015), BOT_ARB_MAX_USD (40000), BOT_SWEEP_S (3600), BOT_SWEEP_DRY=1,
+//      BOT_FLASH_S (5), BOT_WORST_BPS (20), BOT_REPRICE_BAND (0.002), IFONLY_V4=1.
 import * as fs from "fs";
 import * as path from "path";
 import { Keypair, PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { createAssociatedTokenAccountIdempotentInstruction, createMintToInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { conn, sdk, send, log, errMsg, sleep, nowS, big, keyPath, loadKey, guardProcess, USD } from "./common";
-import { applyFill } from "../../sdk/src/perp";
+import { applyFill, worstPrice } from "../../sdk/src/perp";
 import { computeBudgetIx, decodeText, EventAccount, WorldAccount } from "../../sdk/src/client";
 import { KIND, STATUS, REALITY_ID } from "../../sdk/src/pda";
 import { quoteFill, worldRisk } from "../../sdk/src/perp";
@@ -68,6 +77,13 @@ const ARB_MAX_USD = Number(process.env.BOT_ARB_MAX_USD ?? 40_000);
 const ARB_MIN_LEFT_S = 120;
 const SWEEP_S = Number(process.env.BOT_SWEEP_S ?? 3600);
 const SWEEP_DRY = process.env.BOT_SWEEP_DRY === "1";
+const FLASH_S = Number(process.env.BOT_FLASH_S ?? 5);
+/** trade_v2 worst price: this many bps beyond the quoted fill (the oracle can move between quote and landing). */
+const WORST_BPS = Number(process.env.BOT_WORST_BPS ?? 20);
+/** Program v4 is live (reprice_pool, vault_donate, prev_publish_time samples). */
+const V4 = process.env.IFONLY_V4 === "1" && typeof (sdk as any).repricePoolIx === "function";
+/** |p_pool − p_fair| above which the keeper re-centres a pool with reprice_pool (v4; no fee, so tighter than FAIR_BAND). */
+const REPRICE_BAND = Number(process.env.BOT_REPRICE_BAND ?? 0.002);
 const MIN_SOL = 0.006 * 1e9;
 const USDC_FLOOR = 3_000n * USD;
 const USDC_TOPUP = 25_000n * USD;
@@ -151,6 +167,9 @@ function participants(e: Ev): Bot[] {
   return arb && n > 0 ? [arb, ...chosen] : chosen;
 }
 
+/** Flash events: oracle events that live at most 30 minutes; the flash loop keeps them (fair value and model docs). */
+const isFlash = (e: Ev) => e.id !== REALITY_ID && e.a.kind === KIND.ORACLE && Number(big(e.a.resolveTs)) - Number(big(e.a.createdTs)) <= 30 * 60;
+
 // ------------------------------------------------------------------ model
 
 let lastWrite = 0;
@@ -198,8 +217,31 @@ async function updateModels(live: Ev[], write = true) {
       ...docs.map((d) => ({ col: "iff_model", id: String(d.eventId), data: { json: JSON.stringify(d), kind: d.kind, pFair: d.outputs.pFair, updatedAt: d.updatedAt } })),
       { col: "iff_model", id: "all", data: { json: JSON.stringify({ rows: summary }), n: summary.length, updatedAt: nowS() } },
     ]);
+    for (const d of docs) flashWritten.set(d.eventId, { pFair: d.outputs.pFair, pAmm: d.live.pAmm, open: d.swaps_open, t: d.updatedAt });
   } catch (err) {
     log("model write failed", errMsg(err));
+  }
+}
+
+/** Last model doc written per flash event (what the flash loop compares against). */
+const flashWritten = new Map<number, { pFair: number; pAmm: number; open: boolean; t: number }>();
+
+/** Writes the model docs of flash events whose odds, pool or swap state moved since the last write (or every 30 s). */
+async function writeFlashModels(ids: number[]) {
+  if (MODEL_DRY) return;
+  const docs = ids
+    .map((id) => models.get(id))
+    .filter((d): d is ModelDoc => !!d)
+    .filter((d) => {
+      const w = flashWritten.get(d.eventId);
+      return !w || Math.abs(w.pFair - d.outputs.pFair) >= 0.001 || Math.abs(w.pAmm - d.live.pAmm) >= 0.001 || w.open !== d.swaps_open || d.updatedAt - w.t >= 30;
+    });
+  if (!docs.length) return;
+  try {
+    await commit(docs.map((d) => ({ col: "iff_model", id: String(d.eventId), data: { json: JSON.stringify(d), kind: d.kind, pFair: d.outputs.pFair, updatedAt: d.updatedAt } })));
+    for (const d of docs) flashWritten.set(d.eventId, { pFair: d.outputs.pFair, pAmm: d.live.pAmm, open: d.swaps_open, t: d.updatedAt });
+  } catch (err) {
+    log("flash model write failed", errMsg(err));
   }
 }
 
@@ -296,6 +338,7 @@ async function fairKeeperAct(live: Ev[]): Promise<{ b: Bot; act: Act; e: Ev } | 
   const cands: { e: Ev; gap: number; score: number }[] = [];
   for (const e of live) {
     if (e.id === REALITY_ID || e.a.status !== STATUS.OPEN || t >= swapStop(e.a) - 15 || isStale(e)) continue;
+    if (V4 && !repriceOff.has(String(e.id))) continue; // v4: the keeper re-centres the pool (repriceOnce)
     const md = models.get(Number(e.id));
     if (!md) continue;
     const gap = md.target.pPool - poolPrice(e.a as any);
@@ -349,6 +392,42 @@ async function fairKeeperAct(live: Ev[]): Promise<{ b: Bot; act: Act; e: Ev } | 
   return null;
 }
 
+/** Events where reprice_pool was refused (e.g. creator-funded): the fair keeper swaps them instead. */
+const repriceOff = new Set<string>();
+
+/**
+ * v4: re-centres the pools that are off p_fair by more than REPRICE_BAND with the keeper's reprice_pool (inside the
+ * vault's books, at most config.repriceMaxBps per call), most mispriced first. Returns how many it moved.
+ */
+async function repriceOnce(live: Ev[], max = 3): Promise<number> {
+  if (!V4) return 0;
+  const t = nowS();
+  const cands: { e: Ev; target: number; gap: number }[] = [];
+  for (const e of live) {
+    if (e.id === REALITY_ID || e.a.status !== STATUS.OPEN || t >= swapStop(e.a) - 5 || repriceOff.has(String(e.id))) continue;
+    const md = models.get(Number(e.id));
+    if (!md) continue;
+    const gap = md.target.pPool - poolPrice(e.a as any);
+    if (Math.abs(gap) < REPRICE_BAND) continue;
+    cands.push({ e, target: md.target.pPool, gap });
+  }
+  cands.sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
+  let n = 0;
+  for (const c of cands.slice(0, max)) {
+    const bps = Math.max(100, Math.min(9900, Math.round(c.target * 1e4)));
+    try {
+      const sig = await send([await (sdk as any).repricePoolIx(keeper.publicKey, c.e.id, bps)], [keeper], { cu: 300_000 });
+      n++;
+      log(`reprice #${c.e.id} ${poolPrice(c.e.a as any).toFixed(4)} → ${(bps / 1e4).toFixed(4)} (p_fair ${c.target.toFixed(4)})`, sig.slice(0, 10));
+    } catch (err) {
+      const m = errMsg(err);
+      log(`reprice #${c.e.id} failed`, m);
+      if (/creator|NotVault|not vault|Unauthorized|InstructionFallbackNotFound|Fallback functions are not supported/i.test(m)) repriceOff.add(String(c.e.id));
+    }
+  }
+  return n;
+}
+
 /** Persona swap toward its belief (p_fair ± its lean); moves part of the way. */
 async function swapAct(b: Bot, e: Ev, a: WorldAccount): Promise<Act | null> {
   if (e.id === REALITY_ID || e.a.status !== STATUS.OPEN || nowS() >= swapStop(e.a) - 15) return null;
@@ -384,6 +463,11 @@ function targetSkew(e: Ev, w: number, m: number): number | null {
   const md = models.get(Number(e.id));
   const mk = md?.outputs.markets[m];
   return mk ? mk.targetSkew[w] : null;
+}
+
+/** trade_v2 bounded by a worst price WORST_BPS beyond the quoted fill (the sandwich-safe path; legacy trade is retired). */
+async function tradeIxFor(b: Bot, e: Ev, w: 0 | 1, m: number, q: bigint, fill: bigint) {
+  return sdk.tradeV2Ix(b.kp.publicKey, e.id, { world: w, marketIdx: m, sizeDelta: q, worstPrice: worstPrice(fill, q, WORST_BPS) }, e.a);
 }
 
 async function tradeAct(b: Bot, e: Ev, a: WorldAccount, mode: "open" | "arb" | "reduce"): Promise<Act | null> {
@@ -459,7 +543,7 @@ async function tradeAct(b: Bot, e: Ev, a: WorldAccount, mode: "open" | "arb" | "
   if (fq.overCap) return null;
   const sym = ["SOL", "BTC", "ETH"][e.a.markets[m].assetId];
   return {
-    ixs: [await sdk.tradeIx(b.kp.publicKey, e.id, { world: w, marketIdx: m, sizeDelta: q, maxSlippageBps: fq.slippageBps + 40 }, e.a)],
+    ixs: [await tradeIxFor(b, e, w, m, q, fq.fill)],
     cu: 300_000,
     what: `${mode} #${e.id} ${isReal ? "Reality" : w === 0 ? "YES" : "NO"} ${q > 0n ? "long" : "short"} ${(Math.abs(Number(q)) / 1e6).toFixed(sym === "BTC" ? 4 : 2)} ${sym} @ ${(Number(fq.fill) / 1e6).toFixed(2)} (prem ${(fq.premiumAfter * 100).toFixed(3)}%${isReal ? "" : `, target ${(((targetSkew(e, w, m) ?? 0) / Number(big(e.a.markets[m].skewScale))) * 100).toFixed(3)}%`})`,
   };
@@ -480,7 +564,7 @@ async function mergeAct(b: Bot, e: Ev, a: WorldAccount): Promise<Act | null> {
 
 // ------------------------------------------------------------------ house profit sweep
 
-type SweepRow = { t: number; bot: string; name: string; usd: number; events: number[]; sig: string | null; method: string };
+type SweepRow = { t: number; bot: string; name: string; usd: number; events: number[]; sig: string | null; method: string; withdrawSig?: string; shares?: number; sharePriceBefore?: number; sharePriceAfter?: number };
 type EventNet = { eventId: number; question: string; landedAt: number | null; complete: boolean; byBot: Record<string, number>; houseNet: number };
 type SweepState = { done: number[]; events: EventNet[]; rows: SweepRow[]; totalUsd: number; pendingUsd: Record<string, number> };
 
@@ -523,11 +607,21 @@ async function loadSweepState(): Promise<SweepState> {
   return st ?? { done: [], events: [], rows: [], totalUsd: 0, pendingUsd: {} };
 }
 
+/** Vault book value (free + allocated + pending pnl, as the program's book_value) and share price. */
+async function vaultNow() {
+  const v: any = await sdk.vault();
+  const book = Math.max(0, Number(big(v.freeUsdc)) + Number(big(v.allocated)) + Number(big(v.pendingPnl ?? 0))) / 1e6;
+  const shares = Number(big(v.totalShares)) / 1e6;
+  return { book, shares, sharePrice: shares > 0 ? book / shares : 1, free: Number(big(v.freeUsdc)) / 1e6, pnlRealized: Number(big(v.pnlRealized)) / 1e6, raw: v };
+}
+
 /**
- * Pays `usd` from bot `b` into the World Vault with vault_deposit. If its wallet is short, it first merges the
- * difference out of its Reality account, where landed profit sits. Never mints for a sweep.
+ * Pays `usd` from bot `b` into the World Vault: v4 vault_donate (no shares minted, the LPs' share price rises).
+ * If its wallet is short, it first merges the difference out of its Reality account, where landed profit sits.
+ * Never mints for a sweep. Before v4 nothing is paid (the profit stays owed until vault_donate exists).
  */
 async function payToVault(b: Bot, usd: number): Promise<string | null> {
+  if (!V4) return null;
   const amount = BigInt(Math.floor(usd * 1e6));
   if (amount < 1_000_000n) return null;
   const ata = getAssociatedTokenAddressSync(cfg.usdcMint, b.kp.publicKey, true, cfg.tokenProgram);
@@ -543,8 +637,78 @@ async function payToVault(b: Bot, usd: number): Promise<string | null> {
     if (can < short) throw new Error(`wallet $${Number(bal) / 1e6} + Reality free $${Number(can) / 1e6} short of $${usd}`);
     ixs.push(await sdk.mergeIx(b.kp.publicKey, REALITY_ID, short, { ownerUsdc: ata, event: reality.a }));
   }
-  ixs.push(await sdk.vaultDepositIx(b.kp.publicKey, amount, ata));
+  ixs.push(await (sdk as any).vaultDonateIx(b.kp.publicKey, amount, ata));
   return send([computeBudgetIx(400_000), ...ixs], [b.kp]);
+}
+
+/**
+ * v4: the vault shares a bot got from earlier vault_deposit sweeps go back to the LPs: withdraw them, then donate
+ * the USDC that came out. Returns the row to record, or null when the bot holds no shares (or they are locked).
+ */
+async function returnShares(b: Bot): Promise<SweepRow | null> {
+  if (!V4) return null;
+  const lp: any = await sdk.lp(b.kp.publicKey);
+  const shares = lp ? big(lp.shares) : 0n;
+  if (shares <= 0n) return null;
+  if (nowS() < Number(big(lp.lastDepositTs)) + 3600) return null; // LP_LOCK
+  const ata = getAssociatedTokenAddressSync(cfg.usdcMint, b.kp.publicKey, true, cfg.tokenProgram);
+  const bal0 = await conn.getTokenAccountBalance(ata).then((r) => BigInt(r.value.amount)).catch(() => 0n);
+  const before = await vaultNow();
+  const w = await send([computeBudgetIx(300_000), await sdk.vaultWithdrawIx(b.kp.publicKey, shares, ata)], [b.kp]);
+  const bal1 = await conn.getTokenAccountBalance(ata).then((r) => BigInt(r.value.amount)).catch(() => 0n);
+  const out = bal1 - bal0;
+  if (out <= 0n) return null;
+  const sig = await send([computeBudgetIx(300_000), await (sdk as any).vaultDonateIx(b.kp.publicKey, out, ata)], [b.kp]);
+  const after = await vaultNow();
+  const usd = Number(out) / 1e6;
+  log(`sweep: ${b.p.name} withdrew ${Number(shares) / 1e6} vault shares ($${usd.toFixed(2)}) and donated them back (share price ${before.sharePrice.toFixed(6)} → ${after.sharePrice.toFixed(6)})`, sig.slice(0, 10));
+  return { t: nowS(), bot: b.kp.publicKey.toBase58(), name: b.p.name, usd, events: [], sig, method: "vault_withdraw+vault_donate", withdrawSig: w, shares: Number(shares) / 1e6, sharePriceBefore: before.sharePrice, sharePriceAfter: after.sharePrice } as SweepRow;
+}
+
+// ------------------------------------------------------------------ vault share price and house net (iff_stats/vault)
+
+type SpPoint = { t: number; sharePrice: number; book: number; shares: number; donatedUsd: number };
+let spHist: SpPoint[] | null = null;
+let donatedTotal = 0;
+let lastVaultStat = 0;
+
+/** Every 10 minutes (and after each sweep): the LP share price series, house net and donations for /vault. */
+async function vaultStats(st?: SweepState, force = false) {
+  if (!force && nowS() - lastVaultStat < 600) return;
+  lastVaultStat = nowS();
+  try {
+    if (spHist === null) {
+      const d = await getDoc("iff_stats", "vault").catch(() => null);
+      const j = d?.json ? JSON.parse(d.json) : null;
+      spHist = j?.sharePriceHistory ?? [];
+      donatedTotal = j?.donatedUsd ?? 0;
+    }
+    const s = st ?? (await loadSweepState());
+    const v = await vaultNow();
+    donatedTotal = Math.round(s.rows.filter((r) => /donate/.test(r.method)).reduce((a, r) => a + r.usd, 0) * 100) / 100;
+    spHist!.push({ t: nowS(), sharePrice: Math.round(v.sharePrice * 1e8) / 1e8, book: Math.round(v.book * 100) / 100, shares: Math.round(v.shares * 100) / 100, donatedUsd: donatedTotal });
+    spHist = spHist!.slice(-2000);
+    const houseNet = Math.round(s.events.filter((n) => n.complete).reduce((a, n) => a + n.houseNet, 0) * 100) / 100;
+    const body = {
+      sharePrice: v.sharePrice,
+      bookUsd: Math.round(v.book * 100) / 100,
+      totalShares: Math.round(v.shares * 100) / 100,
+      pnlRealizedUsd: v.pnlRealized,
+      houseBotsNetOnLandedUsd: houseNet,
+      depositedBySweepsUsd: Math.round(s.rows.filter((r) => r.method === "vault_deposit").reduce((a, r) => a + r.usd, 0) * 100) / 100,
+      donatedUsd: donatedTotal,
+      owedUsd: Math.round(Object.values(s.pendingUsd ?? {}).filter((x) => x > 0).reduce((a, x) => a + x, 0) * 100) / 100,
+      v4: V4,
+      method: V4
+        ? "House bots return their net profit on landed events with vault_donate (no shares minted), and the vault shares earlier vault_deposit sweeps gave them are withdrawn and donated back, so the LP share price carries the house net. Pools are re-centred to the model by the keeper's reprice_pool, inside the vault's books."
+        : "Before program v4 the house bots' profit is held as owed; v4 returns it with vault_donate.",
+      sharePriceHistory: spHist,
+      updatedAt: nowS(),
+    };
+    if (!SWEEP_DRY) await commit([{ col: "iff_stats", id: "vault", data: { json: JSON.stringify(body), sharePrice: body.sharePrice, donatedUsd: body.donatedUsd, houseBotsNetOnLandedUsd: houseNet, updatedAt: body.updatedAt } }]);
+  } catch (err) {
+    log("vault stats", errMsg(err));
+  }
 }
 
 let sweepBusy = false;
@@ -577,13 +741,27 @@ async function sweepOnce() {
       }
       try {
         if ((await conn.getBalance(b.kp.publicKey)) < MIN_SOL) throw new Error("bot is low on SOL");
+        const before = await vaultNow();
         const sig = await payToVault(b, usd);
         if (!sig) continue;
+        const after = await vaultNow();
         owed[k] = Math.round((v - usd) * 1e6) / 1e6;
-        rows.push({ t: nowS(), bot: k, name: b.p.name, usd, events: evIds, sig, method: "vault_deposit" });
-        log(`sweep: ${b.p.name} returned $${usd.toFixed(2)} of house profit to the World Vault (events ${evIds.join(",")})`, sig.slice(0, 10));
+        rows.push({ t: nowS(), bot: k, name: b.p.name, usd, events: evIds, sig, method: "vault_donate", sharePriceBefore: before.sharePrice, sharePriceAfter: after.sharePrice });
+        log(`sweep: ${b.p.name} donated $${usd.toFixed(2)} of house profit to the World Vault (events ${evIds.join(",")}), share price ${before.sharePrice.toFixed(6)} → ${after.sharePrice.toFixed(6)}`, sig.slice(0, 10));
       } catch (err) {
         log(`sweep ${b.p.name} $${usd.toFixed(2)} failed (kept as owed)`, errMsg(err));
+      }
+    }
+    // v4: the shares earlier vault_deposit sweeps minted to the bots go back to the LPs
+    if (!SWEEP_DRY && V4) {
+      for (const b of bots) {
+        try {
+          if ((await conn.getBalance(b.kp.publicKey)) < MIN_SOL) continue;
+          const r = await returnShares(b);
+          if (r) rows.push(r);
+        } catch (err) {
+          log(`sweep: ${b.p.name} share return failed`, errMsg(err));
+        }
       }
     }
     if (SWEEP_DRY) return;
@@ -600,7 +778,9 @@ async function sweepOnce() {
     const summary = {
       title: "House market-maker profit returned to the World Vault",
       method:
-        "Each hour the house bots' cash result on every landed event (merged out + landed into Reality − split in, from the indexer) is netted per bot; a bot with a net gain pays it into the World Vault with vault_deposit. Pool arbitrage by the house is paid by the vault's LPs, so the house returns it.",
+        "Each hour the house bots' cash result on every landed event (merged out + landed into Reality − split in, from the indexer) is netted per bot; a bot with a net gain pays it into the World Vault with vault_donate (program v4, no shares minted, so the LPs' share price rises). Sweeps before v4 used vault_deposit, which minted shares to the bots; those shares are withdrawn and donated back. Pool arbitrage by the house is paid by the vault's LPs, so the house returns it.",
+      donatedUsd: Math.round(next.rows.filter((r) => /donate/.test(r.method)).reduce((a, r) => a + r.usd, 0) * 100) / 100,
+      depositedUsd: Math.round(next.rows.filter((r) => r.method === "vault_deposit").reduce((a, r) => a + r.usd, 0) * 100) / 100,
       totalUsd: next.totalUsd,
       houseNetOnLandedUsd: houseNetTotal,
       sweeps: next.rows.length,
@@ -613,7 +793,7 @@ async function sweepOnce() {
     await commit([
       { col: "iff_sweeps", id: "state", data: { json: JSON.stringify(next), updatedAt: nowS() } },
       { col: "iff_sweeps", id: "all", data: { json: JSON.stringify(summary), totalUsd: summary.totalUsd, sweeps: summary.sweeps, updatedAt: nowS() } },
-      ...rows.map((r) => ({ col: "iff_sweeps", id: `sweep_${r.t}_${r.bot.slice(0, 8)}`, data: { kind: "sweep", t: r.t, bot: r.bot, name: r.name, usd: r.usd, sig: r.sig, method: r.method, events: r.events } })),
+      ...rows.map((r) => ({ col: "iff_sweeps", id: `sweep_${r.t}_${r.bot.slice(0, 8)}_${r.method.slice(0, 12)}`, data: { kind: "sweep", t: r.t, bot: r.bot, name: r.name, usd: r.usd, sig: r.sig, method: r.method, events: r.events, sharePriceBefore: r.sharePriceBefore ?? null, sharePriceAfter: r.sharePriceAfter ?? null } })),
       // one document per landed event: the house bots' cash result there (what the vault page reconciles against)
       ...fresh
         .filter((n) => n.complete)
@@ -623,6 +803,7 @@ async function sweepOnce() {
           data: { kind: "event", eventId: n.eventId, housePnl: n.houseNet, question: n.question, landedAt: n.landedAt, byBot: n.byBot, json: JSON.stringify({ eventId: n.eventId, housePnl: n.houseNet, byBot: n.byBot }) },
         })),
     ]);
+    await vaultStats(next, true);
     if (fresh.length) log(`sweep: ${fresh.length} landed events booked (house net $${fresh.reduce((s, n) => s + n.houseNet, 0).toFixed(2)}), $${rows.reduce((s, r) => s + r.usd, 0).toFixed(2)} returned, total $${next.totalUsd.toFixed(2)}`);
   } catch (err) {
     log("sweep", errMsg(err));
@@ -747,7 +928,7 @@ async function arbTradeAct(b: Bot, c: ArbCand, a: WorldAccount): Promise<Act | n
     }
   }
   const sym = ["SOL", "BTC", "ETH"][e.a.markets[m].assetId];
-  ixs.push(await sdk.tradeIx(b.kp.publicKey, e.id, { world: w, marketIdx: m, sizeDelta: q, maxSlippageBps: fq.slippageBps + 40 }, e.a));
+  ixs.push(await tradeIxFor(b, e, w, m, q, fq.fill));
   return {
     ixs,
     cu: 500_000,
@@ -804,6 +985,59 @@ async function arbLoop() {
   }
 }
 
+/**
+ * Flash events every FLASH_S seconds: fresh event and oracle accounts, the model, a model doc whenever it moved, and
+ * the pool kept at p_fair (v4 reprice_pool; before it, one exact fair-value swap by a house bot).
+ */
+let flashBusy = false;
+async function flashTick() {
+  if (flashBusy || !cfg) return;
+  flashBusy = true;
+  try {
+    const t = nowS();
+    const ids = evs.filter((e) => isFlash(e) && !DELISTED.has(Number(e.id)) && e.a.status === STATUS.OPEN && t < Number(big(e.a.resolveTs)) + 5).map((e) => e.id);
+    if (!ids.length) return;
+    const [accs, oinfos] = await Promise.all([
+      sdk.program.account.event.fetchMultiple(ids.map((id) => sdk.eventPda(id))),
+      conn.getMultipleAccountsInfo([0, 1, 2].map((a) => sdk.oraclePda(a)), "confirmed"),
+    ]);
+    oinfos.forEach((info, a) => info && prices.set(a, big(sdk.decodeAccount("oracle", info.data).price)));
+    const fl: Ev[] = [];
+    accs.forEach((a, i) => a && fl.push({ id: ids[i], a: a as EventAccount }));
+    for (const e of fl) {
+      const k = evs.findIndex((x) => x.id === e.id);
+      if (k >= 0) evs[k] = e;
+      try {
+        const d = await modelFor(Number(e.id), e.a, prices, Number(cfg.maxPremiumBps), Number(cfg.swapCutoffMin ?? 0));
+        if (d) models.set(Number(e.id), d);
+      } catch {}
+    }
+    await writeFlashModels(fl.map((e) => Number(e.id)));
+    const open = fl.filter((e) => e.a.status === STATUS.OPEN && nowS() < swapStop(e.a) - 5);
+    if (!open.length) return;
+    if (V4) {
+      await repriceOnce(open);
+      return;
+    }
+    acctCache.clear();
+    const fk = await fairKeeperAct(open);
+    if (fk) await run(fk.b, fk.act, fk.e);
+  } catch (err) {
+    log("flash", errMsg(err));
+  } finally {
+    flashBusy = false;
+  }
+}
+
+async function flashLoop() {
+  await sleep(8_000);
+  for (;;) {
+    const t0 = Date.now();
+    await flashTick();
+    await sleep(Math.max(1_000, FLASH_S * 1000 - (Date.now() - t0)));
+  }
+}
+
 let stepN = 0;
 let closable: { b: Bot; id: bigint }[] = [];
 let closableAt = 0;
@@ -839,14 +1073,18 @@ async function step() {
   const live = evs.filter((e) => !DELISTED.has(Number(e.id)) && (e.id === REALITY_ID || (e.a.status === STATUS.OPEN && t < Number(big(e.a.closeTs)) - 20)));
   await updateModels(live);
 
-  // 1. fair keeper: pools off p_fair come first (alternating with other work when the gap is small)
+  await vaultStats();
+  // 1. fair keeper: pools off p_fair come first (alternating with other work when the gap is small). Flash events
+  // are kept by the flash loop; with v4 the keeper re-centres pools with reprice_pool and no bot swaps for it.
+  const slow = live.filter((e) => !isFlash(e));
+  if (V4) await repriceOnce(slow);
   {
-    const urgent = live.some((e) => {
+    const urgent = slow.some((e) => {
       const md = models.get(Number(e.id));
       return md && Math.abs(md.target.pPool - poolPrice(e.a as any)) > FAIR_URGENT;
     });
     if (urgent || !lastWasFair || Math.random() < 0.4) {
-      const fk = await fairKeeperAct(live);
+      const fk = await fairKeeperAct(slow);
       if (fk) {
         lastWasFair = true;
         return run(fk.b, fk.act, fk.e);
@@ -932,9 +1170,11 @@ async function main() {
     await sweepOnce();
     process.exit(0);
   }
+  log(`program v4 ${V4 ? "on: reprice_pool, vault_donate" : "off: fair-value swaps, sweeps held as owed"}; flash loop every ${FLASH_S}s; trade_v2 worst price ${WORST_BPS} bp`);
   log(`arbitrage loop every ${ARB_S}s (band ${ARB_BAND * 1e4} bp, up to $${ARB_MAX_USD} a trade); profit sweep every ${SWEEP_S}s${SWEEP_DRY ? " (dry)" : ""}`);
   arbLoop();
   sweepLoop();
+  flashLoop();
   for (;;) {
     await step().catch((e) => log("step", errMsg(e)));
     await sleep(rnd(MIN_S, MAX_S) * 1000);

@@ -102,3 +102,15 @@ export async function getDoc(col: string, id: string): Promise<Record<string, an
   if (!r) return null;
   return Object.fromEntries(Object.entries(r.fields ?? {}).map(([k, v]) => [k, dec(v as Val)]));
 }
+
+/** Every document of a collection (fields decoded), paged 300 at a time. */
+export async function listDocs(col: string): Promise<{ id: string; data: Record<string, any> }[]> {
+  const out: { id: string; data: Record<string, any> }[] = [];
+  let pt = "";
+  do {
+    const r = await call("GET", `${BASE}/${col}?pageSize=300${pt ? `&pageToken=${encodeURIComponent(pt)}` : ""}`);
+    for (const d of r?.documents ?? []) out.push({ id: String(d.name).split("/").pop()!, data: Object.fromEntries(Object.entries(d.fields ?? {}).map(([k, v]) => [k, dec(v as Val)])) });
+    pt = r?.nextPageToken ?? "";
+  } while (pt);
+  return out;
+}

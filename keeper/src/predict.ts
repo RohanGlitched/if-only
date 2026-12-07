@@ -12,12 +12,16 @@
 //   resolve   once the If Only event has resolved (Pyth sample for oracle events, the resolver for macro events) and
 //             the twin's end_ts has passed, the twin is resolved with the same outcome by its authority
 //             (keys/predict.json), then the LP residuals and winning tokens are claimed;
-//   fund      PREDICT's faucet (1,000 mUSDC per wallet per hour) tops the authority up, and the twin with the least
-//             liquidity gets the next deposit until each has PREDICT_LP_TARGET_USDC.
+//   fund      PREDICT's faucet now pays about 20 mUSDC a day (a shared daily cap), so it is claimed once a day and the
+//             mUSDC goes in small deposits (PREDICT_LP_CHUNK_USDC, 15) until each twin has PREDICT_LP_TARGET_USDC (40):
+//             the twins in PREDICT_FUND_FIRST (17, 18) are filled first, then the thinnest of the rest.
+//   status    each row carries status "awaiting_liquidity" (created, no deposit yet), "live" (funded, priced, trading),
+//             "closed" (past end_ts) or "resolved", plus statusText for people.
 //
-// Env: PREDICT_KEYPAIR (keys/predict.json), IFONLY_PREDICT_EVENTS ("17,18,8,9"), PREDICT_STATE, PREDICT_TICK_S (90),
-//      PREDICT_LP_TARGET_USDC (500), PREDICT_LP_CHUNK_USDC (250), PREDICT_RESERVE_USDC (200), PREDICT_BAND (0.02),
-//      PREDICT_ARB_STEP_USDC (40), PREDICT_ARB_DAY_USDC (300), PREDICT_DRY=1 (read and publish only), PREDICT_ONCE=1.
+// Env: PREDICT_KEYPAIR (keys/predict.json), IFONLY_PREDICT_EVENTS ("17,18,24,8"), PREDICT_STATE, PREDICT_TICK_S (90),
+//      PREDICT_LP_TARGET_USDC (40), PREDICT_LP_CHUNK_USDC (15), PREDICT_LP_MIN_USDC (10), PREDICT_RESERVE_USDC (0),
+//      PREDICT_FUND_FIRST ("17,18"), PREDICT_FAUCET_EVERY_S (86400), PREDICT_BAND (0.02),
+//      PREDICT_ARB_STEP_USDC (5), PREDICT_ARB_DAY_USDC (10: the faucet pays ~20 a day), PREDICT_DRY=1 (read and publish only), PREDICT_ONCE=1.
 import { PublicKey } from "@solana/web3.js";
 import type { MarketAccount } from "@pm-amm/sdk";
 import { phiInv, phi, i80f48ToNumber } from "@pm-amm/sdk/math";
@@ -31,15 +35,21 @@ guardProcess();
 
 const env = (k: string, d: number) => (process.env[k] !== undefined && process.env[k] !== "" ? Number(process.env[k]) : d);
 const authority = loadKey(keyPath("PREDICT_KEYPAIR", "keys/predict.json"));
-const EVENTS = (process.env.IFONLY_PREDICT_EVENTS ?? "17,18,8,9").split(",").filter(Boolean).map(Number);
+const EVENTS = (process.env.IFONLY_PREDICT_EVENTS ?? "17,18,24,8").split(",").filter(Boolean).map(Number);
 const STATE_FILE = process.env.PREDICT_STATE ?? "state/predict-state.json";
 const TICK_S = env("PREDICT_TICK_S", 90);
-const LP_TARGET = env("PREDICT_LP_TARGET_USDC", 500);
-const LP_CHUNK = env("PREDICT_LP_CHUNK_USDC", 250);
-const RESERVE = env("PREDICT_RESERVE_USDC", 200);
+const LP_TARGET = env("PREDICT_LP_TARGET_USDC", 40);
+const LP_CHUNK = env("PREDICT_LP_CHUNK_USDC", 15);
+/** Smallest deposit worth a transaction. */
+const LP_MIN = env("PREDICT_LP_MIN_USDC", 10);
+const RESERVE = env("PREDICT_RESERVE_USDC", 0);
+/** Twins funded before any other, in this order (the week-long BTC and ETH events). */
+const FUND_FIRST = (process.env.PREDICT_FUND_FIRST ?? "17,18").split(",").filter(Boolean).map(Number);
+/** After a successful faucet claim, wait this long before the next (the faucet has a daily cap). */
+const FAUCET_EVERY_S = env("PREDICT_FAUCET_EVERY_S", 86_400);
 const BAND = env("PREDICT_BAND", 0.02);
-const ARB_STEP = env("PREDICT_ARB_STEP_USDC", 40);
-const ARB_DAY = env("PREDICT_ARB_DAY_USDC", 300);
+const ARB_STEP = env("PREDICT_ARB_STEP_USDC", 5);
+const ARB_DAY = env("PREDICT_ARB_DAY_USDC", 10);
 const DRY = process.env.PREDICT_DRY === "1";
 const ONCE = process.env.PREDICT_ONCE === "1";
 /** No arbitrage in the last stretch before end_ts: L_eff is small there and a fixed-size trade moves the price a lot. */
@@ -267,7 +277,15 @@ async function tick() {
       program: PM_AMM_PROGRAM.toBase58(),
       name: Buffer.from(m2.name as number[]).toString("utf8").replace(/\0+$/, ""),
       endTs,
-      status: m2.resolved ? "resolved" : !st ? "awaiting liquidity" : st.expired ? "closed" : "open",
+      status: m2.resolved ? "resolved" : !st ? "awaiting_liquidity" : st.expired ? "closed" : "live",
+      statusText: m2.resolved
+        ? "resolved with the If Only event"
+        : !st
+          ? `created, awaiting liquidity (funded from PREDICT's faucet, about 20 mUSDC a day, toward ${LP_TARGET} mUSDC per twin)`
+          : st.expired
+            ? "closed (past its end time)"
+            : "live: funded and priced on PREDICT's pm-AMM",
+      lpTargetUsdc: LP_TARGET,
       price: st ? Number(st.price.toFixed(6)) : null,
       winner: m2.winningSide === 1 ? "yes" : m2.winningSide === 2 ? "no" : null,
       reserves: st ? { yes: usd(st.x), no: usd(st.y) } : null,
@@ -298,12 +316,12 @@ async function tick() {
       const r = await claimFaucet(me);
       if (r.ok) {
         state.faucetClaims += 1;
-        state.faucetNextTs = now + 3660;
+        state.faucetNextTs = now + FAUCET_EVERY_S;
         usdcRaw += r.amount * 1e6;
         log(`faucet: +${r.amount} mUSDC${r.sol ? `, +${r.sol} SOL` : ""}`);
         await sleep(4000);
       } else {
-        state.faucetNextTs = now + Math.max(900, Math.min(r.retryS, 6 * 3600));
+        state.faucetNextTs = now + Math.max(900, Math.min(r.retryS + 60, 24 * 3600));
         log(`faucet refused: ${r.error}; next try in ${Math.round((state.faucetNextTs - now) / 60)} min`);
       }
     } catch (e) {
@@ -312,9 +330,12 @@ async function tick() {
     }
   }
   if (!DRY && needs.length) {
-    const next = needs.sort((a, b) => a.lpDepositedUsdc - b.lpDepositedUsdc)[0];
-    const amt = Math.floor(Math.min(LP_CHUNK, LP_TARGET - next.lpDepositedUsdc, (usdcRaw - RESERVE * 1e6) / 1e6));
-    if (amt >= 50) {
+    // the FUND_FIRST twins first (thinnest of them), then the thinnest of the rest
+    const rank = (r: any) => (FUND_FIRST.includes(r.eventId) ? 0 : 1);
+    const next = needs.sort((a, b) => rank(a) - rank(b) || a.lpDepositedUsdc - b.lpDepositedUsdc)[0];
+    const left = LP_TARGET - next.lpDepositedUsdc;
+    const amt = Math.floor(Math.min(LP_CHUNK, left, (usdcRaw - RESERVE * 1e6) / 1e6));
+    if (amt >= Math.min(LP_MIN, left)) {
       const t = twins.find((x) => x.eventId === next.eventId)!;
       const sig = await tryTx(`deposit ${amt} mUSDC into twin ${t.eventId}`, () => client.send.depositLiquidity(t.market, amt));
       if (sig) next.lpDepositedUsdc += amt;
@@ -327,6 +348,10 @@ async function tick() {
     authoritySol: sol / 1e9,
     authorityUsdc: usd(usdcRaw),
     faucetClaims: state.faucetClaims,
+    faucetNextTs: state.faucetNextTs,
+    funding: { lpTargetUsdc: LP_TARGET, chunkUsdc: LP_CHUNK, first: FUND_FIRST, faucet: "PREDICT's devnet faucet, about 20 mUSDC a day (shared daily cap), claimed once a day" },
+    live: rows.filter((r) => r.status === "live").length,
+    awaitingLiquidity: rows.filter((r) => r.status === "awaiting_liquidity").length,
     arbSpentTodayUsdc: usd(state.arbSpentRaw),
     rows,
     updatedAt: nowS(),
@@ -339,7 +364,7 @@ async function tick() {
   }
   writeJson(STATE_FILE, state);
   log(
-    rows.map((r) => `${r.eventId}:${r.price == null ? r.status : (r.price * 100).toFixed(1) + "%"}`).join(" "),
+    rows.map((r) => `${r.eventId}:${r.price == null ? r.status : (r.price * 100).toFixed(1) + "%"} lp ${r.lpDepositedUsdc ?? 0}`).join(" "),
     `usdc ${usd(usdcRaw)} sol ${(sol / 1e9).toFixed(4)} (${nowS() - t0}s)`,
   );
   if (ONCE) console.log(JSON.stringify(summary, null, 2));

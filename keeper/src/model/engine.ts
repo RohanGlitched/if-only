@@ -4,8 +4,8 @@
 //   from Binance klines; branch prices C_yes = E[X_T | cond], C_no = E[X_T | not cond] from the bivariate lognormal
 //   with realised correlation (math.ts). Impact = C_yes − C_no.
 // Macro events (Fed, CPI): p_fair = reference odds from Kalshi and Polymarket (reference.ts); Δ = m_yes − m_no from an
-//   event study on the rates surprise (macroModel.ts: β per bp of the 2-year yield's move, its se and t). Without a
-//   significant slope that maps to the outcome split, Δ = 0 ("no reliable event impact"). Branch prices are centred
+//   event study on the rates surprise (macroModel.ts: the 30-minute β per bp of the 2-year yield's move, shrunk, times
+//   the outcome split as a rates surprise), published with a 95% band and a plain-English verdict. Branch prices are centred
 //   so they average to spot: C_yes = S·(1 + (1 − p)·Δ), C_no = S·(1 − p·Δ).
 // The bots quote toward these targets (bots.ts); every output is written to Firestore iff_model/{eventId}.
 import { KIND, STATUS } from "../../../sdk/src/pda";
@@ -41,6 +41,8 @@ export type MarketOut = {
   rho: number | null;
   vol: number | null;
   expectedMove?: { yes: number; no: number; delta: number };
+  /** macro: 95% band of the model's branch prices and impact (from the event study's posterior and the rates map) */
+  band?: { level: "95%"; impactPct: [number, number]; impactUsd: [number, number]; cYes: [number, number]; cNo: [number, number]; label: "impact" | "weak impact" };
   /** what the bots aim for: skew per world in asset units (6dp), premia after the cap */
   targetSkew: [number, number];
   targetPremium: [number, number];
@@ -66,17 +68,21 @@ export type ModelDoc = {
   p_model: number;
   /** headline odds for apps: the pool while swaps are open, the model after */
   p_headline: { value: number; source: "pool" | "model"; note: string };
+  pool_closed?: { at: number; p: number } | null;
   inputs: {
     spot: Record<string, number>;
     spotSource: string;
     timeLeftS: number;
     resolveTs: number;
     condition?: { asset: string; cmp: ">=" | "<"; threshold: number; d2: number; sigmaSqrtT: number };
-    vol?: { window: string; interval: string; lookbackH: number; n: number; annualised: Record<string, number>; corr: Record<string, number>; source: string; fetchedAt: number };
+    vol?: { window: string; blended?: string; interval: string; lookbackH: number; n: number; annualised: Record<string, number>; components?: Record<string, unknown>; blend?: unknown; corrWindow?: string; corr: Record<string, number>; source: string; fetchedAt: number };
     reference?: Reference;
     historical?: MacroImpact;
   };
   outputs: { pFair: number; markets: MarketOut[]; headline: { asset: string; impactUsd: number; impactPct: number } | null };
+  /** macro: plain-English reading of the model's impact with its band, for apps to show as is */
+  verdict?: string;
+  verdictLabel?: "impact" | "weak impact";
   target: { pPool: number; note: string };
   live: { pAmm: number; gapPts: number; pPerp: number | null; pPerpNote: string };
 };
@@ -116,7 +122,9 @@ export async function modelFor(id: number, e: EventAccount, prices: Map<number, 
   let kind: ModelDoc["kind"];
   let model: string;
   const inputs: ModelDoc["inputs"] = { spot, spotSource: "Pyth price feeds as stored in the program's Oracle accounts (the price the program settles on)", timeLeftS: tauS, resolveTs };
-  const mult: { yes: number; no: number; rho: number | null; vol: number | null; move?: MarketOut["expectedMove"] }[] = [];
+  const mult: { yes: number; no: number; rho: number | null; vol: number | null; move?: MarketOut["expectedMove"]; band?: { lo: number; hi: number; label: "impact" | "weak impact" } }[] = [];
+  let verdict: string | undefined;
+  let verdictLabel: ModelDoc["verdictLabel"];
 
   if (e.kind === KIND.ORACLE) {
     kind = "oracle";
@@ -129,11 +137,14 @@ export async function modelFor(id: number, e: EventAccount, prices: Map<number, 
     pFair = dg.p;
     inputs.condition = { asset: SYM[c], cmp: cmp === 0 ? ">=" : "<", threshold: K, d2: r(dg.d2, 4), sigmaSqrtT: r(dg.sigmaSqrtT, 6) };
     inputs.vol = {
-      window: vw.interval === "1m" ? "last 6 hours of 1-minute bars" : vw.interval === "5m" ? "last 24 hours of 5-minute bars" : "last 7 days of 1-hour bars",
+      window: vw.interval === "1m" ? "last 6 hours of 1-minute bars" : vw.interval === "5m" ? "last 24 hours of 5-minute bars" : "last 7 days of 1-hour bars", blended: "variance blend of that window with 30-day realised vol and Deribit DVOL implied vol (see components)",
       interval: vw.interval,
       lookbackH: vw.lookbackS / 3600,
       n: vw.n,
       annualised: Object.fromEntries(SYM.map((s, i) => [s, r(vw.vol[i], 4)])),
+      components: Object.fromEntries(SYM.map((s, i) => [s, vw.parts[i]])),
+      blend: vw.blend,
+      corrWindow: vw.corrWindow,
       corr: { "SOL-BTC": r(vw.corr[0][1], 4), "SOL-ETH": r(vw.corr[0][2], 4), "BTC-ETH": r(vw.corr[1][2], 4) },
       source: vw.url,
       fetchedAt: vw.fetchedAt,
@@ -153,12 +164,15 @@ export async function modelFor(id: number, e: EventAccount, prices: Map<number, 
     model = "reference odds (Kalshi, Polymarket) + event study of crypto moves on the rates surprise (2-year yield), centred on spot";
     pFair = ref.pYes;
     inputs.reference = ref;
-    const hist = macroImpact(spec, assets, ref.sides);
+    const hist = macroImpact(spec, assets, ref.sides, ref);
+    verdict = hist.verdict;
+    verdictLabel = hist.label;
     inputs.historical = hist;
     for (const a of assets) {
       const h = hist.assets[a];
       const d = h?.delta ?? 0;
-      mult.push({ yes: 1 + (1 - pFair) * d, no: 1 - pFair * d, rho: null, vol: null, move: { yes: r((1 - pFair) * d), no: r(-pFair * d), delta: r(d) } });
+      const b = h?.deltaBand;
+      mult.push({ yes: 1 + (1 - pFair) * d, no: 1 - pFair * d, rho: null, vol: null, move: { yes: r((1 - pFair) * d), no: r(-pFair * d), delta: r(d) }, band: b && { lo: b.lo, hi: b.hi, label: h.label } });
     }
   }
 
@@ -181,6 +195,14 @@ export async function modelFor(id: number, e: EventAccount, prices: Map<number, 
       rho: mult[m].rho,
       vol: mult[m].vol,
       expectedMove: mult[m].move,
+      band: (() => {
+        const b = mult[m].band;
+        if (!b) return undefined;
+        // C_yes = S·(1 + (1 − p)·Δ), C_no = S·(1 − p·Δ): monotone in Δ, so the band maps through at its ends
+        const pr = (x: number): [number, number] => [r(Math.min(x * b.lo, x * b.hi)), r(Math.max(x * b.lo, x * b.hi))];
+        const yes = pr(S * (1 - pFair)), no = pr(-S * pFair);
+        return { level: "95%" as const, impactPct: [r(b.lo * 100, 4), r(b.hi * 100, 4)] as [number, number], impactUsd: pr(S), cYes: [r(S + yes[0]), r(S + yes[1])] as [number, number], cNo: [r(S + no[0]), r(S + no[1])] as [number, number], label: b.label };
+      })(),
       targetSkew: [Math.round(tp[0] * lv.ss), Math.round(tp[1] * lv.ss)],
       targetPremium: [r(tp[0], 8), r(tp[1], 8)],
       premium: [r(lv.prem[0], 8), r(lv.prem[1], 8)],
@@ -209,9 +231,12 @@ export async function modelFor(id: number, e: EventAccount, prices: Map<number, 
     p_model: r(pFair, 6),
     p_headline: swapsOpen
       ? { value: r(pAmm, 6), source: "pool", note: "odds pool price; swaps are open" }
-      : { value: r(pFair, 6), source: "model", note: `odds pool closed at ${(pAmm * 100).toFixed(1)}% when swaps stopped; showing the model` },
+      : { value: r(pFair, 6), source: "model", note: `odds pool closed at ${(pAmm * 100).toFixed(1)}% when swaps stopped at ${new Date(Math.min(cut, closeTs) * 1000).toISOString().slice(11, 19)} UTC; showing the model` },
+    /** when the odds pool stopped taking swaps (the swap cut-off, unix s) and its frozen price; null while open */
+    pool_closed: swapsOpen ? null : { at: Math.min(cut, closeTs), p: r(pAmm, 6) },
     inputs,
     outputs: { pFair: r(pFair, 6), markets, headline: head && { asset: head.asset, impactUsd: head.impactUsd, impactPct: head.impactPct } },
+    ...(verdict ? { verdict, verdictLabel } : {}),
     target: {
       pPool: r(pPool, 6),
       note: "Bots trade the pool toward pPool (p_fair inside the program's 1%–99% band) and each branch toward targetPremium (capped below the program's premium cap), with noise and inventory limits.",
