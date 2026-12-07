@@ -527,7 +527,7 @@ function Leaderboard() {
           )
         ) : !rows.length ? (
           <EmptyState
-            title={hide && data.length ? "No people on the board yet" : "No trades yet"}
+            title={hide && data.length ? "No wallets other than our bots yet" : "No trades yet"}
             body={hide && data.length ? "Every wallet so far is a bot run by If Only. Turn off Hide bots to see them, or make the first trade yourself." : "Wallets appear here after their first trade."}
           />
         ) : (
