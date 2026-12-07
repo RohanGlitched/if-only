@@ -123,7 +123,7 @@ export function HeroFork({ view, marketIdx, href }: { view: EventView; marketIdx
       : "Live on devnet";
 
   return (
-    <div className="rounded-[14px] border border-line bg-surface">
+    <div className="rounded-[12px] border border-line bg-surface">
       <div className="flex items-start justify-between gap-4 px-5 pt-4 pb-1 md:px-6 md:pt-5">
         <div className="min-w-0">
           <Link href={href} className="text-sm text-ink hover:underline hover:decoration-[color:var(--line-2)] hover:underline-offset-4">

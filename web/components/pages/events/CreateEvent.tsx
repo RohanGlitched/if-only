@@ -41,7 +41,7 @@ function utc(ts: number): string {
 }
 
 const inputCls =
-  "h-10 w-full rounded-[10px] border border-line bg-raised px-3 text-sm text-ink outline-none placeholder:text-ink-3 focus-visible:border-line-2 aria-[invalid=true]:border-down";
+  "h-10 w-full rounded-[12px] border border-line bg-raised px-3 text-sm text-ink outline-none placeholder:text-ink-3 focus-visible:border-line-2 aria-[invalid=true]:border-down";
 
 function Field({ label, hint, error, htmlFor, children }: { label: React.ReactNode; hint?: React.ReactNode; error?: string | null; htmlFor: string; children: React.ReactNode }) {
   return (
@@ -163,7 +163,7 @@ export function CreateEvent() {
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-10">
       {sent ? (
-        <div className="rounded-[14px] border border-line bg-surface p-6 md:p-8" role="status">
+        <div className="rounded-[12px] border border-line bg-surface p-6 md:p-8" role="status">
           <svg width="40" height="28" viewBox="0 0 28 20" fill="none" aria-hidden="true">
             <path d="M2 10H10.5" stroke="var(--ink)" strokeWidth="1.6" strokeLinecap="round" />
             <path d="M10.5 10C16 10 16.5 3 25.5 3" stroke="var(--yes)" strokeWidth="1.6" strokeLinecap="round" />
@@ -192,7 +192,7 @@ export function CreateEvent() {
           </div>
         </div>
       ) : (
-        <form onSubmit={submit} noValidate className="rounded-[14px] border border-line bg-surface p-5 md:p-7" aria-label="Propose an event">
+        <form onSubmit={submit} noValidate className="rounded-[12px] border border-line bg-surface p-5 md:p-7" aria-label="Propose an event">
           <div className="grid gap-6">
             <Field
               label="Question"
@@ -352,7 +352,7 @@ export function CreateEvent() {
       <aside className="flex flex-col gap-6" aria-label="Preview">
         <div>
           <div className="text-sm font-medium text-ink">The market it would open</div>
-          <div className="mt-3 rounded-[14px] border border-line bg-surface p-5">
+          <div className="mt-3 rounded-[12px] border border-line bg-surface p-5">
             <div className="text-xs text-ink-3">{CATEGORIES[category]}</div>
             <div className={`mt-1.5 text-base leading-[24px] ${question.trim() ? "text-ink" : "text-ink-3"}`}>{question.trim() || "Your question appears here"}</div>
             <div className="num mt-5 mb-1.5 flex justify-between text-xs">
@@ -378,7 +378,7 @@ export function CreateEvent() {
           </div>
         </div>
 
-        <div className="rounded-[14px] border border-line p-5">
+        <div className="rounded-[12px] border border-line p-5">
           <div className="text-sm font-medium text-ink">Why listings are curated, and the bond</div>
           <p className="mt-2 text-sm leading-[22px] text-ink-2">
             A public event needs money in its pool and an honest resolution. In the program, a public creator funds the pool and allocation from their own USDC (the World Vault puts in nothing), a manual event must name an

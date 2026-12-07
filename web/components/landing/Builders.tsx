@@ -60,10 +60,12 @@ const impact = eventImpact(event, 0, BigInt(sol.price.toString()));`;
   return (
     <LandingSection
       id="builders"
-      title="For builders"
+      variant="split"
+      eyebrow="For builders"
+      title="Read what an event is worth, or add worlds to your venue"
       lede="The two world prices say what an event is worth to an asset. Read them over HTTP, or add worlds to your own venue with the SDK."
     >
-      <div className="grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-20">
+      <div className="grid gap-12">
         <div className="min-w-0">
           <ul className="border-b border-line">
             {ENDPOINTS.map((e) => (

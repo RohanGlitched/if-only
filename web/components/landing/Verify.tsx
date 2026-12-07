@@ -32,6 +32,7 @@ export function Verify() {
   return (
     <LandingSection
       id="verify"
+      variant="center"
       title="Verify it yourself"
       lede="Balances, odds and trades on this site read from one Solana program and Pyth prices. Chart history before now comes from Binance. Here is where to check."
     >

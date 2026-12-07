@@ -15,8 +15,8 @@ function Steps({ items }: { items: { title: string; body: React.ReactNode }[] })
         <li key={s.title} className="relative flex gap-4 pb-6 last:pb-0">
           <span className="num relative z-[1] flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line-2 bg-bg text-xs font-semibold text-ink">{i + 1}</span>
           <div className="min-w-0 pt-0.5">
-            <div className="text-[15px] font-semibold text-ink">{s.title}</div>
-            <div className="mt-1 text-[15px] leading-[1.65] text-ink-2">{s.body}</div>
+            <div className="text-base font-semibold text-ink">{s.title}</div>
+            <div className="mt-1 text-base leading-[1.65] text-ink-2">{s.body}</div>
           </div>
         </li>
       ))}

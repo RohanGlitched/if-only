@@ -49,7 +49,7 @@ function Fig({ kind }: { kind: "close" | "resolve" | "land" }) {
 
 export function ResolutionSteps() {
   return (
-    <ol className="grid gap-px overflow-hidden rounded-[14px] border border-line bg-line md:grid-cols-3">
+    <ol className="grid gap-px overflow-hidden rounded-[12px] border border-line bg-line md:grid-cols-3">
       {STEPS.map((s, i) => (
         <li key={s.title} className="bg-surface p-6 md:p-7">
           <div className="flex items-center justify-between">

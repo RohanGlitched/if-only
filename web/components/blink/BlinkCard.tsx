@@ -208,7 +208,7 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
   const errorMsg = action.error?.message ?? (!action.title ? (action.message ?? "This Blink could not be loaded.") : null);
 
   return (
-    <article className="overflow-hidden rounded-[16px] border border-line bg-surface shadow-[0_40px_80px_-48px_rgb(2_4_14/0.65)]">
+    <article className="overflow-hidden rounded-[12px] border border-line bg-surface shadow-[0_40px_80px_-48px_rgb(2_4_14/0.65)]">
       {/* the Action's image: the If Only mark between the two worlds' light */}
       <div className="relative flex h-[148px] items-center justify-center overflow-hidden border-b border-line md:h-[168px]">
         <div
@@ -220,7 +220,7 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
         {action.icon ? (
           // the Action's own icon URL; plain img keeps it exactly what Blink clients render
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={action.icon} alt="" width={72} height={72} className="relative h-[72px] w-[72px] rounded-[16px] shadow-[0_12px_32px_-12px_rgb(2_4_14/0.6)]" />
+          <img src={action.icon} alt="" width={72} height={72} className="relative h-[72px] w-[72px] rounded-[12px] shadow-[0_12px_32px_-12px_rgb(2_4_14/0.6)]" />
         ) : null}
       </div>
 
@@ -290,14 +290,14 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
                     setActivePreference("practice");
                     setNote(null);
                   }}
-                  className="inline-flex h-8 items-center rounded-[8px] bg-ink px-3 text-[13px] font-semibold text-bg hover:bg-[color:color-mix(in_srgb,var(--ink)_88%,var(--bg))] disabled:opacity-45"
+                  className="inline-flex h-8 items-center rounded-[8px] bg-ink px-3 text-sm font-semibold text-bg hover:bg-[color:color-mix(in_srgb,var(--ink)_88%,var(--bg))] disabled:opacity-45"
                 >
                   Start with a practice wallet
                 </button>
                 <button
                   type="button"
                   onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}
-                  className="inline-flex h-8 items-center rounded-[8px] px-3 text-[13px] font-semibold text-ink shadow-[inset_0_0_0_1px_var(--line-2)] hover:shadow-[inset_0_0_0_1px_var(--ink-3)]"
+                  className="inline-flex h-8 items-center rounded-[8px] px-3 text-sm font-semibold text-ink shadow-[inset_0_0_0_1px_var(--line-2)] hover:shadow-[inset_0_0_0_1px_var(--ink-3)]"
                 >
                   Connect Solflare
                 </button>
@@ -405,7 +405,7 @@ function StageLine({ stage, eventId, onReset }: { stage: Stage; eventId: number;
             <span key={s} className={`h-1 rounded-full ${i <= at ? "bg-ink" : "bg-line-2"}`} />
           ))}
         </div>
-        <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-[11px] text-ink-3" aria-hidden="true">
+        <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-xs text-ink-3" aria-hidden="true">
           <span>Build</span>
           <span>Sign</span>
           <span>Confirm</span>

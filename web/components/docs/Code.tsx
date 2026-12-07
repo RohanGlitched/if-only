@@ -90,5 +90,5 @@ export function CodeBlock({ code, lang = "ts", title, className = "" }: { code: 
 
 /** Inline code: mono, quiet chip. */
 export function C({ children }: { children: ReactNode }) {
-  return <code className="rounded-[6px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_70%,transparent)] px-1.5 py-[1px] font-mono text-[0.84em] text-ink">{children}</code>;
+  return <code className="rounded-[8px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_70%,transparent)] px-1.5 py-[1px] font-mono text-[0.84em] text-ink">{children}</code>;
 }

@@ -16,7 +16,7 @@ export function OriginCode({ code, lang, title }: { code: string; lang?: React.C
 }
 
 export function Origin() {
-  return <code className="rounded-[6px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_70%,transparent)] px-1.5 py-[1px] font-mono text-[0.84em] text-ink">{useOrigin()}</code>;
+  return <code className="rounded-[8px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_70%,transparent)] px-1.5 py-[1px] font-mono text-[0.84em] text-ink">{useOrigin()}</code>;
 }
 
 /** "120 seconds for trades that add risk and 600 seconds for closing and liquidations", from the Config account. */

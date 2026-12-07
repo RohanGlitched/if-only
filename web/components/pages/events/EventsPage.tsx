@@ -145,7 +145,7 @@ export function EventsPage() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search questions"
-            className="h-10 w-full rounded-[10px] border border-line bg-surface pr-3 pl-9 text-sm text-ink outline-none placeholder:text-ink-3 focus-visible:border-line-2"
+            className="h-10 w-full rounded-[12px] border border-line bg-surface pr-3 pl-9 text-sm text-ink outline-none placeholder:text-ink-3 focus-visible:border-line-2"
           />
         </label>
       </div>

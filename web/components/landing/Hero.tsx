@@ -96,7 +96,7 @@ export function Hero() {
           {view && view.markets[flag!.marketIdx] ? (
             <HeroFork view={view} marketIdx={flag!.marketIdx} href={href} />
           ) : (
-            <div className="rounded-[14px] border border-line bg-surface">
+            <div className="rounded-[12px] border border-line bg-surface">
               <div className="px-5 pt-5 pb-2 md:px-6">
                 <span className="skeleton block h-5 w-2/3" />
               </div>

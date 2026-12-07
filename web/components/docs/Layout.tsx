@@ -23,7 +23,7 @@ export function DocSection({ id, title, children, lede }: { id: string; title: s
 
 export function H3({ id, children }: { id?: string; children: ReactNode }) {
   return (
-    <h3 id={id} className="mt-12 mb-3 scroll-mt-[120px] text-[17px] leading-[26px] font-semibold tracking-[-0.005em] text-ink first:mt-0 lg:scroll-mt-[88px]">
+    <h3 id={id} className="mt-12 mb-3 scroll-mt-[120px] text-base leading-[26px] font-semibold tracking-[-0.005em] text-ink first:mt-0 lg:scroll-mt-[88px]">
       {children}
     </h3>
   );
@@ -56,7 +56,7 @@ export function Note({ children, tone }: { children: ReactNode; tone?: "yes" | "
   const bar = tone === "yes" ? "bg-yes" : tone === "no" ? "bg-no" : "bg-line-2";
   const glow = tone === "yes" ? "var(--yes-glow)" : tone === "no" ? "var(--no-glow)" : "transparent";
   return (
-    <div className="relative my-7 max-w-[68ch] overflow-hidden rounded-[12px] border border-line py-4 pr-5 pl-6 text-[15px] leading-[1.65] text-ink/85">
+    <div className="relative my-7 max-w-[68ch] overflow-hidden rounded-[12px] border border-line py-4 pr-5 pl-6 text-base leading-[1.65] text-ink/85">
       <span aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: `radial-gradient(80% 140% at 0% 50%, ${glow}, transparent 70%)` }} />
       <span aria-hidden="true" className={`absolute inset-y-3 left-0 w-[2px] rounded-full ${bar}`} />
       <div className="relative">{children}</div>

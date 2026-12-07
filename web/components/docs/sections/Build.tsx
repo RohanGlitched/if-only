@@ -9,7 +9,7 @@ import { RELAYER_PAYS_RENT } from "@/lib/data/rent";
 function Endpoint({ path, children }: { path: string; children?: React.ReactNode }) {
   return (
     <div className="mt-10 mb-3 flex flex-wrap items-center gap-3 border-t border-line pt-6">
-      <span className="rounded-full border border-[color:color-mix(in_srgb,var(--up)_40%,transparent)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-up">GET</span>
+      <span className="rounded-full border border-[color:color-mix(in_srgb,var(--up)_40%,transparent)] px-2.5 py-0.5 font-mono text-xs font-semibold text-up">GET</span>
       <code className="font-mono text-[14px] break-all text-ink">{path}</code>
       {children}
     </div>
@@ -381,13 +381,13 @@ export function FaqSection() {
       <div className="max-w-[760px] border-y border-line">
         {FAQ.map((f) => (
           <details key={f.q} className="group border-b border-line last:border-b-0">
-            <summary className="flex min-h-[56px] cursor-pointer items-center justify-between gap-4 py-3.5 text-[15px] font-medium text-ink transition-colors hover:text-ink-2">
+            <summary className="flex min-h-[56px] cursor-pointer items-center justify-between gap-4 py-3.5 text-base font-medium text-ink transition-colors hover:text-ink-2">
               {f.q}
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" className="shrink-0 text-ink-3 transition-transform group-open:rotate-45">
                 <path d="M7 2.5v9M2.5 7h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
               </svg>
             </summary>
-            <div className="max-w-[68ch] pr-8 pb-5 text-[15px] leading-[1.7] text-ink-2">{f.a}</div>
+            <div className="max-w-[68ch] pr-8 pb-5 text-base leading-[1.7] text-ink-2">{f.a}</div>
           </details>
         ))}
       </div>

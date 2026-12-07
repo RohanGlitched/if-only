@@ -195,6 +195,7 @@ export function HowItWorks() {
   return (
     <LandingSection
       id="how"
+      variant="center"
       title="How it works"
       lede="An event, such as a Fed decision or a price on a date, splits the market into two possible worlds. You choose which world your trade lives in."
     >

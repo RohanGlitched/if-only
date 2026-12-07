@@ -10,7 +10,7 @@ function Seeds({ seeds }: { seeds: string }) {
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-2">
       <span>PDA seeds</span>
-      <code className="rounded-[6px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_70%,transparent)] px-2 py-0.5 font-mono text-xs text-ink">{seeds}</code>
+      <code className="rounded-[8px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_70%,transparent)] px-2 py-0.5 font-mono text-xs text-ink">{seeds}</code>
     </div>
   );
 }

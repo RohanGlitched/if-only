@@ -157,6 +157,7 @@ export function OneDollar() {
     <section id="one-dollar" aria-labelledby="one-dollar-title" className="border-t border-line bg-surface/40">
       <div className="mx-auto max-w-[1280px] px-4 py-20 md:px-6 md:py-28">
         <div className="max-w-[680px]">
+          <div className="mb-3 text-sm font-medium text-ink-2">The core idea</div>
           <h2 id="one-dollar-title" className="display text-2xl text-ink md:text-3xl">
             One dollar, two worlds
           </h2>

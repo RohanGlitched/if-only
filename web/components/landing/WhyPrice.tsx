@@ -174,7 +174,7 @@ export function WhyPrice({ eventId, className = "" }: { eventId: number; classNa
           id={id}
           role="dialog"
           aria-label="How the house market makers price this event"
-          className="absolute right-0 bottom-full z-50 mb-2 block w-[320px] max-w-[86vw] rounded-[10px] border border-line bg-surface p-4 text-left shadow-[var(--popover-shadow)]"
+          className="absolute right-0 bottom-full z-50 mb-2 block w-[320px] max-w-[86vw] rounded-[12px] border border-line bg-surface p-4 text-left shadow-[var(--popover-shadow)]"
         >
           <span className="block text-sm font-medium text-ink">How this is priced</span>
           <span className="mt-1 block text-xs leading-[18px] text-ink-2">

@@ -50,7 +50,7 @@ export function Formula({ children, caption, label }: { children: ReactNode; cap
       <div
         role="math"
         aria-label={label}
-        className="scroll-quiet overflow-x-auto rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_45%,transparent)] px-5 py-5 text-sm leading-[1.9] whitespace-nowrap text-ink sm:px-6 sm:text-[17px]"
+        className="scroll-quiet overflow-x-auto rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_45%,transparent)] px-5 py-5 text-sm leading-[1.9] whitespace-nowrap text-ink sm:px-6 sm:text-base"
       >
         {children}
       </div>

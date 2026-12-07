@@ -185,7 +185,7 @@ export function TryRequest({ path }: { path: string }) {
           type="button"
           onClick={run}
           disabled={busy}
-          className="inline-flex h-8 items-center gap-2 rounded-full bg-ink px-3.5 text-[13px] font-semibold text-bg transition-opacity hover:opacity-90 disabled:opacity-50"
+          className="inline-flex h-8 items-center gap-2 rounded-full bg-ink px-3.5 text-sm font-semibold text-bg transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           {busy ? "Requesting…" : "Send this request"}
         </button>
