@@ -212,7 +212,7 @@ async function resolveOne(e: Ev) {
     const m = errMsg(err);
     // before the fallback opens, retry every 2 s for a canonical sample (v4), then wait for resolve_ts + 300 s
     // (a bare "Simulation failed." carries no program log: inside the fallback delay it is the same wait)
-    const early = /FallbackTooEarly|only 300 s after|No oracle sample in the resolution window/i.test(m) || (/^Simulation failed/i.test(m) && t < rts + RESOLVE_FALLBACK_DELAY);
+    const early = /FallbackTooEarly|TooEarlyToResolve|only 300 s after|No oracle sample in the resolution window/i.test(m) || (/^Simulation failed/i.test(m) && t < rts + RESOLVE_FALLBACK_DELAY);
     resolveNext.set(k, early ? (t - rts < 60 ? t + 2 : Math.min(t + 15, rts + RESOLVE_FALLBACK_DELAY + 1)) : t + 15);
     if (!early && (!resolveFailLogged.has(k) || t % 600 < 30)) log(`resolve ${e.id} failed`, m);
     if (!early) resolveFailLogged.add(k);
