@@ -71,6 +71,10 @@ export interface ForkChartProps {
   onLensSwitch?: (w: 0 | 1) => void;
   /** start the draw-in later (the hero waits for its entrance) */
   heroRevealDelayMs?: number;
+  /** top-right status (default "Resolves in …"), e.g. "Resolving 0:42" after the deadline */
+  statusLabel?: string;
+  /** what the lens says about the other world: your balances there and the open ticket */
+  whatIf?: { balances?: [number, number]; ticket?: { world: 0 | 1; size: number; entry: number } | null };
   /** called when the resolve animation finishes */
   onResolved?: (winner: 0 | 1) => void;
 }

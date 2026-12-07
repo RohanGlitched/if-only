@@ -10,6 +10,8 @@ import { explorerTx } from "@/components/ui/Toast";
 import { marketsLabel, worldConditions } from "@/lib/eventText";
 import { rulesFor } from "@/lib/rules";
 import { PredictOdds, PredictOddsLine } from "./PredictOdds";
+import { ResolvingPanel, WhenSec, elapsed, useFirstPriceAfter } from "./Resolving";
+import { resolvingState } from "@/lib/data/trading";
 import { PHOENIX_TIP, SpreadText, realityVsPhoenix, usePhoenixMark } from "./phoenix";
 import {
   When,
@@ -58,6 +60,7 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
 
   const phase = phaseOf(ev, now);
   const secs = ev.resolveTs - now;
+  const resolving = resolvingState(ev, now);
   const condOracle = ev.cond ? snapshot?.oracles.find((o) => o.assetId === ev.cond!.assetId) : undefined;
   return (
     <div>
@@ -72,6 +75,10 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
             Resolved <span className={ev.outcome === 0 ? "text-yes" : "text-no"}>{ev.outcome === 0 ? "YES" : "NO"}</span>
             {ev.status === "landed" ? ", positions landed in Reality" : ""}
           </span>
+        ) : resolving ? (
+          <span className="num text-ink">
+            Resolving <span className="text-ink-2">· {elapsed(resolving.since)} since the deadline</span>
+          </span>
         ) : phase === "closed" ? (
           <span className="num">
             Trading closed. Resolves in <span className="text-ink">{countdown(secs)}</span>
@@ -83,9 +90,22 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
         )}
       </div>
       {!(ev.cond && condOracle && phase !== "resolved") && <WorldsLine view={view} />}
-      {ev.cond && condOracle && phase !== "resolved" && <ConditionLine cond={ev.cond} spot={condOracle.price} resolveTs={ev.resolveTs} />}
+      {ev.cond && condOracle && phase !== "resolved" && <ConditionLine ev={ev} cond={ev.cond} spot={condOracle.price} resolveTs={ev.resolveTs} resolving={!!resolving} />}
 
-      {phase === "resolved" ? <ResolvedFacts view={view} /> : <OpenFacts view={view} model={model} marketIdx={marketIdx} />}
+      {phase === "resolved" ? (
+        <ResolvedFacts view={view} />
+      ) : resolving ? (
+        <>
+          <ResolvingPanel ev={ev} className="mt-4 max-w-[640px]" />
+          {view.pAmm != null && ev.pool && (
+            <p className="num mt-2 text-xs text-ink-3">
+              The odds pool closed at {odds(view.pAmm)} YES. Live model odds are hidden after the deadline: the outcome now depends only on the price at the time.
+            </p>
+          )}
+        </>
+      ) : (
+        <OpenFacts view={view} model={model} marketIdx={marketIdx} />
+      )}
       <RulesPanel view={view} pythAccount={condOracle?.pythAccount} />
     </div>
   );
@@ -123,7 +143,7 @@ function OpenFacts({ view, model, marketIdx }: { view: EventView; model: ModelDo
             label={<Term tip="Swaps in the odds pool stop before resolution, when the pool lags the price feed the most. Its odds stay where they closed.">Odds pool</Term>}
             value={
               <span className="text-ink">
-                Closed at {odds(r.pool)} <span className="font-normal text-ink-2">at {localTime(r.cutoff, false)}</span>
+                Closed at {odds(r.pool)} <span className="font-normal text-ink-2">at <When ts={r.cutoff} withDate={false} /></span>
               </span>
             }
           />
@@ -152,12 +172,17 @@ function OpenFacts({ view, model, marketIdx }: { view: EventView; model: ModelDo
           />
         )}
         <ImpactFact imp={imp} />
+        <BranchPhoenix symbol={view.markets[marketIdx]?.symbol ?? view.m0?.symbol} spot={view.markets[marketIdx]?.spot ?? view.m0?.spot ?? 0} />
       </dl>
-      {r.frozen && r.model !== null && (
+      {r.frozen && r.model !== null ? (
         <p className="num mt-2 text-xs text-ink-2" role="status">
           Pool closed at {odds(r.pool)}; model now {odds(r.model)}.
         </p>
-      )}
+      ) : !r.frozen && r.pool !== null && r.model !== null && Math.abs(r.pool - r.model) > 0.05 ? (
+        <p className="num mt-2 text-xs text-ink-2" role="status">
+          The pool is at {odds(r.pool)} and the model at {odds(r.model)}: the pool is catching up to the model, as the house market makers trade toward it. Swaps fill at the pool&apos;s odds.
+        </p>
+      ) : null}
     </>
   );
 }
@@ -205,8 +230,46 @@ function ImpactFact({ imp }: { imp: ImpactReading }) {
   );
 }
 
-function ConditionLine({ cond, spot, resolveTs }: { cond: NonNullable<EventView["event"]["cond"]>; spot: number; resolveTs: number }) {
+function ConditionLine({
+  ev,
+  cond,
+  spot,
+  resolveTs,
+  resolving,
+}: {
+  ev: EventView["event"];
+  cond: NonNullable<EventView["event"]["cond"]>;
+  spot: number;
+  resolveTs: number;
+  resolving: boolean;
+}) {
   const sym = SYM[cond.assetId] ?? "Price";
+  const first = useFirstPriceAfter(ev);
+  if (resolving) {
+    // after the deadline the live price no longer matters: show the first sampled price at or after it, once known
+    const dp0 = cond.threshold >= 1000 ? 0 : 2;
+    const yes = first ? (cond.cmp === "gte" ? first.price >= cond.threshold : first.price < cond.threshold) : null;
+    return (
+      <p className="num mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-2">
+        <span>
+          YES needs {sym} {cond.cmp === "gte" ? "at or above" : "below"} <span className="text-ink">{usd(cond.threshold, dp0)}</span> at <WhenSec ts={resolveTs} />.
+        </span>
+        {first ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-0.5">
+            <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${yes ? "bg-yes" : "bg-no"}`} />
+            <span className="text-ink">
+              {sym} {usd(first.price)}
+            </span>
+            <span className="text-ink-2">
+              at <WhenSec ts={first.ts} />, {yes ? "YES" : "NO"} side
+            </span>
+          </span>
+        ) : (
+          <span className="text-ink-3">Waiting for the first price after the deadline.</span>
+        )}
+      </p>
+    );
+  }
   const meets = cond.cmp === "gte" ? spot >= cond.threshold : spot < cond.threshold;
   const away = cond.threshold > 0 ? (spot - cond.threshold) / cond.threshold : 0;
   const dp = cond.threshold >= 1000 ? 0 : 2;
@@ -311,7 +374,7 @@ function RulesPanel({ view, pythAccount }: { view: EventView; pythAccount?: stri
             ))}
           </ol>
           <p className="mt-2 text-xs text-ink-3">
-            Trading in the worlds stops at <When ts={view.event.closeTs} />. Resolution time {localTime(view.event.resolveTs)}.
+            Trading in the worlds stops at <When ts={view.event.closeTs} />. Resolution time <When ts={view.event.resolveTs} />.
           </p>
           {rules.links.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
@@ -385,6 +448,22 @@ function PhoenixFacts({ symbol, mark }: { symbol: string; mark: number }) {
         value={<SpreadText spread={realityVsPhoenix(mark, p)} />}
       />
     </>
+  );
+}
+
+/** The branch asset's live Phoenix mainnet mark next to its devnet Pyth spot. */
+function BranchPhoenix({ symbol, spot }: { symbol: string | undefined; spot: number }) {
+  const p = usePhoenixMark(symbol);
+  if (!p || !symbol) return null;
+  return (
+    <Fact
+      label={<Term tip={`${PHOENIX_TIP} Next to it: how far today's Pyth price for ${symbol}, the one both worlds start from, sits from Phoenix's mark.`}>Phoenix {symbol} (mainnet)</Term>}
+      value={
+        <span className="text-ink">
+          <Num value={p.mark} format={(v) => usd(v)} /> <span className="font-normal text-ink-2">(spot <SpreadText spread={realityVsPhoenix(spot, p)} />)</span>
+        </span>
+      }
+    />
   );
 }
 

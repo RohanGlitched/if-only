@@ -581,7 +581,9 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(
         for (let i = 0; i < nT; i++) {
           const t = g.tMin + (histSpan * (i + 0.5)) / nT;
           const x = g.xOfT(t);
-          if (x > xNow - 40) continue;
+          // keep clear of the "Now" / "Resolved 17:05" label under the fork point
+          const nowHalf = ctx.measureText(p.nowLabel ?? "Now").width / 2;
+          if (x + ctx.measureText(clockLabel(t, histSpan)).width / 2 > xNow - nowHalf - 10) continue;
           ctx.fillText(clockLabel(t, histSpan), x, ty);
         }
       }
@@ -644,7 +646,9 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(
       // ---- status, top right ----
       if (!hero && !opts.lens) {
         const secs = p.resolveTs - Date.now() / 1000;
-        const label = resolvedish
+        const label = p.statusLabel && !resolvedish
+          ? p.statusLabel
+          : resolvedish
           ? p.resolvedLabel
             ? p.resolvedLabel(opts.winner as 0 | 1)
             : opts.winner === 0
@@ -835,8 +839,12 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(
       const L = lensRef.current;
       const other: 0 | 1 = focus === 0 ? 1 : 0;
       const pOther = other === 0 ? p.pAmm : 1 - p.pAmm;
-      const R = (54 + 46 * Math.max(0, Math.min(1, pOther))) * easeOutCubic(L.r);
+      // the lens stays inside the plot: radius capped by the plot, centre clamped so it never covers the axes or end tags
+      const maxR = Math.max(8, Math.min((g.x1 - g.x0) / 2, (g.y1 - g.y0) / 2) - 2);
+      const R = Math.min(maxR, (54 + 46 * Math.max(0, Math.min(1, pOther))) * easeOutCubic(L.r));
       if (R < 2) return;
+      const cx = Math.max(g.x0 + R, Math.min(g.x1 - R, L.x));
+      const cy = Math.max(g.y0 + R, Math.min(g.y1 - R, L.y));
       const { w, h, dpr } = sizeRef.current;
       // offscreen: the same chart, lit by the other world
       let off = offRef.current;
@@ -853,7 +861,7 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(
       // the other world's ambient light fills the lens
       o.fillStyle = c.light ? "#ffffff" : c.bg;
       o.fillRect(0, 0, w, h);
-      const rg = o.createRadialGradient(L.x, L.y, 0, L.x, L.y, R * 1.4);
+      const rg = o.createRadialGradient(cx, cy, 0, cx, cy, R * 1.4);
       rg.addColorStop(0, rgba(col, c.light ? 0.14 : 0.22));
       rg.addColorStop(1, rgba(col, c.light ? 0.04 : 0.06));
       o.fillStyle = rg;
@@ -864,28 +872,31 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(
       const mag = 1.14;
       ctx.save();
       ctx.beginPath();
-      ctx.arc(L.x, L.y, R, 0, Math.PI * 2);
+      ctx.rect(g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0);
       ctx.clip();
-      ctx.setTransform(dpr * mag, 0, 0, dpr * mag, dpr * L.x * (1 - mag), dpr * L.y * (1 - mag));
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.setTransform(dpr * mag, 0, 0, dpr * mag, dpr * cx * (1 - mag), dpr * cy * (1 - mag));
       ctx.drawImage(off, 0, 0, w, h);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       // inner edge shading: the lens has thickness
-      const edge = ctx.createRadialGradient(L.x, L.y, R * 0.7, L.x, L.y, R);
+      const edge = ctx.createRadialGradient(cx, cy, R * 0.7, cx, cy, R);
       edge.addColorStop(0, "rgba(0,0,0,0)");
       edge.addColorStop(1, c.light ? "rgba(13,20,48,0.08)" : "rgba(0,0,0,0.22)");
       ctx.fillStyle = edge;
-      ctx.fillRect(L.x - R, L.y - R, R * 2, R * 2);
+      ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
       ctx.restore();
 
       // rim: lit from the other world's side
       ctx.save();
-      const rim = ctx.createLinearGradient(L.x - R, L.y - R, L.x + R, L.y + R);
+      const rim = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
       rim.addColorStop(0, rgba(other === 0 ? col : c.ink, other === 0 ? 0.95 : 0.25));
       rim.addColorStop(1, rgba(other === 1 ? col : c.ink, other === 1 ? 0.95 : 0.25));
       ctx.strokeStyle = rim;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(L.x, L.y, R, 0, Math.PI * 2);
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
       ctx.stroke();
       if (!c.light) {
         ctx.strokeStyle = rgba(col, 0.18);
@@ -894,26 +905,51 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(
       }
       ctx.restore();
 
-      // the counterfactual, in words, under the lens
+      // the counterfactual, in words: always one line on what this world means for you there
       if (L.r > 0.6) {
         const x = Math.max(g.xNow + 1, Math.min(g.x1, L.x));
         const y = branchYAt(g, other, x);
         const v = g.vOfY(y);
+        const vHere = g.vOfY(branchYAt(g, focus, x));
         const pnl = pnlFor(other, v);
         const name = other === 0 ? "YES" : "NO";
+        const hereName = focus === 0 ? "YES" : "NO";
+        const sym = p.symbol ?? "Price";
+        const wi = p.whatIf;
+        const mine = focus === 0 ? p.myPosition?.yes : p.myPosition?.no;
+        const otherBal = wi?.balances ? wi.balances[other] : null;
+        const redeem = otherBal !== null && otherBal > 0.005 ? `; your ${money(otherBal)} ${name}$ redeem 1:1` : `; ${name}$ redeem 1:1`;
         const line1 = `If ${name} happens  ${money(v)}`;
-        const line2 = pnl !== null ? `Your P&L there ${signedMoney(pnl)}` : L.locked ? "Locked. Shift to release, click to switch" : "Shift locks the lens, click switches world";
+        let line2: string;
+        let tone: "up" | "down" | "muted" = "muted";
+        if (pnl !== null) {
+          line2 = `Your ${sym} ${(other === 0 ? p.myPosition?.yes : p.myPosition?.no)!.size > 0 ? "long" : "short"} there: P&L ${signedMoney(pnl)}`;
+          tone = pnl >= 0 ? "up" : "down";
+        } else if (mine && mine.size) {
+          line2 = `Your ${sym} ${mine.size > 0 ? "long" : "short"} is void there${redeem}`;
+        } else if (wi?.ticket && wi.ticket.world === focus && wi.ticket.size) {
+          const notional = Math.abs(wi.ticket.size) * wi.ticket.entry;
+          line2 = `This ${money(notional)} ${wi.ticket.size > 0 ? "long" : "short"} would be void there${redeem}`;
+        } else {
+          const d = vHere > 0 ? v / vHere - 1 : 0;
+          line2 = `${sym} ${d >= 0 ? "+" : "−"}${Math.abs(d * 100).toFixed(1)}% vs the ${hereName} world here`;
+        }
+        const line3 = L.locked ? "Locked. Shift to release, click to switch" : null;
         ctx.save();
         ctx.font = `600 12px ${c.font}`;
-        const tw = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width) + 24;
-        // the readout rides the lens's rim: a pill straddling its lower edge (upper edge near the bottom)
-        const below = L.y + R + 26 < g.h;
-        const bx = Math.max(4, Math.min(g.w - tw - 4, L.x - tw / 2));
-        const by = below ? L.y + R - 14 : L.y - R - 30;
+        const tw = Math.min(g.x1 - g.x0 - 8, Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width, line3 ? ctx.measureText(line3).width : 0) + 24);
+        const ph = line3 ? 58 : 44;
+        const bx = Math.max(g.x0 + 4, Math.min(g.x1 - tw - 4, cx - tw / 2));
+        // the readout sits at the top or the bottom of the plot, whichever is clear of both branches here
+        const yA = branchYAt(g, 0, x);
+        const yB = branchYAt(g, 1, x);
+        const cands = [g.y0 + 4, g.y1 - ph - 4, cy + R + 6, cy - R - ph - 6].filter((t) => t >= g.y0 + 2 && t + ph <= g.y1 - 2);
+        const clear = (t: number) => Math.min(...[yA, yB].map((yy) => (yy < t ? t - yy : yy > t + ph ? yy - (t + ph) : -1)));
+        const by = cands.length ? cands.reduce((a, b) => (clear(b) > clear(a) ? b : a)) : g.y0 + 4;
         ctx.globalAlpha = L.r > 0.85 ? 1 : Math.max(0, (L.r - 0.6) / 0.25);
         ctx.fillStyle = c.light ? "#ffffff" : c.surface;
         ctx.strokeStyle = rgba(col, 0.6);
-        roundRect(ctx, bx, by, tw, 44, 22);
+        roundRect(ctx, bx, by, tw, ph, 14);
         ctx.fill();
         ctx.stroke();
         ctx.textAlign = "center";
@@ -921,8 +957,12 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(
         ctx.fillStyle = other === 0 ? c.yesInk : c.noInk;
         ctx.fillText(line1, bx + tw / 2, by + 15);
         ctx.font = `500 11px ${c.font}`;
-        ctx.fillStyle = pnl !== null ? (pnl >= 0 ? c.up : c.down) : c.ink2;
+        ctx.fillStyle = tone === "up" ? c.up : tone === "down" ? c.down : c.ink2;
         ctx.fillText(line2, bx + tw / 2, by + 31);
+        if (line3) {
+          ctx.fillStyle = c.ink3;
+          ctx.fillText(line3, bx + tw / 2, by + 46);
+        }
         ctx.restore();
       }
     }

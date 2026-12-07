@@ -19,6 +19,8 @@ import { Kbd, ButtonLink } from "@/components/ui/primitives";
 import { explorerAddr } from "@/components/ui/Toast";
 import { countdown, odds, shortAddr } from "@/lib/format";
 import { phaseOf, useLeadOdds } from "./common";
+import { useTicketPreview } from "./ticketPreview";
+import { elapsed, useResolving } from "./Resolving";
 import { bestMarketIdx } from "@/lib/eventText";
 
 /**
@@ -100,6 +102,8 @@ export function Terminal({ eventId }: { eventId: number }) {
 
   const phase = view ? phaseOf(view.event, now) : "open";
   const lead = useLeadOdds(view);
+  const ticketPreview = useTicketPreview(eventId);
+  const resolving = useResolving(view?.event);
   const ticketProps = view
     ? {
         view,
@@ -184,8 +188,10 @@ export function Terminal({ eventId }: { eventId: number }) {
                           marketIdx={mi}
                           variant="terminal"
                           world={world}
-                          lens={phase !== "resolved"}
+                          lens={phase === "open"}
                           onLensSwitch={(w) => setWorld(w)}
+                          odds={lead?.lead ?? null}
+                          whatIf={{ balances: acct ? acct.bal : undefined, ticket: ticketPreview && ticketPreview.marketIdx === mi ? ticketPreview : null }}
                           myPosition={
                             acct
                               ? {
@@ -204,7 +210,7 @@ export function Terminal({ eventId }: { eventId: number }) {
                   )}
 
                   <Positions view={view} />
-                  <StatusLine className="flex flex-wrap pt-1 lg:hidden" />
+                  <StatusLine className="flex flex-wrap pt-1 lg:hidden" lens={!isReality && phase === "open"} />
                 </div>
               )}
             </div>
@@ -213,7 +219,7 @@ export function Terminal({ eventId }: { eventId: number }) {
               {ticketProps ? <Ticket {...ticketProps} sizeRef={sizeRef} /> : <span className="skeleton block h-[560px] rounded-[12px]" />}
             </aside>
           </div>
-          <StatusLine className="hidden h-8 shrink-0 border-t border-line px-4 lg:flex md:px-6" />
+          <StatusLine className="hidden h-8 shrink-0 border-t border-line px-4 lg:flex md:px-6" lens={!isReality && phase === "open"} />
         </div>
       </div>
 
@@ -256,8 +262,8 @@ export function Terminal({ eventId }: { eventId: number }) {
                 ))}
               </div>
             ) : phase === "closed" ? (
-              <button type="button" onClick={() => setSheet(true)} className="h-12 w-full rounded-[10px] border border-line bg-surface text-sm font-medium text-ink-2">
-                Trading closed. Resolves in {countdown(view.event.resolveTs - now)}
+              <button type="button" onClick={() => setSheet(true)} className="num h-12 w-full rounded-[10px] border border-line bg-surface text-sm font-medium text-ink-2">
+                {resolving ? `Resolving · ${elapsed(resolving.since)} · waiting for the Pyth price` : `Trading closed. Resolves in ${countdown(view.event.resolveTs - now)}`}
               </button>
             ) : (
               <button type="button" onClick={() => setSheet(true)} className="h-12 w-full rounded-[10px] bg-ink text-sm font-semibold text-bg">
@@ -298,7 +304,7 @@ function MobileSheet({ onClose, children }: { onClose: () => void; children: Rea
 }
 
 /** The terminal's own footer: a quiet status line with the facts a trader may want to check. */
-function StatusLine({ className = "" }: { className?: string }) {
+function StatusLine({ className = "", lens = true }: { className?: string; lens?: boolean }) {
   const { snapshot, mode, now } = useData();
   const programId = process.env.NEXT_PUBLIC_IFONLY_PROGRAM_ID || (mode === "chain" ? snapshot?.programId : undefined);
   const sha = process.env.NEXT_PUBLIC_BUILD_SHA;
@@ -316,7 +322,7 @@ function StatusLine({ className = "" }: { className?: string }) {
       )}
       <span>Prices from Pyth</span>
       <span className="max-sm:hidden">Fees paid by our relayer</span>
-      <span className="max-md:hidden">Hover the future to see the other world. Shift locks the lens</span>
+      {lens && <span className="max-md:hidden">Hover the future to see the other world. Shift locks the lens</span>}
       {sha && <span className="font-mono max-sm:hidden">Build {sha.slice(0, 7)}</span>}
       <span className="ml-auto flex items-center gap-4 max-lg:ml-0">
         <Link href="/docs#risks" className="hover:text-ink-2">
