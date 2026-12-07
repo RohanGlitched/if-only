@@ -101,6 +101,7 @@ export function Sect({
   aside,
   children,
   className = "",
+  rail,
 }: {
   id?: string;
   title: ReactNode;
@@ -108,9 +109,11 @@ export function Sect({
   aside?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** a short name for the page's seam rail; needs `id` */
+  rail?: string;
 }) {
   return (
-    <section id={id} aria-labelledby={id ? `${id}-h` : undefined} className={`mt-20 scroll-mt-24 md:mt-28 ${className}`}>
+    <section id={id} data-rail={rail} aria-labelledby={id ? `${id}-h` : undefined} className={`mt-20 scroll-mt-24 md:mt-28 ${className}`}>
       <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="max-w-[680px]">
           <h2 id={id ? `${id}-h` : undefined} className="display text-[25px] text-ink md:text-[31px]">

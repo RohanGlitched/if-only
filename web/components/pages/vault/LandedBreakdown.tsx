@@ -49,8 +49,9 @@ export function LandedBreakdown({ data, error }: { data: VaultBreakdown | null; 
   return (
     <Section
       id="landed"
+      rail="Landed"
       title="Landed events, line by line"
-      lede="What each landed event returned to the vault, split the way an LP reads it: fees in, the odds pool's result, liquidation penalties, and the vault's result as the other side of the branch perps."
+      lede="What each one returned to the vault: fees, the odds pool, liquidations and branch perps."
     >
       {!data ? (
         error ? <EmptyState title="The breakdown is not available right now" body={error} /> : <TableSkeleton rows={6} />
@@ -128,7 +129,8 @@ export function LandedBreakdown({ data, error }: { data: VaultBreakdown | null; 
             <div key={b.type} className="min-w-0 py-4 sm:px-5 lg:first:pl-0">
               <dt className="text-xs text-ink-2">{EVENT_TYPE_LABEL[b.type]}</dt>
               <dd className="num mt-1.5 text-base font-medium text-ink">
-                {b.feesPerDollar === null ? "—" : `$${(b.feesPerDollar * 1000).toFixed(2)} of fees per $1,000 allocated`}
+                {b.feesPerDollar === null ? "—" : `$${(b.feesPerDollar * 1000).toFixed(2)}`}
+                <span className="text-xs font-normal text-ink-3"> fees per $1,000 allocated</span>
               </dd>
               <dd className="num mt-0.5 text-xs text-ink-3">
                 {b.events} {b.events === 1 ? "event" : "events"}, result {b.resultPerDollar === null ? "—" : `${signedUsd(b.resultPerDollar * 1000, 2)} per $1,000`}
@@ -138,25 +140,35 @@ export function LandedBreakdown({ data, error }: { data: VaultBreakdown | null; 
         </dl>
       )}
 
-      <div className="mt-12 max-w-[860px] text-sm leading-[22px] text-ink-2 md:text-base md:leading-[26px]">
+      <div className="mt-12 max-w-[860px] text-sm leading-[22px] text-ink-2">
         <h3 className="display text-[20px] text-ink">{VAULT_FLASH_COST.title}</h3>
-        <p className="mt-2">{VAULT_FLASH_COST.body}</p>
-        <ul className="mt-4 border-t border-line">
-          {VAULT_FLASH_COST.fixes.map((f) => (
-            <li key={f} className="flex gap-3 border-b border-line py-3">
-              <span aria-hidden="true" className="mt-[9px] h-1 w-3 shrink-0 rounded-full bg-ink-3" />
-              <span>{f}</span>
+        <p className="mt-2 md:text-base">{VAULT_FLASH_COST.short}</p>
+        <ul className="mt-4 flex flex-wrap gap-2" aria-label="Fixes shipped">
+          {VAULT_FLASH_COST.chips.map((c) => (
+            <li key={c} className="num rounded-full border border-line px-3 py-1 text-xs text-ink">
+              {c}
             </li>
           ))}
         </ul>
-        {data?.sweepsSource && <p className="mt-3 text-xs text-ink-3">{HOUSE_NET_NOTE}</p>}
-        <p className="mt-3 text-xs text-ink-3">
-          Read from each event&apos;s own program events on devnet (EventCreated, Resolved, VaultLanded, Liquidated). Branch perps is the remainder after fees, the odds pool and liquidations. Source:{" "}
-          <a href="/api/vault/breakdown" className="link text-ink-2">
-            /api/vault/breakdown
-          </a>
-          .
-        </p>
+        <details className="mt-4">
+          <summary className="cursor-pointer text-sm text-ink-2 hover:text-ink">Learn more</summary>
+          <div className="mt-3 border-t border-line pt-3">
+            <p>{VAULT_FLASH_COST.body}</p>
+            <ul className="mt-3 flex flex-col gap-2">
+              {VAULT_FLASH_COST.fixes.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+            {data?.sweepsSource && <p className="mt-3 text-xs text-ink-3">{HOUSE_NET_NOTE}</p>}
+            <p className="mt-3 text-xs text-ink-3">
+              Read from each event&apos;s own program events on devnet (EventCreated, Resolved, VaultLanded, Liquidated). Branch perps is the remainder after fees, the odds pool and liquidations. Source:{" "}
+              <a href="/api/vault/breakdown" className="link text-ink-2">
+                /api/vault/breakdown
+              </a>
+              .
+            </p>
+          </div>
+        </details>
       </div>
     </Section>
   );

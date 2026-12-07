@@ -8,7 +8,7 @@ import { Button, OddsBar, Segmented, Term } from "@/components/ui/primitives";
 import { CATEGORIES, type AssetId } from "@/lib/data/types";
 import { TAKER_FEE_BPS, SWAP_FEE_BPS, FEE_SPLIT } from "@/lib/math/perp";
 import { odds, usd } from "@/lib/format";
-import { span } from "@/lib/copy";
+import { RESOLUTION_SHORT, span } from "@/lib/copy";
 
 const MAX_Q = 160;
 const MAX_URL = 96;
@@ -119,9 +119,15 @@ export function CreateEvent() {
   const creatorAtVol = feesAtVol * FEE_SPLIT.creator;
 
   const ruleText =
-    kind === "oracle"
-      ? `Resolves YES if ${SYMBOLS[asset]} is ${cmp === "gte" ? "at or above" : "below"} ${th > 0 ? usd(th) : "the threshold"} at ${utc(resolveTs)}, read from Pyth (on devnet today, from the program's stored samples about 5 minutes after that time). If nobody resolves it within an hour, the admin may resolve it by hand.`
-      : "Resolved from the source you link. During the beta, curated events like this are resolved by the If Only admin key, which is named on the event page.";
+    kind === "oracle" ? (
+      <>
+        YES if {SYMBOLS[asset]} is {cmp === "gte" ? "at or above" : "below"} {th > 0 ? usd(th) : "the threshold"} at {utc(resolveTs)}, from <Term tip={RESOLUTION_SHORT}>Pyth</Term>.
+      </>
+    ) : (
+      <>
+        From your source, resolved by the <Term tip="During the beta, curated events like this are resolved by the If Only admin key, which is named on the event page.">If Only admin key</Term>.
+      </>
+    );
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -171,8 +177,7 @@ export function CreateEvent() {
           </svg>
           <h3 className="mt-5 text-lg font-semibold text-ink">Proposal received</h3>
           <p className="mt-2 max-w-[56ch] text-sm leading-[22px] text-ink-2">
-            Thanks. It is saved for review with reference <span className="num font-mono text-ink">{sent.id}</span>. Nothing was sent on chain: if it is listed, it appears in the events list with its own page, and the creator share of
-            its fees is set when it goes live.
+            Saved for review as <span className="num font-mono text-ink">{sent.id}</span>. Nothing went on chain. If it lists, it gets its own page and its creator share starts then.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Button
@@ -200,7 +205,7 @@ export function CreateEvent() {
               error={show("question")}
               hint={
                 <span className="num">
-                  A YES or NO question with a clear deadline. {question.length}/{MAX_Q}
+                  YES or NO, with a deadline. {question.length}/{MAX_Q}
                 </span>
               }
             >
@@ -274,7 +279,7 @@ export function CreateEvent() {
               </div>
             )}
 
-            <Field label="Result source" htmlFor="ce-src" error={show("source")} hint="The public page anyone can check for the outcome.">
+            <Field label="Result source" htmlFor="ce-src" error={show("source")} hint="A public page that shows the outcome.">
               <input
                 id="ce-src"
                 type="url"
@@ -341,7 +346,7 @@ export function CreateEvent() {
           </div>
 
           <div className="mt-8 flex flex-col gap-4 border-t border-line pt-6 sm:flex-row sm:items-center sm:justify-between">
-            <p className="max-w-[46ch] text-xs leading-[18px] text-ink-3">Sends the proposal for review. Nothing is sent on chain, and no wallet or payment is needed.</p>
+            <p className="max-w-[46ch] text-xs leading-[18px] text-ink-3">For review only. No wallet, no payment, nothing on chain.</p>
             <Button type="submit" size="lg" loading={sending}>
               Send proposal
             </Button>
@@ -364,11 +369,11 @@ export function CreateEvent() {
             <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
               <div className="rounded-[8px] bg-yes-tint px-3 py-2">
                 <div className="text-yes">YES world</div>
-                <div className="mt-0.5 text-ink-2">Perps margined in YES$, up to 10x</div>
+                <div className="mt-0.5 text-ink-2">Perps in YES$, up to 10x</div>
               </div>
               <div className="rounded-[8px] bg-no-tint px-3 py-2">
                 <div className="text-no">NO world</div>
-                <div className="mt-0.5 text-ink-2">The same perps, margined in NO$</div>
+                <div className="mt-0.5 text-ink-2">Same perps, in NO$</div>
               </div>
             </div>
             <div className="num mt-4 flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-3">
@@ -379,15 +384,22 @@ export function CreateEvent() {
         </div>
 
         <div className="rounded-[12px] border border-line p-5">
-          <div className="text-sm font-medium text-ink">Why listings are curated, and the bond</div>
-          <p className="mt-2 text-sm leading-[22px] text-ink-2">
-            A public event needs money in its pool and an honest resolution. In the program, a public creator funds the pool and allocation from their own USDC (the World Vault puts in nothing), a manual event must name an
-            allowlisted resolver, and the creator posts a bond of <span className="num text-ink">{bond != null ? usd(bond, 0) : "—"}</span> (read from the Config account) that the admin can slash while the event is open and for 24 hours
-            after it resolves. Public creation is switched off on devnet for now, so this site lists events by curation and reviews proposals.
-          </p>
-          <div className="mt-5 text-sm font-medium text-ink">What a creator earns</div>
-          <p className="mt-2 text-sm leading-[22px] text-ink-2">
-            {Math.round(FEE_SPLIT.creator * 100)}% of every fee the event books: {TAKER_FEE_BPS} basis points on each branch trade and {SWAP_FEE_BPS} on each odds trade at pool open, rising to 90 at resolution. Only the world that happens pays out.
+          <dl className="grid grid-cols-2 gap-4">
+            <div>
+              <dt className="text-xs text-ink-2">Creator share</dt>
+              <dd className="display-num mt-1 text-[31px] text-ink">{Math.round(FEE_SPLIT.creator * 100)}%</dd>
+              <dd className="mt-0.5 text-xs text-ink-3">of the event&apos;s fees</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-ink-2">
+                <Term tip="Read from the Config account. The admin can slash it while the event is open and for 24 hours after it resolves.">Public creator bond</Term>
+              </dt>
+              <dd className="display-num mt-1 text-[31px] text-ink">{bond != null ? usd(bond, 0) : "—"}</dd>
+              <dd className="mt-0.5 text-xs text-ink-3">slashable for 24 h</dd>
+            </div>
+          </dl>
+          <p className="num mt-4 text-xs leading-[18px] text-ink-3">
+            {TAKER_FEE_BPS} bps per branch trade, {SWAP_FEE_BPS}–90 bps per odds trade. Only the world that happens pays out.
           </p>
           <label htmlFor="ce-vol" className="mt-4 block text-xs text-ink-2">
             Try a branch trading volume
@@ -395,10 +407,16 @@ export function CreateEvent() {
           <div className="mt-1.5 flex flex-wrap items-center gap-3">
             <input id="ce-vol" inputMode="numeric" value={volume} onChange={(e) => setVolume(e.target.value.replace(/[^0-9]/g, ""))} className={`${inputCls} num max-w-[160px]`} />
             <span className="num text-sm text-ink-2">
-              books {usd(feesAtVol, 2)} in fees, <span className="font-medium text-ink">{usd(creatorAtVol, 2)}</span> to the creator
+              {usd(feesAtVol, 2)} in fees, <span className="font-medium text-ink">{usd(creatorAtVol, 2)}</span> to you
             </span>
           </div>
-          <p className="mt-2 text-xs text-ink-3">An example you type in, not a forecast.</p>
+          <details className="mt-4 border-t border-line pt-3">
+            <summary className="cursor-pointer text-xs text-ink-2 hover:text-ink">Why listings are curated</summary>
+            <p className="mt-2 text-xs leading-[18px] text-ink-2">
+              In the program, a public creator funds the pool and allocation from their own USDC (the World Vault puts in nothing), a manual event names an allowlisted resolver, and the creator posts the bond. Public creation is
+              off on devnet, so events list by curation and proposals are reviewed.
+            </p>
+          </details>
         </div>
       </aside>
     </div>

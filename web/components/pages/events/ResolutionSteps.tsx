@@ -1,22 +1,10 @@
-import { LANDING_RULE, SWAP_CUTOFF_RULE } from "@/lib/copy";
+import { ADMIN_FALLBACK, LANDING_RULE, RESOLUTION_PATH_NOTE, RESOLUTION_RULE, SWAP_CUTOFF_RULE } from "@/lib/copy";
 
-/** A true sequence, so the steps are numbered. Each carries a tiny diagram of the fork at that moment. */
+/** A true sequence, so the steps are numbered. Each carries a tiny diagram of the fork at that moment; the rules sit below, folded. */
 const STEPS = [
-  {
-    title: "Trading closes",
-    body: `Trading inside the two worlds stops at each event's own close time, shown on its page. ${SWAP_CUTOFF_RULE} Positions stay open and keep their margin.`,
-    fig: "close",
-  },
-  {
-    title: "The event resolves",
-    body: "Oracle events resolve from the canonical Pyth update at the resolve time, and anyone can submit it; without it, the earliest stored sample is used from 5 minutes after, and the admin may resolve by hand after an hour. Manual events are settled by the allowlisted resolver named when the event was listed. The losing world is void.",
-    fig: "resolve",
-  },
-  {
-    title: "Winners land",
-    body: `A crank moves every winning-world balance and position into Reality at its original entry price. ${LANDING_RULE} If you only traded the world that did not happen, your dollars in the winning world are untouched and redeem one to one. That is the refund.`,
-    fig: "land",
-  },
+  { title: "Trading closes", body: "Both worlds stop at the event's close time. Positions stay open.", fig: "close" },
+  { title: "The event resolves", body: "From Pyth, or the event's named resolver. The other world is void.", fig: "resolve" },
+  { title: "Winners land", body: "Into Reality at entry price. Dollars left in the winning world redeem one to one.", fig: "land" },
 ] as const;
 
 function Fig({ kind }: { kind: "close" | "resolve" | "land" }) {
@@ -49,17 +37,30 @@ function Fig({ kind }: { kind: "close" | "resolve" | "land" }) {
 
 export function ResolutionSteps() {
   return (
-    <ol className="grid gap-px overflow-hidden rounded-[12px] border border-line bg-line md:grid-cols-3">
-      {STEPS.map((s, i) => (
-        <li key={s.title} className="bg-surface p-6 md:p-7">
-          <div className="flex items-center justify-between">
-            <span className="num flex h-7 w-7 items-center justify-center rounded-full border border-line text-xs font-medium text-ink-2">{i + 1}</span>
-            <Fig kind={s.fig} />
-          </div>
-          <h3 className="mt-5 text-base font-semibold text-ink">{s.title}</h3>
-          <p className="mt-2 text-sm leading-[22px] text-ink-2">{s.body}</p>
-        </li>
-      ))}
-    </ol>
+    <>
+      <ol className="grid gap-px overflow-hidden rounded-[12px] border border-line bg-line md:grid-cols-3">
+        {STEPS.map((s, i) => (
+          <li key={s.title} className="bg-surface p-6 md:p-7">
+            <div className="flex items-center justify-between">
+              <span className="num flex h-7 w-7 items-center justify-center rounded-full border border-line text-xs font-medium text-ink-2">{i + 1}</span>
+              <Fig kind={s.fig} />
+            </div>
+            <h3 className="mt-5 text-base font-semibold text-ink">{s.title}</h3>
+            <p className="mt-2 text-sm leading-[22px] text-ink-2">{s.body}</p>
+          </li>
+        ))}
+      </ol>
+      <details className="group mt-4 max-w-[860px]">
+        <summary className="cursor-pointer text-sm text-ink-2 hover:text-ink">The exact rules</summary>
+        <ul className="mt-3 flex flex-col gap-2 border-t border-line pt-3 text-sm leading-[22px] text-ink-2">
+          <li>{SWAP_CUTOFF_RULE}</li>
+          <li>
+            {RESOLUTION_RULE} {ADMIN_FALLBACK} Manual events are settled by the allowlisted resolver named when the event was listed.
+          </li>
+          <li>{RESOLUTION_PATH_NOTE}</li>
+          <li>{LANDING_RULE}</li>
+        </ul>
+      </details>
+    </>
   );
 }

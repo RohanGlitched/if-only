@@ -66,7 +66,7 @@ export function VaultPage() {
     <Shell>
       <Header
         title="World Vault"
-        lede="The vault is the other side of every branch perp, in both worlds of every event, and it seeds every odds pool. Liquidity providers deposit practice USDC, receive shares and earn 70% of all fees."
+        lede="The other side of every branch perp, in both worlds. LPs earn 70% of fees."
         aside={
           <a
             href="#deposit"
@@ -80,28 +80,31 @@ export function VaultPage() {
       {!v ? (
         <div className="skeleton mt-14 h-[220px] rounded-[12px]" />
       ) : (
-        <>
+        <section id="overview" data-rail="Overview" aria-labelledby="overview-h" className="scroll-mt-24">
+          <h2 id="overview-h" className="sr-only">
+            Overview
+          </h2>
           {/* Lead with what an LP owns (the share price), then the house's combined result; the landed-event P&L of
               the vault alone is a secondary line, explained, because the house bots took the other side of it */}
           <HeroFigures
-            lead={{ label: <Term tip={TIPS.share}>LP share price</Term>, value: sharePrice != null ? `$${sharePrice.toFixed(4)}` : "—", sub: `Book value per share, ${v.totalShares.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 })} shares outstanding` }}
+            lead={{ label: <Term tip={TIPS.share}>LP share price</Term>, value: sharePrice != null ? `$${sharePrice.toFixed(4)}` : "—", sub: `${v.totalShares.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 })} shares outstanding` }}
             rest={[
               ...(houseNet !== null && bt
                 ? [
                     {
                       label: <Term tip={TIPS.houseNet}>House net</Term>,
                       value: signedUsd(houseNet, 0),
-                      sub: `Bots plus vault, ${bt.events} landed events${bt.allocated > 0 ? ` (${signedPctSmall(houseNet / bt.allocated)} of ${compactUsd(bt.allocated)} allocated)` : ""}`,
+                      sub: `Bots and vault, ${bt.events} landed events${bt.allocated > 0 ? ` (${signedPctSmall(houseNet / bt.allocated)} of ${compactUsd(bt.allocated)} allocated)` : ""}`,
                     },
                   ]
                 : []),
-              { label: <Term tip={TIPS.tvl}>Total value</Term>, value: compactUsd(tvl), sub: tvl ? `${compactUsd(v.freeUsdc)} free, withdrawable now` : undefined },
+              { label: <Term tip={TIPS.tvl}>Total value</Term>, value: compactUsd(tvl), sub: tvl ? `${compactUsd(v.freeUsdc)} free to withdraw` : undefined },
               ...(v.donated !== undefined
                 ? [
                     {
                       label: <Term tip="USDC added to the vault with vault_donate (program v4), with no shares issued: house market makers' profit returned to every LP's share price.">Returned to LPs</Term>,
                       value: compactUsd(v.donated),
-                      sub: "House profit added with no new shares",
+                      sub: "House profit, no new shares",
                     },
                   ]
                 : []),
@@ -109,16 +112,6 @@ export function VaultPage() {
               ...(houseNet === null || v.donated === undefined ? [{ label: <Term tip={TIPS.free}>Free USDC</Term>, value: compactUsd(v.freeUsdc), sub: tvl ? `${pct(v.freeUsdc / tvl, 1)} of total, withdrawable now` : undefined }] : []),
             ].slice(0, 3)}
           />
-          {bt && (
-            <p className="num mt-4 max-w-[860px] text-sm leading-[22px] text-ink-2">
-              <span className="text-ink">Landed events.</span> The vault alone {signedUsd(bt.vaultResult, 0)}, mostly odds-pool repricing near each event&apos;s end
-              {bt.houseBotsResult !== null ? <>, which the house market makers took the other side of for {signedUsd(bt.houseBotsResult, 0)}. Together that is the house net above</> : null}
-              .{" "}
-              <a href="#landed" className="link text-ink">
-                See each event
-              </a>
-            </p>
-          )}
           {tvl ? <AllocationBar free={v.freeUsdc} allocated={v.allocated} /> : null}
           <div className="mt-10">
             <Ledger
@@ -141,7 +134,7 @@ export function VaultPage() {
                 <WorldName w={0}>
                   From YES worlds <span className="text-ink">{usd(feesY, 2)}</span>
                 </WorldName>
-                <span className="text-xs text-ink-3 max-sm:hidden">Fees realised, by the world that happened</span>
+                <span className="text-xs text-ink-3 max-sm:hidden">Realised, by the world that happened</span>
                 <WorldName w={1}>
                   From NO worlds <span className="text-ink">{usd(feesN, 2)}</span>
                 </WorldName>
@@ -149,53 +142,51 @@ export function VaultPage() {
               <SplitBar yes={feesY} no={feesN} height={6} />
             </figure>
           )}
-        </>
+          {bt && (
+            <details className="mt-6 max-w-[860px]">
+              <summary className="cursor-pointer text-sm text-ink-2 hover:text-ink">How to read these figures</summary>
+              <p className="num mt-3 border-t border-line pt-3 text-sm leading-[22px] text-ink-2">
+                The vault alone {signedUsd(bt.vaultResult, 0)} on landed events, mostly odds-pool repricing near each event&apos;s end
+                {bt.houseBotsResult !== null ? <>, which the house market makers took the other side of for {signedUsd(bt.houseBotsResult, 0)}; together that is the house net</> : null}.{" "}
+                {vaultReading(bt, (x) => signedUsd(x, 0))} Fees on open events and in Reality are not in these figures yet.{" "}
+                <a href="#landed" className="link text-ink">
+                  Line by line
+                </a>
+              </p>
+            </details>
+          )}
+        </section>
       )}
       <PreviewNote />
-      {bt && (
-        <p className="mt-6 max-w-[860px] text-sm leading-[22px] text-ink-2">
-          <span className="text-ink">Reading these figures.</span> {vaultReading(bt, (x) => signedUsd(x, 0))} Fees on open events and in Reality are not in these figures yet.{" "}
-          <a href="#landed" className="link text-ink">
-            Line by line
-          </a>
-        </p>
-      )}
       <p className="mt-3 text-xs text-ink-3">{HOUSE_MM}</p>
 
-      <section aria-labelledby="earn-h" className="mt-20 grid gap-12 md:mt-28 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16">
+      <section id="earn" data-rail="How it earns" aria-labelledby="earn-h" className="mt-20 scroll-mt-24 grid gap-12 md:mt-28 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16">
         <div>
           <h2 id="earn-h" className="display text-[25px] text-ink md:text-[31px]">
             How the vault earns
           </h2>
-          <ol className="mt-8 border-t border-line">
-            {[
-              [
-                "Allocate",
-                "When an event opens, the vault allocates USDC into it. Like any trader's dollar, each allocated dollar becomes one YES$ and one NO$, so the vault can take the other side of trades in both worlds with the same capital.",
-              ],
-              [
-                "Earn in both worlds",
-                "Every taker fee, odds-pool fee and landing fee is split three ways: 70% to the vault, 20% to the protocol and 10% to the event's creator. Fees are booked in the world where they were paid. When the event resolves, the winning world's fees become real and the vault reclaims its winning-world balance.",
-              ],
-              ["Seed the odds", "The odds pool is seeded from the vault too. As resolution nears the pool thins out on its own, and the released dollars flow back to the vault."],
-            ].map(([t, b], i) => (
-              <li key={t} className="grid grid-cols-[36px_minmax(0,1fr)] gap-4 border-b border-line py-6">
+          <p className="mt-3 max-w-[56ch] text-base text-ink-2">One dollar in, a side in both worlds, a cut of every fee.</p>
+          <ol className="mt-8 grid gap-px overflow-hidden rounded-[12px] border border-line bg-line sm:grid-cols-3">
+            {EARN.map((st, i) => (
+              <li key={st.t} className="flex flex-col gap-4 bg-surface p-5">
                 <span className="num flex h-7 w-7 items-center justify-center rounded-full border border-line-2 text-xs font-medium text-ink-2">{i + 1}</span>
+                <div aria-hidden="true" className="flex h-9 items-center">
+                  {st.fig}
+                </div>
                 <div>
-                  <h3 className="text-base font-semibold text-ink">{t}</h3>
-                  <p className="mt-2 max-w-[62ch] text-sm leading-[22px] text-ink-2 md:text-base md:leading-[26px]">{b}</p>
+                  <h3 className="text-base font-semibold text-ink">{st.t}</h3>
+                  <p className="mt-1.5 text-sm leading-[22px] text-ink-2">{st.b}</p>
                 </div>
               </li>
             ))}
           </ol>
-          <WorldsDiagram />
         </div>
         <div id="deposit" className="scroll-mt-20 lg:sticky lg:top-24 lg:self-start">
           <DepositPanel sharePrice={sharePrice} />
         </div>
       </section>
 
-      <Sect id="allocations" title="Allocations by event" lede="The vault's balance in each world of each event, and what that stake is worth at today's odds.">
+      <Sect id="allocations" rail="Allocations" title="Allocations by event" lede="Its balance in each world, valued at today's odds.">
         <Surface>
           <div className="hidden grid-cols-[minmax(0,1fr)_260px_90px_120px] gap-8 border-b border-line px-6 py-3 text-xs text-ink-2 md:grid">
             <span>Event</span>
@@ -262,50 +253,68 @@ export function VaultPage() {
 
       <LandedBreakdown data={breakdown.data} error={breakdown.error} />
 
-      <Sect id="risks" title="Risks and limits" lede="What a vault deposit is exposed to, in plain words.">
+      <Sect id="risks" rail="Risks" title="Risks and limits" lede="What a deposit is exposed to.">
         <TermRows
           items={[
-            ["Traders can win", "The vault is the counterparty to every position. When traders profit in the world that happens, the vault pays them from its balance in that world."],
-            ["Allocations are locked per event", "Dollars allocated to an event return to the free balance when the event lands. From resolution until then, the event's expected result is already counted in the share price."],
-            ["Withdrawals use free USDC", "You can withdraw shares against the free part of the vault. If most of the vault is allocated, a withdrawal can wait for the next events to land."],
-            ["The odds pools cost something", "The vault seeds every odds pool. Traders who move the odds toward the real outcome are paid from those reserves, the usual cost of always quoting. Fees are meant to cover it over many events."],
+            ["Traders can win", "The vault is every position's counterparty, and pays winners from its balance in the world that happens."],
+            ["Allocations lock per event", "They free up when the event lands. From resolution on, the expected result is already in the share price."],
+            ["Withdrawals use free USDC", "If most of the vault is allocated, a withdrawal can wait for the next events to land."],
+            ["The odds pools cost something", "Traders who move the odds toward the outcome are paid from the pool reserves the vault seeds. Fees are meant to cover it over many events."],
             ["Who holds the keys", VAULT_KEYS_TEXT],
-            ["Guards on every trade", "Each world caps how far its price can move from spot (15%), and trades that would leave the vault short of what it owes in a world are refused."],
+            ["Guards on every trade", "Each world's price stays within 15% of spot, and trades that would leave the vault short in a world are refused."],
           ]}
         />
-        <p className="mt-5 text-xs text-ink-3">If Only runs on Solana devnet with practice USDC. Nothing here has cash value.</p>
       </Sect>
     </Shell>
   );
 }
 
-/** One allocated dollar, drawn: it splits into a YES$ and a NO$, and the vault quotes in both worlds with it. */
-function WorldsDiagram() {
-  return (
-    <figure className="mt-8 overflow-hidden rounded-[12px] border border-line">
-      <div className="grid grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)]">
-        <div className="relative px-5 py-5">
-          <span aria-hidden="true" className="absolute inset-0" style={{ background: "radial-gradient(120% 140% at 0% 50%, var(--yes-glow), transparent 70%)" }} />
-          <div className="relative">
-            <WorldName w={0} />
-            <p className="display-num mt-3 text-[25px] text-ink">1 YES$</p>
-            <p className="mt-1 text-xs text-ink-2">Margin for the vault&apos;s side of YES-world trades</p>
-          </div>
-        </div>
-        <span aria-hidden="true" className="bg-ink/70 shadow-[0_0_12px_color-mix(in_srgb,var(--ink)_40%,transparent)]" />
-        <div className="relative px-5 py-5 text-right">
-          <span aria-hidden="true" className="absolute inset-0" style={{ background: "radial-gradient(120% 140% at 100% 50%, var(--no-glow), transparent 70%)" }} />
-          <div className="relative flex flex-col items-end">
-            <WorldName w={1} />
-            <p className="display-num mt-3 text-[25px] text-ink">1 NO$</p>
-            <p className="mt-1 text-xs text-ink-2">Margin for the vault&apos;s side of NO-world trades</p>
-          </div>
-        </div>
-      </div>
-      <figcaption className="border-t border-line px-5 py-3 text-xs text-ink-3">One allocated dollar backs both worlds. Only the world that happens settles.</figcaption>
-    </figure>
-  );
-}
+/** The vault's three moves, each with a tiny figure: the split, the 70/20/10 fee split, the pool it seeds. */
+const EARN = [
+  {
+    t: "Allocate",
+    b: "Each allocated dollar becomes 1 YES$ and 1 NO$, so the same capital quotes both worlds.",
+    fig: (
+      <span className="num flex items-center gap-2 text-xs font-semibold">
+        <span className="rounded-full border border-line-2 px-2 py-0.5 text-ink">$1</span>
+        <span className="h-px w-4 bg-line-2" />
+        <span className="rounded-full bg-yes-tint px-2 py-0.5 text-yes-ink">YES$</span>
+        <span className="rounded-full bg-no-tint px-2 py-0.5 text-no-ink">NO$</span>
+      </span>
+    ),
+  },
+  {
+    t: "Earn in both worlds",
+    b: "Every fee splits as shown. Fees stay in their world; the winning world's become real at resolution.",
+    fig: (
+      <span className="w-full max-w-[200px]">
+        <span className="flex h-2 w-full gap-[2px] overflow-hidden rounded-full">
+          <span className="h-full bg-ink" style={{ width: "70%" }} />
+          <span className="h-full bg-ink-2" style={{ width: "20%" }} />
+          <span className="h-full flex-1 bg-ink-3" />
+        </span>
+        <span className="num mt-1.5 flex justify-between text-[11px] text-ink-3">
+          <span className="text-ink">Vault 70%</span>
+          <span>Protocol 20%</span>
+          <span>Creator 10%</span>
+        </span>
+      </span>
+    ),
+  },
+  {
+    t: "Seed the odds",
+    b: "It seeds every odds pool. As resolution nears, released dollars flow back.",
+    fig: (
+      <svg viewBox="0 0 120 28" className="h-7 w-[120px]" fill="none">
+        <path d="M4 14H40" stroke="var(--ink)" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M40 14C60 14 64 4 92 4" stroke="var(--yes)" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M40 14C60 14 64 24 92 24" stroke="var(--no)" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M100 14H116" stroke="var(--ink-3)" strokeWidth="1.6" strokeLinecap="round" strokeDasharray="2 3" />
+        <circle cx="40" cy="14" r="2.6" fill="var(--ink)" />
+      </svg>
+    ),
+  },
+];
 
 /** "−0.07%": two decimals under 1%, one above. */
 function signedPctSmall(x: number): string {
@@ -481,7 +490,7 @@ function DepositPanel({ sharePrice }: { sharePrice: number | null }) {
         {!acct.address ? "Connect to deposit" : side === "deposit" ? (n > 0 ? `Deposit ${usd(n, 2)}` : "Enter an amount") : n > 0 ? "Withdraw shares" : "Enter shares"}
       </Button>
       <p className="mt-3 text-xs leading-[18px] text-ink-3">
-        Practice USDC on devnet; the relayer pays the network fee. Shares track the vault&apos;s book value and lock for one hour after each deposit.
+        The relayer pays the network fee. Shares track book value and lock for an hour after each deposit.
         {side === "withdraw" && lockLeft > 0 ? ` A new deposit can be withdrawn after an hour; about ${Math.ceil(lockLeft / 60)} minutes to go.` : ""}
       </p>
     </form>

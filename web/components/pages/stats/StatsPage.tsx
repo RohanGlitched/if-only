@@ -12,8 +12,8 @@ import { explorerTx } from "@/components/ui/Toast";
 import { PublicKey } from "@solana/web3.js";
 import { activityLabel } from "@/lib/eventText";
 import { PreviewNote, TableSkeleton, useIndexed } from "../common";
-import { Header, HeroFigures, Ledger, Sect as Section, Shell, SplitBar, Surface, WorldName } from "./kit";
-import { TEAM_CUT } from "@/lib/copy";
+import { Header, HeroFigures, Sect as Section, Shell, SplitBar, Surface, WorldName } from "./kit";
+import { TEAM_CUT_SHORT } from "@/lib/copy";
 import { RELAYER_PAYS_RENT } from "@/lib/data/rent";
 import { useStatsSummary } from "@/lib/statsSummary";
 import { LABEL, TIP, useProof } from "@/lib/proof";
@@ -76,13 +76,16 @@ export function StatsPage() {
     <Shell>
       <Header
         title="Stats and revenue"
-        lede="How much trades, what it earns and who earns it. Fees are booked per world, so revenue is counted the way it will settle: weighted by the odds of each world."
+        lede="What trades, what it earns, and who earns it."
       />
 
       {!snapshot ? (
         <div className="skeleton mt-14 h-[220px] rounded-[12px]" />
       ) : (
-        <>
+        <section id="overview" data-rail="Overview" aria-labelledby="overview-h" className="scroll-mt-24">
+          <h2 id="overview-h" className="sr-only">
+            Overview
+          </h2>
           <HeroFigures
             lead={{ label: <Term tip={TIP.feesWeighted}>{LABEL.feesWeighted}</Term>, value: proof ? usd(proof.fees.weighted, 2) : "—", sub: "By each world's odds" }}
             rest={[
@@ -94,44 +97,34 @@ export function StatsPage() {
                     value: (
                       <>
                         {proof.wallets.split.outside.toLocaleString("en-US")}
-                        {proof.wallets.split.outsideVolume !== null && <span className="text-[0.55em] text-ink-2">{" · "}{compactUsd(proof.wallets.split.outsideVolume)} volume</span>}
+                        {proof.wallets.split.outsideVolume !== null && <span className="ml-[0.3em] text-[0.55em] text-ink-2">{compactUsd(proof.wallets.split.outsideVolume)} volume</span>}
                       </>
                     ),
-                    sub: `Beside them: ${proof.wallets.split.bots ?? proof.wallets.bots} house bots${proof.wallets.split.team !== null ? ` and ${proof.wallets.split.team} team test wallets` : ""}, of ${proof.wallets.total} wallets`,
+                    sub: `Plus ${proof.wallets.split.bots ?? proof.wallets.bots} house bots${proof.wallets.split.team !== null ? ` and ${proof.wallets.split.team} team test wallets` : ""}`,
                   }
                 : {
                     label: <Term tip={TIPS.outside}>Wallets other than our bots</Term>,
                     value: proof?.wallets ? proof.wallets.people.toLocaleString("en-US") : "—",
-                    sub: proof?.wallets ? `Of ${proof.wallets.total} in total, ${proof.wallets.bots} house bots; many are our own test runs` : "From the indexer",
+                    sub: proof?.wallets ? `Of ${proof.wallets.total}, ${proof.wallets.bots} house bots` : "From the indexer",
                   },
             ]}
           />
           {proof && <WorldFees yes={proof.fees.yes} no={proof.fees.no} reality={proof.fees.reality} />}
-          <div className="mt-10">
-            <Ledger
-              cols={4}
-              items={[
-                { label: <Term tip={TIPS.feesYes}>Fees in YES worlds</Term>, value: proof ? usd(proof.fees.yes, 2) : "—", sub: "Kept where YES happens" },
-                { label: <Term tip={TIPS.feesNo}>Fees in NO worlds</Term>, value: proof ? usd(proof.fees.no, 2) : "—", sub: "Kept where NO happens" },
-                { label: <Term tip={TIPS.feesReality}>Fees in Reality</Term>, value: proof ? usd(proof.fees.reality, 2) : "—", sub: "Final" },
-                { label: <Term tip={TIP.creator}>{LABEL.creator}</Term>, value: proof ? usd(proof.fees.creator, 2) : "—", sub: `${proof?.split.creator ?? 10}%, odds-weighted` },
-              ]}
-            />
-          </div>
-        </>
+          {proof && <FeeSplit vault={proof.fees.vault} protocol={proof.fees.protocol} creator={proof.fees.creator} split={proof.split} />}
+          <PreviewNote />
+          <HouseShareLine />
+          <BotsNote />
+          <Ledgers />
+        </section>
       )}
-      <PreviewNote />
-      <HouseShareLine />
-      <BotsNote />
-      <TeamCutNote />
-      <Ledgers />
 
       <UnitEconomics />
 
       <Section
         id="fees"
+        rail="Fees"
         title="Fees by world"
-        lede="Fees booked in each period, stacked by where they were paid. Hover a column for the split."
+        lede="Per period, stacked by the world they were paid in."
         aside={
           <Segmented
             label="Time range"
@@ -167,13 +160,15 @@ export function StatsPage() {
         </Surface>
       </Section>
 
-      <Section id="volume" title="Volume" lede="Dollar volume per period across events, odds pools and Reality. History includes early test events that are no longer listed, so it can run a little above the total at the top.">
+      <Section id="volume" rail="Volume" title="Volume" lede="Per period, across events, odds pools and Reality.">
         <Surface className="p-5 md:p-7">
           {seriesTotals && (
             <div className="num mb-6 flex flex-wrap items-baseline gap-x-10 gap-y-2">
               <span className="flex items-baseline gap-2">
                 <span className="display-num text-[25px] text-ink md:text-[31px]">{usd(seriesTotals.volume, 0)}</span>
-                <span className="text-sm text-ink-2">traded</span>
+                <span className="text-sm text-ink-2">
+                  <Term tip="History includes early test events that are no longer listed, so it can run a little above the total at the top.">traded</Term>
+                </span>
               </span>
               <span className="flex items-baseline gap-2">
                 <span className="display-num text-[25px] text-ink md:text-[31px]">{seriesTotals.trades.toLocaleString("en-US")}</span>
@@ -185,7 +180,7 @@ export function StatsPage() {
         </Surface>
       </Section>
 
-      <Section id="by-event" title="Revenue by event" lede="Each event's fees in both worlds, today's odds, and its fees odds-weighted. Every event's ledgers live in its own account; the link opens it on the explorer.">
+      <Section id="by-event" rail="By event" title="Revenue by event" lede="Fees in both worlds, weighted by today's odds.">
         <Surface>
           <div className="hidden grid-cols-[minmax(0,1fr)_240px_80px_120px_110px] gap-6 border-b border-line px-6 py-3 text-xs text-ink-2 lg:grid">
             <span>Event</span>
@@ -262,7 +257,7 @@ export function StatsPage() {
 
       <BotsSection />
 
-      <Section id="why" title="Why revenue is weighted by odds" lede="A fee paid inside a world is paid in that world's dollars. If the world does not happen, those dollars, and the fee, are void.">
+      <Section id="why" rail="Why weighted" title="Why revenue is weighted by odds" lede="A fee lives in its world. If that world doesn't happen, the fee is void.">
         <WhyWeighted />
       </Section>
     </Shell>
@@ -292,7 +287,6 @@ function WorldFees({ yes, no, reality }: { yes: number; no: number; reality: num
         </span>
       </figcaption>
       <SplitBar yes={yes} no={no} reality={reality} height={10} />
-      <p className="mt-3 text-xs text-ink-3">Fees booked so far, by where they were paid. Only the world that happens keeps its share.</p>
     </figure>
   );
 }
@@ -365,20 +359,13 @@ function WhyWeighted() {
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,6fr)_minmax(0,6fr)] lg:gap-12">
       <div className="flex flex-col gap-4 text-sm leading-[22px] text-ink-2 md:text-base md:leading-[26px]">
-        <p>
-          Traders in the YES world pay fees in YES dollars, and traders in the NO world pay in NO dollars. Both are booked as they happen. At resolution only one world becomes real, so only that world&apos;s fees turn into USDC.
-        </p>
-        <p>
-          Before an event resolves, the honest estimate of what the business earns is the probability-weighted sum. The odds pool supplies that probability live, so the number updates with every trade.
-        </p>
         <p className="rounded-[8px] border border-line bg-[color:color-mix(in_srgb,var(--raised)_60%,transparent)] px-4 py-3 font-mono text-xs text-ink">expected = p × fees_yes + (1 − p) × fees_no</p>
-        <p>
-          Volume in both worlds grows the expected number either way: the business earns whichever world happens.
-        </p>
+        <p>YES-world fees are paid in YES dollars, NO-world fees in NO dollars. Only the world that happens turns into USDC, so before resolution the honest estimate is weighted by the pool&apos;s live odds.</p>
+        <p>Volume in either world grows it: the business earns whichever world happens.</p>
       </div>
       <Surface className="p-5 md:p-7">
         <div className="text-sm font-medium text-ink">Try it</div>
-        <p className="mt-1 text-xs text-ink-3">An example with numbers you choose.</p>
+        <p className="mt-1 text-xs text-ink-3">Your numbers.</p>
         <div className="mt-5 grid grid-cols-2 gap-4">
           <label className="block text-xs text-ink-2">
             <span className="flex items-center gap-2">
@@ -421,7 +408,7 @@ function WhyWeighted() {
               <span className="num relative truncate text-xs text-no-ink">{p < 0.88 ? usd(b, 0) : ""}</span>
             </div>
           </div>
-          <p className="mt-2 text-xs text-ink-3">The seam sits at the odds: each world&apos;s fees count by its share.</p>
+          <p className="mt-2 text-xs text-ink-3">The seam sits at the odds.</p>
         </div>
         <dl className="num mt-5 flex flex-col gap-2 border-t border-line pt-4 text-sm">
           <div className="flex justify-between">
@@ -449,10 +436,31 @@ function WhyWeighted() {
 }
 
 
-/** Today the team lists every event, so both non-vault shares of the fees go to the team. Said where the split is shown. */
-function TeamCutNote() {
+/** The 70/20/10 split as one bar, with each share's odds-weighted fees. The team-cut fact sits in the tooltip. */
+function FeeSplit({ vault, protocol, creator, split }: { vault: number; protocol: number; creator: number; split: { vault: number; protocol: number; creator: number } }) {
+  const parts = [
+    { k: LABEL.vault, tip: TIP.vault, v: vault, w: split.vault, cls: "bg-ink" },
+    { k: LABEL.protocol, tip: `${TIP.protocol} ${TEAM_CUT_SHORT}`, v: protocol, w: split.protocol, cls: "bg-ink-2" },
+    { k: LABEL.creator, tip: `${TIP.creator} ${TEAM_CUT_SHORT}`, v: creator, w: split.creator, cls: "bg-ink-3" },
+  ];
   return (
-    <p className="mt-2 text-xs text-ink-3">{TEAM_CUT}</p>
+    <figure className="mt-8" aria-label={`Fee split: vault ${split.vault}%, protocol ${split.protocol}%, creator ${split.creator}%`}>
+      <div className="flex h-2 w-full gap-[2px] overflow-hidden rounded-full" aria-hidden="true">
+        {parts.map((p) => (
+          <span key={p.k} className={`h-full ${p.cls}`} style={{ width: `${p.w}%` }} />
+        ))}
+      </div>
+      <dl className="mt-3 grid grid-cols-3 gap-3">
+        {parts.map((p, i) => (
+          <div key={p.k} className={`min-w-0 ${i === 1 ? "text-center" : i === 2 ? "text-right" : ""}`}>
+            <dt className="truncate text-xs text-ink-2">
+              <span className="num text-ink">{p.w}%</span> <Term tip={p.tip}>{p.k}</Term>
+            </dt>
+            <dd className="num mt-0.5 text-sm text-ink">{usd(p.v, 2)}</dd>
+          </div>
+        ))}
+      </dl>
+    </figure>
   );
 }
 
@@ -501,36 +509,36 @@ function UnitEconomics() {
   const land = f?.land_last;
   const loading = f === undefined;
   const rows: { k: string; v: string; note: string }[] = [
-    { k: `Taker fee on a $${size.toLocaleString("en-US")} trade`, v: `$${fee.toFixed(2)}`, note: `${c.takerFeeBps} bps, from the program's Config` },
+    { k: `Taker fee on a $${size.toLocaleString("en-US")} trade`, v: `$${fee.toFixed(2)}`, note: `${c.takerFeeBps} bps, from Config` },
     {
       k: "Who keeps it",
       v: `$${((fee * split.vault) / tot).toFixed(2)} / $${((fee * split.protocol) / tot).toFixed(2)} / $${((fee * split.creator) / tot).toFixed(2)}`,
-      note: `Vault ${split.vault}%, protocol ${split.protocol}%, creator ${split.creator}%. The protocol and creator shares both go to the team today`,
+      note: `Vault ${split.vault}%, protocol ${split.protocol}%, creator ${split.creator}%; the last two go to the team today`,
     },
     {
       k: "Network fee of a relayed user trade",
       v: rt ? (solUsd(rt.fee_lamports) ?? solAmt(rt.fee_lamports)) : loading ? "…" : "Measured at the next user trade",
       note: rt
-        ? `${rt.signatures} signatures, the relayer's and yours: ${rt.fee_lamports.toLocaleString("en-US")} lamports, median of ${rt.n} recent user trades. The relayer pays it`
+        ? `${rt.fee_lamports.toLocaleString("en-US")} lamports, ${rt.signatures} signatures, median of ${rt.n} user trades. The relayer pays it`
         : "Measured from recent two-signature trades",
     },
     {
       k: "Account rent, first trade in an event",
       v: wa ? `${solAmt(wa.rent_lamports)}${sol ? ` (${solUsd(wa.rent_lamports)})` : ""}` : loading ? "…" : "Read on the next refresh",
       note: wa
-        ? `One ${wa.bytes}-byte trader account per event; the rent-exempt minimum is read from devnet. It comes back when the account is closed after landing`
+        ? `One ${wa.bytes}-byte account per event, read from devnet. Refunded when it closes`
         : "Read with getMinimumBalanceForRentExemption",
     },
     {
       k: "Network fee of one landing",
       v: land ? (solUsd(land.fee_lamports) ?? solAmt(land.fee_lamports)) : loading ? "…" : "Measured at the next landing",
       note: land
-        ? `${land.fee_lamports.toLocaleString("en-US")} lamports and ${Math.round(land.cu / 1000)}k compute units, measured ${ago(Math.max(0, (now || land.ts) - land.ts))}`
+        ? `${land.fee_lamports.toLocaleString("en-US")} lamports, ${Math.round(land.cu / 1000)}k compute units, ${ago(Math.max(0, (now || land.ts) - land.ts))}`
         : "Landings run in bursts after each resolution",
     },
   ];
   return (
-    <Section id="unit" title="What one trade costs and earns" lede="Fees come from the program's Config. Network costs are measured on devnet, not typed in.">
+    <Section id="unit" rail="Unit costs" title="What one trade costs and earns" lede="Fees from the program's Config; network costs measured on devnet.">
       <dl className="border-t border-line">
         {rows.map((r) => (
           <div key={r.k} className="grid gap-1 border-b border-line py-4 md:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,7fr)] md:items-baseline md:gap-8 md:py-5">
@@ -542,8 +550,8 @@ function UnitEconomics() {
       </dl>
       <p className="mt-3 text-xs text-ink-3">
         {RELAYER_PAYS_RENT
-          ? "On program v4 the relayer pays this rent inside the trade (open_account_v2) and gets it back when the account closes, so a trader needs no SOL. The relayer sponsors new accounts within hourly budgets per wallet, per network and in total."
-          : "The faucet tops up a practice wallet with SOL for this rent while its hourly budget lasts. A wallet past that budget needs devnet SOL for its first trade in a new event."}{" "}
+          ? "The relayer pays this rent inside the trade (open_account_v2, program v4) and gets it back on close, within hourly budgets, so a trader needs no SOL."
+          : "The faucet tops up rent for practice wallets while its hourly budget lasts; past it, a first trade in a new event needs devnet SOL."}{" "}
         Source:{" "}
         <a href="/api/facts" className="link text-ink-2">
           /api/facts
@@ -566,7 +574,7 @@ export function HouseShareLine() {
   return (
     <p className="num mt-4 text-sm text-ink-2">
       {houseShareText(h)}
-      <span className="text-xs text-ink-3">. Lifetime, {h.source === "indexer" ? "from the indexer" : "from the leaderboard"}.</span>
+      <span className="text-xs text-ink-3">. Lifetime.</span>
     </p>
   );
 }
@@ -578,11 +586,11 @@ function BotsNote() {
     <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
       <BotTag />
       <span>
-        House market makers quote these markets toward a published model. Their wallets carry a bot tag, and{" "}
+        House market makers quote toward a published model.{" "}
         <a href="#leaderboard" className="link">
           Hide bots
         </a>{" "}
-        removes them from the leaderboard and activity.
+        to see everyone else.
       </span>
     </p>
   );
@@ -604,8 +612,9 @@ function Leaderboard() {
   return (
     <Section
       id="leaderboard"
+      rail="Leaderboard"
       title="Leaderboard"
-      lede="Wallets by lifetime volume across every event, the odds pools and Reality. P&L is realised: closed trades, liquidations and landings."
+      lede={<>By lifetime volume. <Term tip="Closed trades, liquidations and landings.">P&amp;L is realised</Term>.</>}
       aside={<HideBotsToggle hide={hide} onChange={setHide} />}
     >
       <Surface>
@@ -639,8 +648,8 @@ function Leaderboard() {
       </Surface>
       {data && data.length > 0 && (
         <p className="num mt-3 text-xs text-ink-3">
-          Top {data.length.toLocaleString("en-US")} wallets by volume: {(data.length - people).toLocaleString("en-US")} labelled bots and {people.toLocaleString("en-US")} other wallets
-          {proof?.wallets?.source === "summary" ? `, of ${proof.wallets.total.toLocaleString("en-US")} that have traded` : ""}. Updates every few seconds from the indexer.
+          Top {data.length.toLocaleString("en-US")}: {(data.length - people).toLocaleString("en-US")} bots, {people.toLocaleString("en-US")} other wallets
+          {proof?.wallets?.source === "summary" ? `, of ${proof.wallets.total.toLocaleString("en-US")} that have traded` : ""}.
         </p>
       )}
     </Section>
@@ -685,8 +694,9 @@ function RecentActivity() {
   return (
     <Section
       id="activity"
+      rail="Activity"
       title="Recent activity"
-      lede="The newest trades, odds swaps, splits and landings across every listed event, straight from devnet."
+      lede="Newest trades, swaps, splits and landings, live from devnet."
       aside={<HideBotsToggle hide={hide} onChange={setHide} />}
     >
       <Surface>
@@ -747,7 +757,7 @@ function BotsSection() {
   const { data } = useIndexed((ix) => ix.bots(), [], 10 * 60_000);
   if (mode === "mock" || !data || !data.length) return null;
   return (
-    <Section id="bots" title="The bots" lede="House market makers trade every market toward a published model so there is always a price, each with only a small lean of its own. Each wallet is listed here and tagged wherever it appears.">
+    <Section id="bots" rail="Bots" title="The bots" lede="So there is always a price. Each is tagged wherever it appears.">
       <ul className="border-t border-line">
         {data.map((b) => (
           <li key={b.address} className="grid gap-2 border-b border-line py-4 md:grid-cols-[minmax(0,3fr)_minmax(0,7fr)_auto] md:items-baseline md:gap-8">
@@ -775,8 +785,8 @@ function Ledgers() {
     vault = PublicKey.findProgramAddressSync([new TextEncoder().encode("vault")], new PublicKey(snapshot.programId))[0].toBase58();
   } catch {}
   const items: { k: string; a: string | null; note: string }[] = [
-    { k: "Protocol fee recipient", a: snapshot.config.protocol, note: "A team key; claims the 20% protocol share of each event" },
-    { k: "World Vault account", a: vault, note: "Shares, free USDC, allocations and fees earned" },
+    { k: "Protocol fee recipient", a: snapshot.config.protocol, note: "Team key, claims the 20% share" },
+    { k: "World Vault account", a: vault, note: "Shares, USDC, allocations, fees" },
     { k: "Practice USDC mint", a: snapshot.config.usdcMint, note: "Token-2022" },
   ];
   return (

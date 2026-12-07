@@ -14,7 +14,7 @@ import { bestMarketIdx, marketsLabel, worldConditions } from "@/lib/eventText";
 import { CreateEvent } from "./CreateEvent";
 import { headlineMarket } from "@/components/landing/LiveMarkets";
 import { WhyPrice, useModel } from "@/components/landing/WhyPrice";
-import { impactText, PERP_ODDS_HIDDEN, RESOLUTION_PATH_NOTE, RESOLUTION_PATH_SHORT } from "@/lib/copy";
+import { ADMIN_FALLBACK, impactText, PERP_ODDS_HIDDEN, RESOLUTION_PATH_SHORT } from "@/lib/copy";
 import { asModel, macroVerdict, showPerpOdds } from "@/lib/modelView";
 import { swapCloseTs, closedOddsNote } from "@/lib/apiOdds";
 import { HOUSE_MM } from "@/lib/site";
@@ -112,7 +112,7 @@ export function EventsPage() {
     <PageShell>
       <PageHeader
         title="Events"
-        lede="Every event splits a market into a YES world and a NO world. Pick the world you expect and trade inside it, or propose an event of your own."
+        lede="Each one splits the market in two. Pick a world and trade inside it."
         aside={
           <ButtonLink href="#propose" variant="secondary">
             Propose an event
@@ -121,13 +121,20 @@ export function EventsPage() {
       />
 
       {/* Featured */}
-      <div className="mt-10 md:mt-12">
+      <section id="featured" data-rail="Featured" aria-labelledby="featured-h" className="mt-10 scroll-mt-24 md:mt-12">
+        <h2 id="featured-h" className="sr-only">
+          Featured event
+        </h2>
         {featured ? <Featured v={featured.v} mi={featured.mi} now={now} /> : <div className="skeleton h-[340px] rounded-[12px]" />}
         {fed && fed.event.id !== featured?.v.event.id && <FedLine v={fed} now={now} />}
-      </div>
+      </section>
 
+      <section id="all-events" data-rail="All events" aria-labelledby="all-events-h" className="mt-16 scroll-mt-24 md:mt-20">
+      <h2 id="all-events-h" className="display text-xl text-ink md:text-[25px] md:leading-[32px]">
+        All events
+      </h2>
       {/* Filters */}
-      <div className="mt-14 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <div className="mt-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter events">
           {(["all", "open", "resolved"] as StatusFilter[]).map((s) => (
             <Chip key={s} on={status === s} onClick={() => setStatus(s)}>
@@ -166,9 +173,9 @@ export function EventsPage() {
           <span>Event</span>
           <span className="flex justify-between">
             <span>
-              YES world, <Term tip={TIPS.pool}>odds</Term> and price
+              YES world, <Term tip={TIPS.pool}>odds</Term>
             </span>
-            <span>NO world, price and odds</span>
+            <span>NO world</span>
           </span>
           <span className="text-right">Resolves</span>
         </div>
@@ -214,20 +221,13 @@ export function EventsPage() {
         </Link>
         .
       </p>
+      </section>
 
-      <Section
-        id="propose"
-        title="Propose an event"
-        lede="Write the question and how it resolves, and see the market it would open. Listings are curated for now: a proposal is reviewed before it goes live."
-      >
+      <Section id="propose" rail="Propose" title="Propose an event" lede="Write the question, see the market it opens. Each proposal is reviewed before it lists.">
         <CreateEvent />
       </Section>
 
-      <Section
-        id="resolution"
-        title="How resolution works"
-        lede={`Every event moves through the same three steps, and anyone can run each one once its time comes. ${RESOLUTION_PATH_NOTE}`}
-      >
+      <Section id="resolution" rail="Resolution" title="How resolution works" lede="Three steps. Anyone can run each one when its time comes.">
         <ResolutionSteps />
       </Section>
     </PageShell>
@@ -269,38 +269,27 @@ function Featured({ v, mi: pickedMi, now }: { v: EventView; mi: number | null; n
           </Link>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-3">
             <span className="rounded-full border border-line px-2 py-0.5 text-ink-2">{categoryName(v.event.category)}</span>
-            Flagship event: both worlds priced and trading now
-          </div>
-          <p className="mt-3 text-sm text-ink-2">
-            {marketsLabel(v)}.{cond ? ` YES if ${cond.yes}.` : ""}
+            <span>{marketsLabel(v)}</span>
             {resolver ? (
-              <>
-                {" "}Resolved by the If Only admin key{" "}
-                <a href={`https://explorer.solana.com/address/${resolver}?cluster=devnet`} target="_blank" rel="noreferrer" className="link font-mono text-xs">
+              <span>
+                Resolver{" "}
+                <a href={`https://explorer.solana.com/address/${resolver}?cluster=devnet`} target="_blank" rel="noreferrer" className="link font-mono">
                   {shortAddr(resolver, 4)}
-                </a>{" "}
-                from{" "}
-                <a href={v.event.sourceUrl} target="_blank" rel="noreferrer" className="link">
-                  the public source
                 </a>
-                .
-              </>
+                , from{" "}
+                <a href={v.event.sourceUrl} target="_blank" rel="noreferrer" className="link">
+                  the source
+                </a>
+              </span>
             ) : v.event.kind === "oracle" ? (
-              ` Resolves from Pyth at the resolve time. ${RESOLUTION_PATH_SHORT} If nobody has resolved it an hour after that, the admin may resolve it by hand.`
+              <Term tip={`${RESOLUTION_PATH_SHORT} ${ADMIN_FALLBACK}`}>Resolves from Pyth</Term>
             ) : null}
-          </p>
+          </div>
+          {cond && <p className="mt-3 text-sm text-ink-2">YES if {cond.yes}.</p>}
           <div className="mt-6">
             {m && (
-              <p className="num mb-3 text-sm text-ink-2">
-                Expected {m.symbol} at {expectedAt(v.event.resolveTs, now)}:{" "}
-                <span className="whitespace-nowrap font-semibold text-ink">
-                  {usd(m.cYes)} <span className="text-yes-ink">if YES</span>
-                </span>{" "}
-                /{" "}
-                <span className="whitespace-nowrap font-semibold text-ink">
-                  {usd(m.cNo)} <span className="text-no-ink">if NO</span>
-                </span>{" "}
-                <span className="whitespace-nowrap text-ink-3">(today {usd(m.spot)})</span>
+              <p className="num mb-3 text-xs text-ink-3">
+                {m.symbol} at {expectedAt(v.event.resolveTs, now)} in each world, today <span className="text-ink-2">{usd(m.spot)}</span>
               </p>
             )}
             <div className="num mb-2 flex items-center justify-between text-sm">
@@ -365,7 +354,6 @@ function Featured({ v, mi: pickedMi, now }: { v: EventView; mi: number | null; n
               <Term tip={TIPS.volume}>Volume, odds-weighted</Term>
             </dt>
             <dd className="num mt-1 text-base font-semibold text-ink">{compactUsd(weightedVolume(v))}</dd>
-            <div className="mt-0.5 text-xs text-ink-3">Incl. house market makers</div>
           </div>
           <div>
             <dt className="text-xs text-ink-2">Resolves in</dt>
@@ -422,7 +410,7 @@ function RealityRow({ v }: { v: EventView }) {
       >
         <div className="min-w-0">
           <div className="text-sm font-medium text-ink">Reality perps</div>
-          <div className="mt-0.5 text-xs text-ink-2">The real market, where winning worlds land. Plain perpetuals with no event attached.</div>
+          <div className="mt-0.5 text-xs text-ink-2">The real market, where winning worlds land.</div>
         </div>
         <div className="num flex flex-wrap gap-x-6 gap-y-1 text-sm">
           {v.markets.map((m) => (
@@ -489,7 +477,7 @@ function ResolvedRow({ v, now }: { v: EventView; now: number }) {
           />
           {weightedVolume(v) >= 1 && (
             <span className="num shrink-0 text-xs text-ink-3">
-              Settled volume <span className="text-ink-2">{compactUsd(weightedVolume(v))}</span>
+              Settled <span className="text-ink-2">{compactUsd(weightedVolume(v))}</span>
             </span>
           )}
         </span>
@@ -527,7 +515,8 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
           <div className="text-base leading-[22px] text-balance text-ink lg:line-clamp-2">{e.question}</div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
             <span className="rounded-full border border-line px-2 py-px text-ink-2">{categoryName(e.category)}</span>
-            <span>{e.kind === "oracle" ? `${marketsLabel(v)}, resolves from Pyth` : `${marketsLabel(v)}, resolved by the If Only admin`}</span>
+            <span>{marketsLabel(v)}</span>
+            <span>{e.kind === "oracle" ? "Pyth resolves" : "Admin resolves"}</span>
           </div>
         </div>
 
@@ -595,7 +584,7 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
             )}
             {weightedVolume(v) >= 1 && (
               <span>
-                Volume, odds-weighted <span className="text-ink-2">{compactUsd(weightedVolume(v))}</span>
+                Weighted volume <span className="text-ink-2">{compactUsd(weightedVolume(v))}</span>
               </span>
             )}
             {closedNote && <span className="text-ink-2">{closedNote}</span>}

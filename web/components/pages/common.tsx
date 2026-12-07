@@ -67,6 +67,7 @@ export function Section({
   aside,
   children,
   className = "",
+  rail,
 }: {
   id?: string;
   title: ReactNode;
@@ -74,9 +75,11 @@ export function Section({
   aside?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** a short name for the page's seam rail; needs `id` */
+  rail?: string;
 }) {
   return (
-    <section id={id} aria-labelledby={id ? `${id}-h` : undefined} className={`mt-16 scroll-mt-24 md:mt-24 ${className}`}>
+    <section id={id} data-rail={rail} aria-labelledby={id ? `${id}-h` : undefined} className={`mt-16 scroll-mt-24 md:mt-24 ${className}`}>
       <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="max-w-[640px]">
           <h2 id={id ? `${id}-h` : undefined} className="display text-xl text-ink md:text-[25px] md:leading-[32px]">
