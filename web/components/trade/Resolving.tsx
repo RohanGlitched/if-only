@@ -53,6 +53,7 @@ export function useFirstPriceAfter(ev: EventAccount | null | undefined): { ts: n
 export function ResolvingPanel({ ev, className = "" }: { ev: EventAccount; className?: string }) {
   const r = useResolving(ev);
   const first = useFirstPriceAfter(ev);
+  const { now } = useData();
   if (!r) return null;
   const late = r.since > 60;
   const sym = ev.cond ? SYM[ev.cond.assetId] : null;
@@ -72,7 +73,7 @@ export function ResolvingPanel({ ev, className = "" }: { ev: EventAccount; class
       <p className="text-ink-2">
         {ev.kind === "oracle" ? (
           <>
-            Waiting for the first Pyth price after <WhenSec ts={ev.resolveTs} className="text-ink" /> to land on chain. Usually under a minute.
+            Waiting for the first Pyth price after <WhenSec ts={ev.resolveTs} className="text-ink" /> to land on chain.{late ? "" : " Usually under a minute."}
           </>
         ) : (
           <>Waiting for the resolver to post the outcome on chain.</>
@@ -85,8 +86,19 @@ export function ResolvingPanel({ ev, className = "" }: { ev: EventAccount; class
         </p>
       )}
       {ev.kind === "oracle" && (
-        <p className={`text-xs ${late ? "text-ink-2" : "text-ink-3"}`}>
-          If no price lands, the program resolves from its sampled history from <WhenSec ts={r.fallbackTs} />.
+        <p className={`num text-xs ${late ? "text-ink-2" : "text-ink-3"}`}>
+          {late && r.fallbackTs > now ? (
+            <>
+              No Pyth update has landed yet, so the program&apos;s fallback resolves it from its sampled price history at <WhenSec ts={r.fallbackTs} />, in{" "}
+              {elapsed(r.fallbackTs - now)}.
+            </>
+          ) : late ? (
+            <>The fallback is open: the keeper resolves it from the program&apos;s sampled price history in the next few seconds.</>
+          ) : (
+            <>
+              If no price lands, the program resolves from its sampled history from <WhenSec ts={r.fallbackTs} />.
+            </>
+          )}
         </p>
       )}
     </div>
