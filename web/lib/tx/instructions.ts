@@ -5,6 +5,7 @@ import { ComputeBudgetProgram, PublicKey, SystemProgram, type TransactionInstruc
 import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import type { Action } from "./useTrader";
 import {
+  accounts,
   accountExists,
   accountPda,
   chainConfig,
@@ -42,6 +43,8 @@ const cu = (units: number) => ComputeBudgetProgram.setComputeUnitLimit({ units }
 
 /** Program v3 instructions in the bundled IDL (open_account_v2, land_v2, trade_v2): the relayer pays rent. */
 const HAS_V3 = (idl as { instructions: { name: string }[] }).instructions.some((i) => i.name === "open_account_v2");
+/** Program v4 (sweep_rent in the IDL): a landing with no positions pays the winning dollars to the owner's own USDC. */
+const HAS_V4 = (idl as { instructions: { name: string }[] }).instructions.some((i) => i.name === "sweep_rent");
 
 /**
  * Worst acceptable fill for trade_v2: the program's fill at the current skew and oracle price, moved by the user's
@@ -91,6 +94,22 @@ export async function buildInstructions(a: Action, ownerStr: string): Promise<Tr
     // v1 fallback: the owner pays that rent.
     const relayer = HAS_V3 ? await relayerPubkey() : null;
     const base = relayer ? methods().landV2() : methods().land();
+    // v4 cash landing: with no positions in the winning world and a positive balance, the owner's USDC account goes
+    // first in the remaining accounts and the dollars are paid straight to the wallet (no Reality account, no rent).
+    let cash = false;
+    if (HAS_V4 && ev.status !== 0) {
+      const wa = await accounts().worldAccount.fetchNullable(acct).catch(() => null);
+      const w = ev.outcome === 1 ? 1 : 0;
+      if (wa && !wa.landed) {
+        const bal = BigInt(String(wa.bal[w]));
+        const pos = (wa.pos[w] as { size: { toString(): string } }[]).slice(0, ev.nMarkets);
+        cash = bal > BigInt(0) && pos.every((p) => BigInt(p.size.toString()) === BigInt(0));
+      }
+    }
+    const rem = cash
+      ? [{ pubkey: ownerUsdc, isSigner: false, isWritable: true }]
+      : // Reality's prices, read-only, for the landing guards; v3: a creator-funded event's own prices (cash settlement)
+        await priceAccounts(ev.creatorFunded ? ev : await fetchEventLite(REALITY_ID), false);
     const ix: TransactionInstruction = await base
       .accountsPartial({
         cranker: owner,
@@ -107,9 +126,10 @@ export async function buildInstructions(a: Action, ownerStr: string): Promise<Tr
         tokenProgram: cfg.tokenProgram,
         systemProgram: SystemProgram.programId,
       })
-      // Reality's prices, read-only, for the landing guards; v3: a creator-funded event's own prices (cash settlement)
-      .remainingAccounts(await priceAccounts(ev.creatorFunded ? ev : await fetchEventLite(REALITY_ID), false))
+      .remainingAccounts(rem)
       .instruction();
+    // the wallet's USDC account must exist to be paid; the relayer creates it if it does not (idempotent)
+    if (cash && relayer) return [cu(400_000), createAssociatedTokenAccountIdempotentInstruction(relayer, ownerUsdc, owner, cfg.usdcMint, cfg.tokenProgram), ix];
     return [cu(400_000), ix];
   }
 

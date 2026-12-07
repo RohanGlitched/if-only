@@ -28,6 +28,17 @@ const HUMAN: Record<string, string> = {
   StalePrice: "This market's price is updating, so new positions are paused for a moment. Closing and reducing still work.",
   TradingClosed: "Trading in this event's worlds has closed. It resolves soon.",
   InsufficientBalance: "Not enough balance in this world. Split more dollars first.",
+  // program v4
+  LegacyTradeDisabled: "This app version is out of date for the program. Refresh the page and try again.",
+  RepriceTooFar: "The pool re-pricing was larger than one step allows. Nothing changed.",
+  RepriceNotAllowed: "The odds pool can only be re-priced before its swap cut-off. Nothing changed.",
+  VaultNoShares: "The vault has no shares yet, so a donation cannot be credited. Nothing was sent.",
+  OwnerUsdcMismatch: "The landing was pointed at a token account that is not your own practice USDC account. Nothing moved; refresh and land again.",
+  SweepNotAllowed: "This account is not idle yet, so its rent cannot be swept.",
+  BackstopNotReducing: "That unwind would grow the vault's backstop position, so it was refused.",
+  OracleAlreadyGrown: "This price oracle already keeps the longer history.",
+  TradeAfterLiquidation: "A liquidation just ran in this market. Try again in a second.",
+  FallbackTooEarly: "The event resolves from the stored price history only 5 minutes after its time. It resolves on its own; nothing to do.",
 };
 
 /** The relayer answers with the IDL's message; map those back to the plain words above. */

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { EventView, AccountView } from "@/lib/data/derive";
 import type { World, WorldAccount } from "@/lib/data/types";
 import { useData } from "@/components/data/DataProvider";
+import { landSummary } from "@/lib/tx/landSummary";
 import { useTrader, useUserState, useFaucetCooldown, waitClock } from "@/lib/tx/useTrader";
 import { useActiveAccount } from "@/components/wallet/WalletProviders";
 import { Button, Segmented, Term, Kbd } from "@/components/ui/primitives";
@@ -1220,7 +1221,7 @@ function ResolvedNote({ view, acct }: TicketProps) {
           <Button
             size="lg"
             loading={busy === "land"}
-            onClick={() => run({ kind: "land", eventId: ev.id }, { pending: "Landing your position…", done: "Landed in Reality" })}
+            onClick={() => run({ kind: "land", eventId: ev.id }, { pending: "Landing your position…", done: "Landed", describe: landSummary })}
           >
             Land now
           </Button>

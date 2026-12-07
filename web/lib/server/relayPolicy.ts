@@ -36,6 +36,9 @@ export const RELAYED_IX = [
  * may be created with that rent: open_account_v2 → acct (3), land_v2 → reality_acct (7).
  */
 const RENT_PAYER_IX: Record<string, number> = { open_account_v2: 3, land_v2: 7 };
+/** Named accounts of land_v2; remaining accounts follow (v4: the owner's USDC account first, for a cash landing). */
+const LAND_V2_ACCOUNTS =
+  (idl as { instructions: { name: string; accounts: unknown[] }[] }).instructions.find((i) => i.name === "land_v2")?.accounts.length ?? 13;
 /** Instructions anyone may crank without signing: the relayer pays their fee (rate limited). */
 const PERMISSIONLESS = new Set(["resolve_oracle"]);
 export const MAX_CU_PRICE_MICROLAMPORTS = 50_000;
@@ -126,6 +129,13 @@ export function checkRelayPolicy(tx: Transaction, relayer: PublicKey, programId:
         const owner = ix.keys[0];
         if (!owner?.isSigner || owner.pubkey.equals(relayer)) return bad("The wallet that owns the account must sign.");
         if (name === "land_v2" && !(ix.keys[5] && owner.pubkey.equals(ix.keys[5].pubkey))) return bad("Land your own account: the cranker must be the owner.");
+        // v4 cash landing: the first remaining account may be the owner's own USDC account (writable); any other
+        // writable extra account is refused, so a landing can only pay the wallet that lands it.
+        if (name === "land_v2" && usdcMint) {
+          const extra = ix.keys.slice(LAND_V2_ACCOUNTS);
+          const own = [TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID].map((tp) => getAssociatedTokenAddressSync(usdcMint, owner.pubkey, true, tp));
+          if (extra.some((k, i) => k.isWritable && !(i === 0 && own.some((o) => o.equals(k.pubkey))))) return bad("A landing can only pay the wallet's own USDC account.");
+        }
         if (at.length === 1 && ix.keys[createdAt]) rentCreates.push({ owner: owner.pubkey.toBase58(), account: ix.keys[createdAt].pubkey.toBase58(), ix: name });
         names.push(name);
         programIxs++;

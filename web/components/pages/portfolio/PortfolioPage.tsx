@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { useData } from "@/components/data/DataProvider";
 import { useActiveAccount, usePractice } from "@/components/wallet/WalletProviders";
+import { landSummary } from "@/lib/tx/landSummary";
 import { useTrader, useUserState } from "@/lib/tx/useTrader";
 import { deriveAccount, type AccountView, type EventView } from "@/lib/data/derive";
 import type { World, WorldAccount } from "@/lib/data/types";
@@ -313,7 +314,7 @@ function EventBlock({ a, v, av }: { a: WorldAccount; v: EventView; av: AccountVi
             <Button
               size="sm"
               loading={busy === "land"}
-              onClick={() => run({ kind: "land", eventId: v.event.id }, { pending: "Landing your positions…", done: "Landed in Reality" })}
+              onClick={() => run({ kind: "land", eventId: v.event.id }, { pending: "Landing your positions…", done: "Landed", describe: landSummary })}
             >
               Land position
             </Button>
