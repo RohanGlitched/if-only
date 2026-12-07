@@ -33,8 +33,8 @@ type Tab = "yes" | "no" | "landed" | "activity";
 /** One line on a voided position: it never happened, and the dollar behind it comes back in the winning world. */
 function VOID_LINE(r: { symbol: string; size: number; world: World }, refund: { name: string; bal: number | null } | null): string {
   const lost = r.world === 0 ? "YES" : "NO";
-  const back = refund ? (refund.bal !== null ? ` The dollars that backed it come back as your ${usd(refund.bal, 2)} ${refund.name}$, which land in Reality.` : ` The dollars that backed it came back as ${refund.name}$ and landed in Reality.`) : "";
-  return `${lost} did not happen, so this ${r.size > 0 ? "long" : "short"} never existed: no P&L, no fee.${back}`;
+  const back = refund ? (refund.bal !== null ? ` Its dollars come back as your ${usd(refund.bal, 2)} ${refund.name}$, landing in Reality.` : ` Its dollars came back as ${refund.name}$ and landed in Reality.`) : "";
+  return `${lost} did not happen: no P&L, no fee.${back}`;
 }
 
 interface Row {
@@ -208,7 +208,7 @@ export function Positions({ view }: { view: EventView }) {
       ) : !account.address ? (
         <EmptyState
           title="Connect to see your positions"
-          body="The practice wallet takes one click and comes with practice USDC."
+          body="One click, practice USDC included."
           action={
             <Button size="sm" variant="secondary" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>
               Connect
@@ -221,9 +221,9 @@ export function Positions({ view }: { view: EventView }) {
           body={
             tab === "landed"
               ? isReality
-                ? "Deposit margin and open a long or short from the ticket."
-                : "When an event resolves, your positions in the world that happened land here at their entry prices."
-              : `Pick the ${tab === "yes" ? "YES" : "NO"} world in the ticket, choose long or short, and open a position.`
+                ? "Deposit margin, then open one from the ticket."
+                : "Winning-world positions land here at entry when the event resolves."
+              : "Open one from the ticket."
           }
         />
       ) : (
@@ -239,7 +239,6 @@ export function Positions({ view }: { view: EventView }) {
                 {r.voided ? (
                   <span className="text-right">
                     <span className="block text-sm font-medium text-ink-2">Void (refunded)</span>
-                    <span className="block text-xs text-ink-3">this world did not happen</span>
                   </span>
                 ) : (
                   <span className="text-right">
@@ -420,16 +419,16 @@ function Activity({ eventId, mode, symbols }: { eventId: number; mode: "mock" | 
         ))}
       </div>
     );
-  if (!rows.length) return <EmptyState title="No trades yet" body="Trades in this event appear here as they settle on devnet." />;
+  if (!rows.length) return <EmptyState title="No trades yet" body="They appear here as they settle." />;
   return (
     <div>
       {bar}
       {!shown.length && mine ? (
-        <EmptyState title="No trades from you here yet" body="Your splits, swaps and trades in this event show up here as soon as they confirm." />
+        <EmptyState title="No trades from you here yet" body="Your splits, swaps and trades show up as they confirm." />
       ) : !shown.length ? (
         <EmptyState
           title="Only bots have traded here so far"
-          body={`${botCount} recent ${botCount === 1 ? "trade comes" : "trades come"} from bots. Turn off Hide bots to see them.`}
+          body={`${botCount} recent ${botCount === 1 ? "trade" : "trades"} from bots. Turn off Hide bots to see them.`}
         />
       ) : (
         <ul className="num divide-y divide-[color:var(--line)] text-sm">

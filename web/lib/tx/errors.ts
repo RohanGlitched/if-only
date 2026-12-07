@@ -2,13 +2,13 @@ import idl from "@/lib/idl/if_only.json";
 
 /** Plain words for program errors a trader can actually hit (by name, so they survive renumbering). */
 const HUMAN: Record<string, string> = {
-  InsufficientMargin: "Not enough margin in this world for that size. Lower the size or leverage, or split more dollars.",
+  InsufficientMargin: "Not enough margin in this world. Lower the size or leverage, or split more.",
   SlippageExceeded: "The price moved before your trade landed. Try again.",
-  VaultGuard: "The vault is at its limit for this world, so only closing and reducing trades go through right now.",
-  ReduceOnly: "This event has resolved, so only closing trades go through. Land your position to keep trading it in Reality.",
+  VaultGuard: "The vault is at its limit for this world. Closing and reducing still work.",
+  ReduceOnly: "This event has resolved: only closing trades go through. Land to keep trading in Reality.",
   SwapTooLarge: "That swap is too large for the odds pool. Try a smaller amount.",
   MinOutNotMet: "The odds moved before your swap landed. Try again.",
-  Conservation: "The program stopped this transaction as a safety check. Nothing was moved. Try again, or try a smaller amount.",
+  Conservation: "A safety check stopped this. Nothing moved. Try again, or a smaller amount.",
   NotResolutionUpdate: "That price update is not the one this event resolves from.",
   ResolverNotAllowed: "Only the admin, the keeper or the approved resolver can resolve this event.",
   BadSourceUrl: "The source link must start with https://.",
@@ -18,14 +18,14 @@ const HUMAN: Record<string, string> = {
   DisputeWindowOver: "The dispute window for this bond has passed.",
   LpLocked: "Vault shares stay locked for an hour after a deposit. Withdraw after that.",
   VaultBookEmpty: "Vault deposits are paused while the vault has no book value.",
-  LandOwnerWindow: "For the first 10 minutes after resolution only the owner can land an account. After that, anyone can, and the keeper lands it for you.",
-  PriceTooUncertain: "The price feed is unusually uncertain right now, so new positions are paused for a moment. Closing still works.",
+  LandOwnerWindow: "Only the owner can land in the first 10 minutes after resolution. Then the keeper lands it for you.",
+  PriceTooUncertain: "The price feed is unusually uncertain, so new positions pause for a moment. Closing still works.",
   NotionalTooSmall: "The smallest trade is $1 of notional. Raise the size.",
   AccountNotEmpty: "This account still holds a balance or positions, so it cannot be closed yet.",
   CondAssetMarket: "This event cannot list the asset it is conditioned on.",
-  SwapsClosed: "Odds trading has stopped for this event. The pool closes before the worlds do, in the last stretch before resolution.",
+  SwapsClosed: "Odds trading has stopped for this event. The pool closes before the worlds do.",
   LiquidationCapped: "Nothing can be liquidated right now without breaking the price cap.",
-  StalePrice: "This market's price is updating, so new positions are paused for a moment. Closing and reducing still work.",
+  StalePrice: "This price is updating, so new positions pause for a moment. Closing and reducing still work.",
   TradingClosed: "Trading in this event's worlds has closed. It resolves soon.",
   InsufficientBalance: "Not enough balance in this world. Split more dollars first.",
   // program v4
@@ -33,12 +33,12 @@ const HUMAN: Record<string, string> = {
   RepriceTooFar: "The pool re-pricing was larger than one step allows. Nothing changed.",
   RepriceNotAllowed: "The odds pool can only be re-priced before its swap cut-off. Nothing changed.",
   VaultNoShares: "The vault has no shares yet, so a donation cannot be credited. Nothing was sent.",
-  OwnerUsdcMismatch: "The landing was pointed at a token account that is not your own practice USDC account. Nothing moved; refresh and land again.",
+  OwnerUsdcMismatch: "The landing pointed at a token account that is not yours. Nothing moved; refresh and land again.",
   SweepNotAllowed: "This account is not idle yet, so its rent cannot be swept.",
   BackstopNotReducing: "That unwind would grow the vault's backstop position, so it was refused.",
   OracleAlreadyGrown: "This price oracle already keeps the longer history.",
   TradeAfterLiquidation: "A liquidation just ran in this market. Try again in a second.",
-  FallbackTooEarly: "The event resolves from the stored price history only 5 minutes after its time. It resolves on its own; nothing to do.",
+  FallbackTooEarly: "Stored price history decides only 5 minutes after the time. It resolves on its own.",
 };
 
 /** The relayer answers with the IDL's message; map those back to the plain words above. */

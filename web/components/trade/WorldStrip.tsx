@@ -8,7 +8,6 @@ import { compactUsd, odds, signedPct, usd } from "@/lib/format";
 import { worldConditions } from "@/lib/eventText";
 import { useData } from "@/components/data/DataProvider";
 import { Collapse } from "@/components/hero/Collapse";
-import { MODEL_QUOTE_LINE } from "@/lib/copy";
 import { phaseOf, useModel, useLeadOdds } from "./common";
 import { WhyPrice } from "./EventHeader";
 
@@ -161,7 +160,7 @@ export function WorldStrip({
           {voided ? (
             <div className="flex h-full flex-col gap-1">
               <span className="text-sm font-semibold text-ink-2">If {name}</span>
-              <span className="text-xs text-ink-3">Void. This world did not happen.</span>
+              <span className="text-xs text-ink-3">Void</span>
             </div>
           ) : compact ? (
             <div className="flex flex-col gap-1 max-md:hidden">
@@ -190,7 +189,7 @@ export function WorldStrip({
                   </span>
                 )}
               </div>
-              <div className={`num mt-1 text-xs text-ink-2 ${w === 1 ? "md:text-right" : ""}`}>{resolved ? `${m.symbol} in this world` : `Expected ${m.symbol} at ${expectAt} if ${name}`}</div>
+              <div className={`num mt-1 text-xs text-ink-2 ${w === 1 ? "md:text-right" : ""}`}>{resolved ? `${m.symbol} in this world` : `${m.symbol} expected at ${expectAt}`}</div>
               <dl className={`num mt-3 flex gap-6 text-xs ${w === 1 ? "md:justify-end" : ""}`}>
                 <div className="min-w-0">
                   <dt className="text-ink-3">vs spot</dt>
@@ -219,7 +218,7 @@ export function WorldStrip({
           The two worlds
         </Term>
         <span className="max-md:hidden">
-          {resolved ? `${winner === 0 ? "YES" : "NO"} happened. The other world is void` : phase === "closed" ? "Trading has closed" : "Pick a world to trade in it. Y and N switch"}
+          {resolved ? `${winner === 0 ? "YES" : "NO"} happened` : phase === "closed" ? "Trading has closed" : "Pick a world, or press Y or N"}
         </span>
       </div>
       <div className="relative flex overflow-hidden rounded-[12px] border border-line bg-surface/60 max-md:flex-col">
@@ -250,8 +249,7 @@ export function WorldStrip({
       </div>
       {!resolved && ev.kind !== "reality" && (
         <p className="mt-2.5 text-xs text-ink-3">
-          {MODEL_QUOTE_LINE}
-          {model ? " Tap the i next to a price to see its inputs." : ""}
+          House market makers quote toward a published model{model ? "; tap i for its inputs" : ""}.
         </p>
       )}
     </div>

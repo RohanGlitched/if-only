@@ -270,7 +270,7 @@ export function Terminal({ eventId }: { eventId: number }) {
               </div>
             ) : phase === "closed" ? (
               <button type="button" onClick={() => setSheet(true)} className="num h-12 w-full rounded-[10px] border border-line bg-surface text-sm font-medium text-ink-2">
-                {resolving ? `Resolving · ${elapsed(resolving.since)} · waiting for the Pyth price` : `Trading closed. Resolves in ${countdown(view.event.resolveTs - now)}`}
+                {resolving ? `Resolving, ${elapsed(resolving.since)} in, waiting for Pyth` : `Trading closed. Resolves in ${countdown(view.event.resolveTs - now)}`}
               </button>
             ) : (
               <button type="button" onClick={() => setSheet(true)} className="h-12 w-full rounded-[10px] bg-ink text-sm font-semibold text-bg">
@@ -329,7 +329,7 @@ function StatusLine({ className = "", lens = true }: { className?: string; lens?
       )}
       <span>Prices from Pyth</span>
       <span className="max-sm:hidden">Fees paid by our relayer</span>
-      {lens && <span className="max-md:hidden">Hover the future to see the other world. Shift locks the lens</span>}
+      {lens && <span className="max-md:hidden">Hover the future for the other world, Shift to lock</span>}
       {sha && <span className="font-mono max-sm:hidden">Build {sha.slice(0, 7)}</span>}
       <span className="ml-auto flex items-center gap-4 max-lg:ml-0">
         <Link href="/docs#risks" className="hover:text-ink-2">
@@ -368,7 +368,7 @@ function NotFoundEvent({ id }: { id: number }) {
   return (
     <div className="flex flex-col items-start gap-4 py-16">
       <h1 className="display text-2xl text-ink">There is no event {id}</h1>
-      <p className="max-w-[520px] text-ink-2">It may not have been created yet. Pick an open event, or trade plain perps in Reality.</p>
+      <p className="max-w-[520px] text-ink-2">Pick an open event, or trade plain perps in Reality.</p>
       <div className="flex gap-3">
         <ButtonLink href="/events">See all events</ButtonLink>
         <ButtonLink href="/trade/0" variant="secondary">

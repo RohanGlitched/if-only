@@ -137,7 +137,7 @@ export function Seam({
         <Term tip="Each event splits the market into two worlds. Prices, positions and margin in one world never touch the other. Only the world that happens survives.">
           The two worlds
         </Term>
-        <span className="hidden md:inline">{resolved ? `${ev.outcome === 0 ? "YES" : "NO"} happened. The other world is void` : phase === "closed" ? "Trading has closed" : "Pick a world to trade in it"}</span>
+        <span className="hidden md:inline">{resolved ? `${ev.outcome === 0 ? "YES" : "NO"} happened` : phase === "closed" ? "Trading has closed" : "Pick a world"}</span>
       </div>
       <div
         ref={scroller}
@@ -159,7 +159,7 @@ export function Seam({
       </div>
       {!resolved && ev.kind !== "reality" && (
         <p className="mt-2.5 text-xs text-ink-3">
-          House market makers quote these markets from a published model.{model ? " Tap the i next to a price to see its inputs." : ""}
+          House market makers quote toward a published model{model ? "; tap i for its inputs" : ""}.
         </p>
       )}
     </div>

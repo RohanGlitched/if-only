@@ -82,8 +82,8 @@ export async function GET(req: Request) {
         { type: "transaction", label: `${verb} ${sym} if ${wName}`, href: `${base}&world=${wName.toLowerCase()}&side=${p.side}&lev=${p.lev}&usd={usd}`, parameters: [usdParam] },
       ]
     : [
-        { type: "transaction", label: `Long ${sym} if YES · $50`, href: `${base}&world=yes&side=long&usd=50&lev=${p.lev}` },
-        { type: "transaction", label: `Short ${sym} if NO · $50`, href: `${base}&world=no&side=short&usd=50&lev=${p.lev}` },
+        { type: "transaction", label: `Long ${sym} if YES, $50`, href: `${base}&world=yes&side=long&usd=50&lev=${p.lev}` },
+        { type: "transaction", label: `Short ${sym} if NO, $50`, href: `${base}&world=no&side=short&usd=50&lev=${p.lev}` },
         {
           type: "transaction",
           label: "Trade",

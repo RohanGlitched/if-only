@@ -73,30 +73,35 @@ export function ResolvingPanel({ ev, className = "" }: { ev: EventAccount; class
       <p className="text-ink-2">
         {ev.kind === "oracle" ? (
           <>
-            Waiting for the first Pyth price after <WhenSec ts={ev.resolveTs} className="text-ink" /> to land on chain.{late ? "" : ` ${resolveTimingLine()}`}
+            {late ? (
+              <>Waiting for the first Pyth price after <WhenSec ts={ev.resolveTs} className="text-ink" />.</>
+            ) : (
+              <Term tip={resolveTimingLine()}>
+                Waiting for the first Pyth price after <WhenSec ts={ev.resolveTs} className="text-ink" />
+              </Term>
+            )}
           </>
         ) : (
-          <>Waiting for the resolver to post the outcome on chain.</>
+          <>Waiting for the resolver to post the outcome.</>
         )}
       </p>
       {first && sym && side && (
         <p className="num text-ink-2">
-          First sampled price after the time: <span className="text-ink">{sym} {usd(first.price)}</span> at <WhenSec ts={first.ts} />, on the{" "}
-          <span className={side === "YES" ? "text-yes" : "text-no-ink"}>{side}</span> side.
+          First price after: <span className="text-ink">{sym} {usd(first.price)}</span> at <WhenSec ts={first.ts} />,{" "}
+          <span className={side === "YES" ? "text-yes" : "text-no-ink"}>{side}</span> side
         </p>
       )}
       {ev.kind === "oracle" && (
         <p className={`num text-xs ${late ? "text-ink-2" : "text-ink-3"}`}>
           {late && r.fallbackTs > now ? (
             <>
-              No Pyth update has landed yet, so the program&apos;s fallback resolves it from its sampled price history at <WhenSec ts={r.fallbackTs} />, in{" "}
-              {elapsed(r.fallbackTs - now)}.
+              No Pyth update yet. The fallback resolves from sampled history at <WhenSec ts={r.fallbackTs} />, in {elapsed(r.fallbackTs - now)}.
             </>
           ) : late ? (
-            <>The fallback is open: the keeper resolves it from the program&apos;s sampled price history in the next few seconds.</>
+            <>Fallback open: the keeper resolves from sampled history within seconds.</>
           ) : (
             <>
-              If no price lands, the program resolves from its sampled history from <WhenSec ts={r.fallbackTs} />.
+              If none lands, sampled history decides from <WhenSec ts={r.fallbackTs} />.
             </>
           )}
         </p>

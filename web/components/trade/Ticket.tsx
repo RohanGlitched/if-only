@@ -204,7 +204,7 @@ function Balances({ view, acct, av, world }: TicketProps) {
       )}
       {account.address && !loading && usdc < 1 && !(acct && (acct.bal[0] > 0 || acct.bal[1] > 0)) && (
         <div className="col-span-3 mt-1 flex items-center justify-between rounded-[8px] bg-raised px-3 py-2 text-xs text-ink-2">
-          <span>You have no practice USDC yet.</span>
+          <span>No practice USDC yet.</span>
           <button
             type="button"
             className="inline-flex items-center gap-1.5 font-medium text-ink hover:underline disabled:opacity-60"
@@ -249,11 +249,9 @@ function FundingGate({ usdNeeded, needsAccount, children }: { usdNeeded: number;
         <Button size="lg" loading={busy === "faucet"} disabled={cooldown > 0} onClick={() => faucet("Sending 1,000 practice USDC…", "Added 1,000 practice USDC")}>
           {cooldown > 0 ? `Get practice USDC in ${waitClock(cooldown)}` : "Get 1,000 practice USDC"}
         </Button>
-        <p className="num text-xs leading-[18px] text-ink-2">
-          This needs {usd(usdNeeded, 2)} of practice USDC and the wallet has {usd(usdc, 2)}.{" "}
-          {cooldown > 0
-            ? `The practice faucet's limit for this network is used up for now; it opens again in ${Math.max(1, Math.ceil(cooldown / 60))} min.`
-            : "Practice USDC is free; each wallet can ask once every 30 minutes."}
+        <p className="num text-xs leading-[18px] text-ink-3">
+          Needs {usd(usdNeeded, 2)}, wallet has {usd(usdc, 2)}.{" "}
+          {cooldown > 0 ? `The faucet reopens in ${Math.max(1, Math.ceil(cooldown / 60))} min.` : "Free, once every 30 minutes per wallet."}
         </p>
       </div>
     );
@@ -264,9 +262,9 @@ function FundingGate({ usdNeeded, needsAccount, children }: { usdNeeded: number;
         <Button size="lg" loading={busy === "faucet"} onClick={() => faucet("Asking for devnet SOL for account rent…", "Sent devnet SOL for account rent")}>
           Add devnet SOL for account rent
         </Button>
-        <p className="num text-xs leading-[18px] text-ink-2">
-          Your first trade in an event opens an account for it, which holds about {(WORLD_ACCOUNT_RENT_LAMPORTS / 1e9).toFixed(4)} devnet SOL as rent. This wallet
-          has {((rent.lamports ?? 0) / 1e9).toFixed(4)} SOL. Our faucet sends the rent once per wallet; you can also get devnet SOL from{" "}
+        <p className="num text-xs leading-[18px] text-ink-3">
+          <Term tip="Your first trade in an event opens an account for it, which holds this much devnet SOL as rent. Our faucet sends it once per wallet.">Account rent</Term> about{" "}
+          {(WORLD_ACCOUNT_RENT_LAMPORTS / 1e9).toFixed(4)} SOL, wallet has {((rent.lamports ?? 0) / 1e9).toFixed(4)}. Or use{" "}
           <a href="https://faucet.solana.com" target="_blank" rel="noreferrer" className="link">
             faucet.solana.com
           </a>
@@ -286,8 +284,7 @@ function ClosedNote({ view }: { view: EventView }) {
     <div className="flex flex-col gap-2 rounded-[10px] border border-line bg-raised px-3.5 py-3 text-sm" role="status">
       <div className="font-medium text-ink">Trading closed</div>
       <p className="text-ink-2">
-        The worlds stopped trading at <When ts={ev.closeTs} withDate={false} />. This event resolves in <span className="num text-ink">{countdown(ev.resolveTs - now)}</span>, then
-        the world that happened lands in Reality.
+        Stopped at <When ts={ev.closeTs} withDate={false} />. Resolves in <span className="num text-ink">{countdown(ev.resolveTs - now)}</span>, then the winning world lands in Reality.
       </p>
     </div>
   );
@@ -426,9 +423,9 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
       : tooSmall
       ? "Enter the margin to use."
       : preview?.capBreak
-        ? "That size would push this world's price more than 15% from spot. Lower the size or leverage."
+        ? "Moves this world's price over 15% from spot. Lower the size or leverage."
         : notional > 0 && notional < 1
-          ? "The smallest trade is $1 of notional. Raise the margin or leverage."
+          ? "The smallest trade is $1 of notional."
           : null;
 
   // After a fill the ticket says so first, instead of offering the next split straight away.
@@ -508,7 +505,6 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
               );
             })}
           </div>
-          {!isReality && <p className="mt-1.5 text-xs text-ink-3">Prices in the {WNAME[w]} world</p>}
         </div>
       )}
 
@@ -584,19 +580,19 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
         <Row
           label={
             <Term
-              tip={`What your ${isReality ? "margin" : `${WNAME[w]}$`} In use rises by: ${isReality ? 5 : 10}% of the size at the oracle price, the price impact of closing it and the fee, plus any loss at the oracle price when this world trades away from spot. The rest of your margin stays Free as a buffer.`}
+              tip={`What your ${isReality ? "margin" : `${WNAME[w]}$`} In use rises by: ${isReality ? 5 : 10}% of the size valued at the price you would close at, plus the closing impact and the fee, plus any loss at the oracle price when this world trades away from spot. So it can differ from margin ÷ leverage${preNeeded > 0.005 ? ", and your open positions here share this balance" : ""}. The rest of your margin stays Free as a buffer.${
+                post && !isReality && Math.abs(mv?.worlds[w].premium ?? 0) >= 0.03
+                  ? ` ${WNAME[w]}-world ${mv?.symbol} trades ${Math.abs((mv?.worlds[w].premium ?? 0) * 100).toFixed(1)}% ${(mv?.worlds[w].premium ?? 0) > 0 ? "above" : "below"} today's price.`
+                  : ""
+              }`}
             >
               In use rises by
             </Term>
           }
           value={split && post ? <span className={acct && post.free < 0 && !reduces && preNeeded <= 0.005 ? "text-down" : ""}>{usd(split.thisTrade, 2)}</span> : "—"}
         />
-        {split && post && size !== 0 && !reduces && Math.abs(margin - split.thisTrade) >= 0.01 && (
-          <p className="num pb-1 text-xs leading-[18px] text-ink-3" data-margin-why>
-            {split.thisTrade < margin
-              ? `Of the ${usd(margin, 2)} you set, ${usd(split.thisTrade, 2)} is locked now: ${isReality ? 5 : 10}% of the size valued at the price you would close at, plus impact and fee. The other ${usd(margin - split.thisTrade, 2)} stays Free as a buffer.`
-              : `In use rises by more than you set because margin is checked at the price you would close at${preNeeded > 0.005 ? ", and your open positions here share this balance" : ""}.`}
-          </p>
+        {split && post && size !== 0 && !reduces && split.thisTrade < margin - 0.01 && (
+          <Row label="Stays free as a buffer" value={<span className="text-ink-2">{usd(margin - split.thisTrade, 2)}</span>} />
         )}
         {post && preNeeded > 0.005 && (
           <Row
@@ -608,25 +604,19 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
             value={<span className={acct && post.free < 0 && !reduces ? "text-down" : ""}>{usd(split?.worldTotal ?? 0, 2)}</span>}
           />
         )}
-        {post && Math.abs(mv?.worlds[w].premium ?? 0) >= 0.03 && !isReality && (
-          <p className="num pt-1 text-xs leading-[18px] text-ink-3">
-            {WNAME[w]}-world {mv?.symbol} trades {Math.abs((mv?.worlds[w].premium ?? 0) * 100).toFixed(1)}% {(mv?.worlds[w].premium ?? 0) > 0 ? "above" : "below"} today&apos;s price. Margin is
-            checked at the price you would close at, so it can differ from margin ÷ leverage.
-          </p>
-        )}
         <Row
           label={<Term tip={isReality ? "If the price reaches this level, the position is closed to protect the vault. Margin is shared across your Reality positions." : `The ${mv?.symbol ?? "oracle"} spot price (Pyth) at which this position is closed. The program values it on the ${WNAME[w]} world's curve at its 10-minute average premium, so a brief spike does not trigger it. Margin is shared across your positions in this world (cross-margined over your ${WNAME[w]}$ balance), so this can differ from what the leverage alone suggests.`}>Liquidation price</Term>}
           value={liq && liq.kind !== "none" ? <span className="text-down">{liqText(liq)}</span> : liqText(liq)}
         />
         {fund > 0 && liq && (
-          <p className="num pt-0.5 text-xs leading-[18px] text-ink-3">
-            Counts the {usd(fund, 0)} the {isReality ? "deposit" : "split"} below adds{acct && acct.bal[w] > 0.005 ? `, on top of your ${usd(acct.bal[w], 2)} ${isReality ? "margin" : `${WNAME[w]}$`}` : ""}.
+          <p className="num pt-0.5 text-right text-xs text-ink-3">
+            With the {usd(fund, 0)} {isReality ? "deposit" : "split"} below{acct && acct.bal[w] > 0.005 ? ` and your ${usd(acct.bal[w], 2)} ${isReality ? "margin" : `${WNAME[w]}$`}` : ""}
           </p>
         )}
       </div>
 
       {!isReality && preview && (
-        <OutcomePreview view={view} world={w} side={side} size={size} entry={preview.fill} liq={liq} symbol={mv?.symbol ?? ""} acct={acct} />
+        <OutcomePreview world={w} side={side} size={size} entry={preview.fill} acct={acct} />
       )}
 
       <StickyCta>
@@ -640,8 +630,8 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
           </div>
           <p className="num text-xs leading-[18px] text-ink-2">
             {opened.side === "long" ? "Long" : "Short"} {qty(Math.abs(opened.size), 4)} {opened.symbol}
-            {isReality ? "" : ` in the ${WNAME[opened.world]} world`} at {usd(opened.fill)}
-            {opened.fee !== null ? `, fee ${usd(opened.fee, 2)}` : ""}. It is in your positions{isReality ? "" : ` under ${WNAME[opened.world]} world`}.
+            {isReality ? "" : ` in ${WNAME[opened.world]}`} at {usd(opened.fill)}
+            {opened.fee !== null ? `, fee ${usd(opened.fee, 2)}` : ""}
           </p>
           <Button size="md" variant="secondary" onClick={() => setOpened(null)}>
             New trade
@@ -656,9 +646,8 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
           <Button size="lg" disabled>
             {mv?.symbol} price is updating
           </Button>
-          <p className="text-xs leading-[18px] text-ink-2" role="status">
-            {mv?.symbol} price is updating, so new positions in {mv?.symbol} are paused for a moment. Closing and reducing still work.
-            {freshIdx !== marketIdx ? " Its price feed is fresh in another market of this event." : " Try again shortly."}
+          <p className="text-xs leading-[18px] text-ink-3" role="status">
+            New {mv?.symbol} positions pause for a moment. Closing and reducing still work.
           </p>
           {freshIdx !== marketIdx && view.markets[freshIdx] && (
             <Button size="md" variant="secondary" onClick={() => onMarket(freshIdx)} data-trade-instead>
@@ -682,10 +671,8 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
           >
             {isReality ? `Deposit $${splitAmt}` : `Split $${splitAmt}`}
           </Button>
-          <p className="text-xs text-ink-2">
-            {isReality
-              ? "Deposit USDC as margin first. You can withdraw what positions do not use at any time."
-              : `You need ${WNAME[w]}$ for margin in this world. Splitting gives you the same amount of YES$ and NO$, so your other world is funded too.`}
+          <p className="text-xs text-ink-3">
+            {isReality ? "Margin first. Withdraw what positions don't use any time." : `Margin here is ${WNAME[w]}$. A split funds both worlds at once.`}
           </p>
         </div>
         </FundingGate>
@@ -747,22 +734,16 @@ function ShareBlink({ eventId, world, side, marketIdx }: { eventId: number; worl
 
 /** A tiny two-branch fork: where this position ends up in each world. */
 function OutcomePreview({
-  view,
   world,
   side,
   size,
   entry,
-  liq,
-  symbol,
   acct,
 }: {
-  view: EventView;
   world: World;
   side: Side;
   size: number;
   entry: number;
-  liq: TicketLiq | null;
-  symbol: string;
   acct: WorldAccount | null;
 }) {
   const move = 0.05;
@@ -773,9 +754,6 @@ function OutcomePreview({
   const sel = (w: World) => w === world;
   return (
     <div className="rounded-[10px] border border-line" aria-label="Outcome preview">
-      <div className="flex items-center justify-between border-b border-line px-3 py-2 text-xs text-ink-2">
-        <span>What happens to this trade</span>
-      </div>
       <div className="grid grid-cols-[44px_1fr]">
         <svg viewBox="0 0 44 104" className="h-full w-[44px]" aria-hidden="true" preserveAspectRatio="none">
           <path d="M4 52 H14" stroke="var(--ink-3)" strokeWidth="1.5" strokeLinecap="round" fill="none" />
@@ -802,27 +780,18 @@ function OutcomePreview({
             >
               <div className={`font-medium ${w === 0 ? "text-yes" : "text-no"}`}>If {WNAME[w]} happens</div>
               {sel(w) ? (
-                <div className="num mt-0.5 leading-[18px] text-ink">
-                  Lands as a {side} of {qty(Math.abs(size), 3)} {symbol} at {usd(entry)}.{" "}
-                  <span className="text-up">{signedUsd(gain, 2)}</span> if {symbol} moves 5% your way
-                  {liq?.kind === "spot" ? (
-                    <>
-                      , liquidated if {symbol} reaches <span className="text-down">{usd(liq.price)}</span>.
-                    </>
-                  ) : liq?.kind === "world" ? (
-                    <>
-                      , liquidated if the {WNAME[w]}-world price reaches <span className="text-down">{usd(liq.price)}</span>.
-                    </>
-                  ) : liq?.kind === "none" ? (
-                    ", with no liquidation price at this size."
-                  ) : (
-                    "."
-                  )}
+                <div className="num mt-0.5 flex flex-wrap items-baseline justify-between gap-x-3 leading-[18px]">
+                  <span className="text-ink">
+                    Lands {side} at {usd(entry)}
+                  </span>
+                  <span className="text-ink-3">
+                    <span className="text-up">{signedUsd(gain, 2)}</span> on a 5% move
+                  </span>
                 </div>
               ) : (
-                <div className="mt-0.5 leading-[18px] text-ink-2">
-                  This position is voided.{" "}
-                  {otherBal > 0 ? <span className="num">Your {usd(otherBal, 2)} {WNAME[w]}$ redeem 1:1.</span> : `Your ${WNAME[w]}$ redeem 1:1.`}
+                <div className="num mt-0.5 flex flex-wrap items-baseline justify-between gap-x-3 leading-[18px] text-ink-2">
+                  <span>Void</span>
+                  <span className="text-ink-3">{otherBal > 0 ? `${usd(otherBal, 2)} ${WNAME[w]}$ redeem 1:1` : `${WNAME[w]}$ redeem 1:1`}</span>
                 </div>
               )}
             </div>
@@ -977,21 +946,21 @@ function SplitForm({ view, acct, av }: TicketProps) {
             <div className="text-yes">{mode === "split" ? "You get" : "You give"}</div>
             <div className="num mt-0.5 text-sm font-medium text-ink">{usd(v, 2)} YES$</div>
           </div>
-          <span className="text-ink-3">and</span>
+          <span className="text-ink-3" aria-label="and">+</span>
           <div className="rounded-[8px] bg-no-tint px-3 py-2">
             <div className="text-no-ink">{mode === "split" ? "You get" : "You give"}</div>
             <div className="num mt-0.5 text-sm font-medium text-ink">{usd(v, 2)} NO$</div>
           </div>
         </div>
       )}
-      <p className="text-xs leading-[18px] text-ink-2">
+      <p className="text-xs leading-[18px] text-ink-3">
         {resolvedEv
-          ? `${WNAME[winner]} happened, so each ${WNAME[winner]}$ is worth one dollar. Withdraw them as USDC, or let them land in Reality.`
+          ? `Each ${WNAME[winner]}$ is worth $1 now. Withdraw as USDC, or let them land in Reality.`
           : isReality
-            ? "Margin for plain perps. Withdraw what your positions do not use at any time."
+            ? "Margin for plain perps. Withdraw what positions don't use any time."
             : mode === "split"
-              ? "Each dollar becomes one YES$ and one NO$. Only one world will happen, so the same dollar is margin in both worlds at once."
-              : "One YES$ plus one NO$ always make one dollar. Merge them back into USDC at any time, free."}
+              ? "Only one world happens, so the same dollar is margin in both."
+              : "1 YES$ + 1 NO$ = $1. Free, any time."}
       </p>
       <StickyCta>
       {!account.address ? (
@@ -1014,11 +983,11 @@ function SplitForm({ view, acct, av }: TicketProps) {
       {over && v > 0 && mode === "merge" && <p className="text-xs text-ink-2">{mergeWhy}</p>}
       {staleSym && !over && (
         <p className="text-xs leading-[18px] text-ink-2" role="status">
-          {staleSym} price is updating. With positions open here, {isReality ? "withdrawing" : "merging"} waits for a fresh price. Try again shortly.
+          {staleSym} price is updating; with positions open, {isReality ? "withdrawing" : "merging"} waits a moment.
         </p>
       )}
       </StickyCta>
-      {acct && !isReality && <p className="num text-xs text-ink-3">Total split in this event: {usd(ev.totalSplit, 0)}</p>}
+      {acct && !isReality && <p className="num text-xs text-ink-3">Split in this event {usd(ev.totalSplit, 0)}</p>}
     </div>
   );
 }
@@ -1114,7 +1083,7 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
               <span>{usd(v, 2)} USDC</span>
             ) : (
               <span>
-                {usd(v, 2)} {WNAME[payW]}$ <span className="text-ink-3">· worth {usd(payValue, 2)} now</span>
+                {usd(v, 2)} {WNAME[payW]}$ <span className="ml-1 text-ink-3">worth {usd(payValue, 2)}</span>
               </span>
             )
           }
@@ -1124,7 +1093,7 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
           value={
             q ? (
               <span>
-                {usd(shares, 2)} {WNAME[world]}$ <span className="font-normal text-ink-3">· worth {usd(getValue, 2)} now</span>
+                {usd(shares, 2)} {WNAME[world]}$ <span className="ml-1 font-normal text-ink-3">worth {usd(getValue, 2)}</span>
               </span>
             ) : (
               "—"
@@ -1161,37 +1130,24 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
         />
       </div>
       {q && (
-        <div className="rounded-[10px] border border-line text-xs" aria-label="What you get">
-          <div className="border-b border-line px-3 py-2 text-ink-2">What you get</div>
+        <div className="rounded-[10px] border border-line text-xs" aria-label="Payout in each world">
           <div className={`flex items-baseline justify-between gap-3 px-3 py-2 ${world === 0 ? "bg-yes-tint" : "bg-no-tint"}`}>
             <span className={world === 0 ? "font-medium text-yes" : "font-medium text-no-ink"}>If {WNAME[world]} happens</span>
-            <span className="num text-ink">
-              you get <span className="font-medium">{usd(shares, 2)}</span>
-            </span>
+            <span className="num text-sm font-medium text-ink">{usd(shares, 2)}</span>
           </div>
           <div className="flex items-baseline justify-between gap-3 border-t border-line px-3 py-2">
             <span className="font-medium text-ink-2">If {WNAME[payW]} happens</span>
-            <span className="num text-right text-ink-2">
-              {bm ? <>$0. The {usd(v, 2)} USDC you paid is gone</> : <>$0. The {WNAME[payW]}$ you paid, worth {usd(payValue, 2)} now, is gone</>}
-            </span>
+            <span className="num text-sm text-ink-3">$0</span>
           </div>
         </div>
       )}
-      <p className="num text-xs leading-[18px] text-ink-2">
+      <p className="num text-xs leading-[18px] text-ink-3">
         {v > 0 && q && bm ? (
           <>
-            One transaction: it splits {usd(v, 2)} USDC into {usd(v, 2)} YES$ and {usd(v, 2)} NO$, then swaps the {usd(v, 2)} {WNAME[payW]}$ for {usd(q.out, 2)} {WNAME[world]}$. You get{" "}
-            {usd(shares, 2)} {WNAME[world]}$, which pay {usd(shares, 2)} if {WNAME[world]} happens and $0 if not.
-          </>
-        ) : v > 0 && q ? (
-          <>
-            Your {usd(v, 2)} {WNAME[payW]}$ are worth about {usd(payValue, 2)} at today&apos;s odds ({WNAME[payW]} at {cents(payW === 0 ? pNow : 1 - pNow)}). They buy{" "}
-            {usd(q.out, 2)} {WNAME[world]}$, which pay {usd(q.out, 2)} if {WNAME[world]} happens and are also margin in the {WNAME[world]} world.
+            One transaction: split {usd(v, 2)} USDC, swap the {WNAME[payW]}$ half for {usd(q.out, 2)} {WNAME[world]}$.
           </>
         ) : (
-          <>
-            You trade {WNAME[payW]}$ for {WNAME[world]}$, so this is a bet on {WNAME[world]}. The {WNAME[world]}$ you get are also margin in the {WNAME[world]} world.
-          </>
+          <>{WNAME[world]}$ are also margin in the {WNAME[world]} world.</>
         )}
       </p>
       <StickyCta>
@@ -1252,18 +1208,22 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
       )}
       </StickyCta>
       {over && v > 0 && (
-        <p className="text-xs text-ink-2">
-          You hold {usd(have, 2)} {WNAME[payW]}$, so this bets straight from USDC.
+        <p className="num text-xs text-ink-3">
+          Paying in USDC: you hold {usd(have, 2)} {WNAME[payW]}$.
         </p>
       )}
       {closed ? (
         <p className="text-xs text-ink-2">
-          Odds trading stopped at <When ts={cutoff} />
-          {ev.kind === "oracle" ? ", in the last stretch before resolution, when the pool lags the price feed the most." : "."}
+          {ev.kind === "oracle" ? (
+            <Term tip="Price events stop odds swaps in the last stretch before resolution, when the pool lags the price feed the most.">Odds trading stopped</Term>
+          ) : (
+            "Odds trading stopped"
+          )}{" "}
+          at <When ts={cutoff} />.
         </p>
       ) : cutoff < ev.closeTs ? (
         <p className="text-xs text-ink-3">
-          Odds trading stops at <When ts={cutoff} />, before the worlds close.
+          Odds trading stops at <When ts={cutoff} />, before the worlds.
         </p>
       ) : null}
     </div>
@@ -1288,9 +1248,15 @@ function ResolvedNote({ view, acct }: TicketProps) {
   const ownerWindowLeft = landWindow(ev).opensToAll - now;
   return (
     <div className="flex flex-col gap-3 text-sm">
-      <p className="text-ink-2">
-        This event resolved <span className={w === 0 ? "text-yes" : "text-no-ink"}>{WNAME[w]}</span>. The {WNAME[w === 0 ? 1 : 0]} world is void; {WNAME[w]}$ redeem 1:1 and {WNAME[w]}-world positions land in Reality at their entry prices.
-      </p>
+      <div>
+        <div className="font-medium text-ink">
+          Resolved <span className={w === 0 ? "text-yes" : "text-no-ink"}>{WNAME[w]}</span>
+          <span className="font-normal text-ink-3">, {WNAME[w === 0 ? 1 : 0]} world void</span>
+        </div>
+        <p className="mt-1 text-xs text-ink-2">
+          {WNAME[w]}$ redeem 1:1; positions land in Reality at their entry prices.
+        </p>
+      </div>
       {has ? (
         <>
           <Button
@@ -1301,13 +1267,11 @@ function ResolvedNote({ view, acct }: TicketProps) {
             Land now
           </Button>
           <p className="text-xs leading-[18px] text-ink-3">
-            {ownerWindowLeft > 0
-              ? `For the next ${countdown(ownerWindowLeft)} only you can land this account. After that the keeper lands it for you automatically.`
-              : "The keeper lands accounts automatically. Landing now just does it straight away."}
+            {ownerWindowLeft > 0 ? `Only you can land it for ${countdown(ownerWindowLeft)}, then the keeper does it for you.` : "The keeper lands it automatically; this does it now."}
           </p>
         </>
       ) : (
-        <p className="text-xs text-ink-3">{acct?.landed ? "This account has landed: positions moved to Reality, and dollars with no positions were paid to your wallet." : "You have nothing to land in this event."}</p>
+        <p className="text-xs text-ink-3">{acct?.landed ? "Landed: positions moved to Reality, unused dollars paid to your wallet." : "Nothing to land in this event."}</p>
       )}
     </div>
   );

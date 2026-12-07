@@ -148,7 +148,7 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
     async (href: string, label: string) => {
       if (!acct.address || !acct.signTransaction) {
         pendingHref.current = href;
-        setNote("Pick a wallet below first: the practice wallet takes one tap and needs no SOL. Your trade starts as soon as it is ready.");
+        setNote("Pick a wallet below first. The practice wallet takes one tap, and your trade starts when it is ready.");
         return;
       }
       setNote(null);
@@ -235,11 +235,9 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
       </div>
 
       <div className="p-5 md:p-6">
-        <div className="flex items-center gap-2 text-xs text-ink-3">
+        <div className="flex items-center gap-4 text-xs text-ink-3">
           <span className="text-ink-2">ifonlymarkets.xyz</span>
-          <span aria-hidden="true">·</span>
           <span>Solana Action</span>
-          <span aria-hidden="true">·</span>
           <span className="inline-flex items-center gap-1.5">
             <span className="live-dot" aria-hidden="true" />
             devnet
@@ -290,7 +288,7 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
             </>
           ) : (
             <>
-              <span className="text-ink-2">No SOL needed: our relayer pays the fee.</span>
+              <span className="text-ink-2">No SOL needed. The relayer pays the fee.</span>
               <span className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -390,7 +388,7 @@ function ParamForm({ action, disabled, onRun }: { action: LinkedAction; disabled
           ),
         )}
         <button type="submit" disabled={disabled} className={`${BTN} ${TONE_CLS[btnTone]}`}>
-          {action.label === "Trade" && values.world && values.side ? `${values.side === "short" ? "Short" : "Long"} if ${values.world === "no" ? "NO" : "YES"}${values.usd ? ` · $${values.usd}` : ""}` : action.label}
+          {action.label === "Trade" && values.world && values.side ? `${values.side === "short" ? "Short" : "Long"} if ${values.world === "no" ? "NO" : "YES"}${values.usd ? `, $${values.usd}` : ""}` : action.label}
         </button>
         {err ? <p className="text-sm text-ink-2">{err}</p> : null}
       </div>

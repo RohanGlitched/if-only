@@ -79,7 +79,7 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
           </span>
         ) : resolving ? (
           <span className="num text-ink">
-            Resolving <span className="text-ink-2">· {elapsed(resolving.since)} since the deadline</span>
+            Resolving <span className="text-ink-2">{elapsed(resolving.since)} past the deadline</span>
           </span>
         ) : phase === "closed" ? (
           <span className="num">
@@ -101,7 +101,7 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
           <ResolvingPanel ev={ev} className="mt-4 max-w-[640px]" />
           {view.pAmm != null && ev.pool && (
             <p className="num mt-2 text-xs text-ink-3">
-              The odds pool closed at {odds(view.pAmm)} YES. Live model odds are hidden after the deadline: the outcome now depends only on the price at the time.
+              <Term tip="Live model odds are hidden after the deadline: the outcome now depends only on the price at the time.">Odds pool closed at {odds(view.pAmm)} YES</Term>
             </p>
           )}
         </>
@@ -185,7 +185,9 @@ function OpenFacts({ view, model, marketIdx }: { view: EventView; model: ModelDo
         </p>
       ) : !r.frozen && r.pool !== null && r.model !== null && Math.abs(r.pool - r.model) > 0.05 ? (
         <p className="num mt-2 text-xs text-ink-2" role="status">
-          The pool is at {odds(r.pool)} and the model at {odds(r.model)}: the pool is catching up to the model, as the house market makers trade toward it. Swaps fill at the pool&apos;s odds.
+          <Term tip="The pool is catching up to the model, as the house market makers trade toward it. Swaps fill at the pool's odds.">
+            Pool {odds(r.pool)}, model {odds(r.model)}
+          </Term>
         </p>
       ) : null}
     </>
@@ -247,11 +249,11 @@ function ImpactFact({ imp, model, resolveTs, now }: { imp: ImpactReading; model?
             <span className="text-no-ink">{usd(imp.prices.no, dp)}</span> <span className="font-normal text-ink-2">if NO</span>{" "}
             <span className="font-normal text-ink-3">(today {usd(imp.prices.spot, dp)})</span>
             {verdict && (
-              <Term tip={[verdict.long, verdict.basis].filter(Boolean).join(" ")} className="mt-0.5 block w-fit text-xs font-normal">
-                <span className={verdict.reliable ? "text-ink-2" : "text-ink-3"}>
-                  Event study: {verdict.value}
-                  {verdict.reliable ? "" : ". The traded gap is where the house quotes, not a measured effect"}
-                </span>
+              <Term
+                tip={[verdict.long, verdict.basis, verdict.reliable ? "" : "The traded gap is where the house quotes, not a measured effect."].filter(Boolean).join(" ")}
+                className="mt-0.5 block w-fit text-xs font-normal"
+              >
+                <span className={verdict.reliable ? "text-ink-2" : "text-ink-3"}>Event study: {verdict.value}</span>
               </Term>
             )}
           </span>
@@ -377,7 +379,7 @@ function ResolvedFacts({ view }: { view: EventView }) {
   const px = price ?? ev.resolvedPrice ?? null;
   const pathLine =
     path === 2
-      ? `No stored price straddled the time, so 5 minutes after it the program resolved from its sampled price history${px ? `, ${usd(px)}` : ""}.`
+      ? `Resolved from the program's sampled price history, 5 minutes after the time${px ? `, ${usd(px)}` : ""}.`
       : path !== null
         ? resolutionPathLine({ path: PATH_KEY[path] ?? null, publish_time: null, resolved_price: px })
         : null;
@@ -416,8 +418,9 @@ function ResolvedFacts({ view }: { view: EventView }) {
     <p className="num mt-2 min-h-[36px] text-xs leading-[18px] text-ink-2 sm:min-h-[18px]">{pathLine ?? " "}</p>
     {ev.kind === "oracle" && sym && (
       <p className="num mt-1 text-xs leading-[18px] text-ink-3">
-        Settled on Pyth&apos;s {sym}/USD price{px ? ` (${usd(px)})` : ""}. The chart&apos;s history is Binance {sym}/USDT, which usually prints about 0.05% to 0.15% above USD, so a
-        price close to the threshold can sit on the other side there.
+        <Term tip={`The chart's history is Binance ${sym}/USDT, which usually prints about 0.05% to 0.15% above USD, so a price close to the threshold can sit on the other side there.`}>
+          Settled on Pyth {sym}/USD{px ? `, ${usd(px)}` : ""}
+        </Term>
       </p>
     )}
     </>

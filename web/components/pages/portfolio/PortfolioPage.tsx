@@ -104,7 +104,7 @@ export function PortfolioPage() {
   if (!acct.address) {
     return (
       <PageShell>
-        <PageHeader title="Portfolio" lede="Your dollars and positions in every world, and what lands in Reality." />
+        <PageHeader title="Portfolio" lede="Every world you hold, and what lands in Reality." />
         <div className="relative mt-12 overflow-hidden rounded-[12px] border border-line px-6 py-16 text-center md:py-24">
           <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1/2" style={worldLight(0)} />
           <span aria-hidden="true" className="absolute inset-y-0 right-0 w-1/2" style={worldLight(1)} />
@@ -116,7 +116,7 @@ export function PortfolioPage() {
           </svg>
           <h2 className="display mt-6 text-[25px] text-ink md:text-[31px]">Connect to see your portfolio</h2>
           <p className="mx-auto mt-3 max-w-[460px] text-sm text-ink-2 md:text-base">
-            The practice wallet takes one click and needs no install. It comes with 1,000 practice USDC, and fees are paid for you.
+            One click, no install. 1,000 practice USDC, and fees paid for you.
           </p>
           <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
             <Button size="lg" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>
@@ -139,7 +139,7 @@ export function PortfolioPage() {
     <PageShell>
       <PageHeader
         title="Portfolio"
-        lede="Your dollars and positions in every world. When an event resolves, the world that happened lands here in Reality."
+        lede="Every world you hold. The one that happens lands in Reality."
         aside={
           <div className="inline-flex items-center gap-3 rounded-full border border-line bg-[color:color-mix(in_srgb,var(--surface)_70%,transparent)] py-1.5 pr-4 pl-1.5">
             <span aria-hidden="true" className="h-7 w-7 rounded-full" style={{ background: "conic-gradient(from 180deg, var(--yes), var(--no), var(--yes))" }} />
@@ -161,7 +161,7 @@ export function PortfolioPage() {
       />
       <PreviewNote />
 
-      <Section id="worlds" title="Events you are in" lede="Each event shows both worlds side by side. Only one of them will happen.">
+      <Section id="worlds" title="Events you are in" lede="Both worlds side by side. Only one will happen.">
         {loading ? (
           <Surface>
             <TableSkeleton rows={4} />
@@ -170,7 +170,7 @@ export function PortfolioPage() {
           <Surface>
             <EmptyState
               title="You are not in any event yet"
-              body={usdc > 0 ? "Split practice USDC into an event to get one dollar in each world, then trade in the world you expect." : "Get practice USDC from the wallet menu, then split it into an event."}
+              body={usdc > 0 ? "Split USDC into an event, then trade the world you expect." : "Get practice USDC from the wallet menu, then split it into an event."}
               action={<ButtonLink href="/events">Browse events</ButtonLink>}
             />
           </Surface>
@@ -189,13 +189,13 @@ export function PortfolioPage() {
       <Section
         id="landed"
         title="Landed in Reality"
-        lede="Positions from worlds that happened, carried over at their original entry price, next to anything you trade on plain perps."
+        lede="Winning-world positions at their entry price, plus plain perps."
         aside={<ButtonLink href="/trade/0" variant="secondary" size="sm">Trade Reality</ButtonLink>}
       >
         <RealityBlock r={reality} loading={loading} />
       </Section>
 
-      <Section id="activity" title="Activity" lede={`Your trades, splits, swaps and landings, newest first. Times are ${localZone()}.`}>
+      <Section id="activity" title="Activity" lede={`Newest first, times in ${localZone()}.`}>
         <Activity owner={acct.address} mode={mode} />
       </Section>
     </PageShell>
@@ -355,7 +355,7 @@ function RealityBlock({ r, loading }: { r: { a: WorldAccount; v: EventView; av: 
       <Surface>
         <EmptyState
           title="Nothing has landed yet"
-          body="When an event you hold resolves, the winning world's dollars and positions move here at their entry prices. You can also trade Reality perps directly."
+          body="Winning-world dollars and positions arrive here, at entry, when an event resolves."
           action={<ButtonLink href="/trade/0" variant="secondary">Open Reality perps</ButtonLink>}
         />
       </Surface>
@@ -420,8 +420,8 @@ function Activity({ owner, mode }: { owner: string; mode: string }) {
             error
               ? error
               : mode === "mock"
-                ? "Preview trades are not indexed. With the devnet program connected, every trade, split and swap appears here with a link to Solana Explorer."
-                : "Every trade, split, swap and landing you make appears here with a link to Solana Explorer."
+                ? "Preview trades are not indexed. On devnet, each one appears here with an explorer link."
+                : "Each trade, split, swap and landing appears here with an explorer link."
           }
         />
       </Surface>
@@ -468,12 +468,12 @@ function Activity({ owner, mode }: { owner: string; mode: string }) {
 
 function Explainer() {
   return (
-    <Section id="how" title="What you will see here" lede="Your portfolio follows one dollar through both worlds.">
+    <Section id="how" title="One dollar, followed through both worlds">
       <ol className="grid border-y border-line md:grid-cols-3 max-md:[&>*+*]:border-t md:[&>*+*]:border-l [&>*]:border-line">
         {[
-          ["Split", "One practice USDC becomes one YES$ and one NO$. Both count as margin in their own world."],
-          ["Trade in a world", "Positions in each world sit side by side, each with its own equity, margin and liquidation price."],
-          ["Land", "When the event resolves, the world that happened moves into Reality at your entry prices. The other world is void."],
+          ["Split", "$1 becomes 1 YES$ + 1 NO$, margin in each world."],
+          ["Trade in a world", "Each world keeps its own equity, margin and liquidation price."],
+          ["Land", "The world that happens moves into Reality at entry. The other is void."],
         ].map(([t, b], i) => (
           <li key={t} className="py-6 md:px-8 md:py-8 md:first:pl-0">
             <span className="num flex h-7 w-7 items-center justify-center rounded-full border border-line-2 text-xs font-medium text-ink-2">{i + 1}</span>
@@ -493,7 +493,7 @@ function StartHere() {
     .sort((a, b) => b.volume - a.volume)
     .slice(0, 3);
   return (
-    <Section id="start" title="Good places to start" lede="The most traded open events right now." aside={<ButtonLink href="/events" variant="secondary" size="sm">All events</ButtonLink>}>
+    <Section id="start" title="Good places to start" lede="Most traded, open now." aside={<ButtonLink href="/events" variant="secondary" size="sm">All events</ButtonLink>}>
       {open.length === 0 ? (
         <div className="skeleton h-[180px] rounded-[12px]" />
       ) : (
@@ -555,7 +555,7 @@ function SplitPreview({ inline = false }: { inline?: boolean }) {
                 </div>
                 <div className="display-num mt-4 text-[39px] text-ink md:text-[49px]">100 {w === 0 ? "YES$" : "NO$"}</div>
                 <p className="num mt-2 text-sm text-ink-2">
-                  Margin in this world, where {m.symbol} trades at <span className="text-ink">{usd(mark)}</span>
+                  {m.symbol} <span className="text-ink">{usd(mark)}</span> here
                 </p>
               </div>
             </div>
@@ -563,13 +563,13 @@ function SplitPreview({ inline = false }: { inline?: boolean }) {
         })}
       </div>
       <figcaption className="border-t border-line px-5 py-3 text-xs text-ink-3 md:px-6">
-        Both balances exist at once. When the event resolves, the world that happened redeems 1:1 and the other is void.
+        Both exist at once. The world that happens redeems 1:1; the other is void.
       </figcaption>
     </figure>
   );
   if (inline) return <div className="mt-6">{body}</div>;
   return (
-    <Section id="split" title="One dollar, two worlds" lede="A split gives you a dollar in each world. Live odds and prices from the most traded open event.">
+    <Section id="split" title="One dollar, two worlds" lede="A dollar in each world, on the most traded open event.">
       {body}
     </Section>
   );

@@ -64,9 +64,9 @@ export async function generateMetadata({ params }: { params: Promise<{ eventId: 
 }
 
 const STEPS: { title: string; body: string }[] = [
-  { title: "Pick a world", body: "Each button is a trade in one world: long or short SOL, BTC or ETH that only counts if YES, or only if NO." },
-  { title: "Sign once", body: "One transaction splits your dollars into YES$ and NO$ and opens the position. A new wallet also gets 1,000 practice USDC in it." },
-  { title: "No SOL needed", body: "Our relayer is the fee payer and pays the account rent, so a wallet with 0 SOL can trade. The world that doesn't happen refunds you." },
+  { title: "Pick a world", body: "Long or short that only counts if YES, or only if NO." },
+  { title: "Sign once", body: "One transaction splits and opens. New wallets get 1,000 practice USDC." },
+  { title: "No SOL needed", body: "The relayer pays fee and rent. The world that doesn't happen refunds you." },
 ];
 
 export default async function BlinkPage({ params, searchParams }: { params: Promise<{ eventId: string }>; searchParams: Promise<Search> }) {
@@ -108,8 +108,7 @@ export default async function BlinkPage({ params, searchParams }: { params: Prom
           </div>
           <h1 className="display mt-6 text-[31px] leading-[1.1] text-pretty text-ink md:text-[39px]">Trade this event from one link.</h1>
           <p className="mt-4 max-w-[48ch] text-base text-pretty text-ink-2">
-            This is the If Only Blink, hosted on our own site. The card is drawn from the same Solana Action any Blink client reads, at{" "}
-            <span className="font-mono text-[13px] whitespace-nowrap text-ink">/api/actions/trade</span>, and you sign it here with the wallet you already use on If Only.
+            The same Solana Action any Blink client reads, at <span className="font-mono text-[13px] whitespace-nowrap text-ink">/api/actions/trade</span>, signed here with your If Only wallet.
           </p>
           <ol className="mt-8 hidden flex-col gap-5 border-t border-line pt-6 lg:flex">
             {STEPS.map((s, i) => (
@@ -145,7 +144,7 @@ export default async function BlinkPage({ params, searchParams }: { params: Prom
               ))}
             </ol>
             <p className="mt-8 text-xs leading-[18px] text-ink-3">
-              Practice dollars on Solana devnet. Positions open at the world&apos;s current price with the leverage shown on the button; you can close them on the trade page any time before the event.
+              Practice dollars on Solana devnet. Opens at the world&apos;s price with the button&apos;s leverage; close on the trade page any time before the event.
             </p>
           </div>
         </div>
