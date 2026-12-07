@@ -498,7 +498,14 @@ const flagshipNeeds = (live: Ev[]) =>
 async function flagshipAct(live: Ev[]): Promise<{ b: Bot; act: Act; e: Ev } | null> {
   const arb = bots.find((b) => b.p.style === "arb");
   if (!arb || (await conn.getBalance(arb.kp.publicKey)) < MIN_SOL + 3_000_000) return null;
-  for (const e of flagshipEvents(live)) {
+  // joins first (listed order), then the event whose branch premia are furthest from the model
+  const gapOf = (e: Ev) => Math.max(...models.get(Number(e.id))!.outputs.markets.flatMap((m) => [0, 1].map((w) => Math.abs(m.targetPremium[w] - m.premium[w]))));
+  const evsF = flagshipEvents(live);
+  const joined = new Map<bigint, boolean>();
+  for (const e of evsF) joined.set(e.id, !!(await acct(e.id, arb.kp.publicKey)));
+  evsF.sort((p, q) => Number(joined.get(p.id)) - Number(joined.get(q.id)) || gapOf(q) - gapOf(p));
+  for (const e of evsF) {
+    if (joined.get(e.id) && gapOf(e) < 0.004) continue;
     const a = await acct(e.id, arb.kp.publicKey);
     const act = a ? await tradeAct(arb, e, a, "arb") : await joinEvent(arb, e);
     if (act) return { b: arb, act, e };
