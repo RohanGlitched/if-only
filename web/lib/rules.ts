@@ -88,3 +88,22 @@ export function rulesFor(ev: EventAccount, pythAccount?: string, cluster = "devn
     links: ev.sourceUrl ? [{ label: "Resolution source", href: ev.sourceUrl }] : [],
   };
 }
+
+/** Short plain labels for each world of a manual (macro) event, for headlines and chart ends. */
+export interface WorldLabel {
+  /** chart end: "Fed hikes" */
+  short: string;
+  /** in a sentence: "the Fed hikes" */
+  long: string;
+}
+const MACRO_LABELS: { ids: number[]; match: RegExp; yes: WorldLabel; no: WorldLabel }[] = [
+  { ids: [8], match: /\b(Fed|FOMC)\b.*\b(raise|hike)/i, yes: { short: "Fed hikes", long: "the Fed hikes" }, no: { short: "Fed holds", long: "the Fed holds" } },
+  { ids: [], match: /\b(Fed|FOMC)\b.*\bcut/i, yes: { short: "Fed cuts", long: "the Fed cuts" }, no: { short: "No cut", long: "the Fed does not cut" } },
+  { ids: [9], match: /\bCPI\b/i, yes: { short: "CPI hot", long: "CPI runs hot" }, no: { short: "CPI cool", long: "CPI comes in cool" } },
+];
+
+/** World labels for a manual event, or null when none is written for it. */
+export function macroLabels(ev: Pick<EventAccount, "id" | "question">): { yes: WorldLabel; no: WorldLabel } | null {
+  const hit = MACRO_LABELS.find((m) => m.ids.includes(ev.id) && m.match.test(ev.question)) ?? MACRO_LABELS.find((m) => m.match.test(ev.question));
+  return hit ? { yes: hit.yes, no: hit.no } : null;
+}

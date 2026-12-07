@@ -6,7 +6,7 @@ import { LandingSection } from "./Section";
 import { CodeBlock } from "@/components/docs/Code";
 import { Button, Segmented } from "@/components/ui/primitives";
 import { useData } from "@/components/data/DataProvider";
-import { useOrigin } from "@/lib/copy";
+import { useOrigin } from "@/lib/useOrigin";
 import { SDK_PATH } from "@/lib/site";
 
 const ENDPOINTS = [

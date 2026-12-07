@@ -37,7 +37,7 @@ function fromLocalInput(v: string): number {
 function utc(ts: number): string {
   if (!Number.isFinite(ts)) return "—";
   const d = new Date(ts * 1000);
-  return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}, ${d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" })} UTC`;
+  return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}, ${d.toISOString().slice(11, 16)} UTC`;
 }
 
 const inputCls =

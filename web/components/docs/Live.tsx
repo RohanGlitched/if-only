@@ -5,7 +5,8 @@ import { useData } from "@/components/data/DataProvider";
 import { useFacts } from "@/components/landing/WhySolana";
 import { explorerAddr } from "@/components/ui/Toast";
 import { shortAddr } from "@/lib/format";
-import { stalenessText, useOrigin } from "@/lib/copy";
+import { stalenessText } from "@/lib/copy";
+import { useOrigin } from "@/lib/useOrigin";
 import { CodeBlock } from "./Code";
 
 /** A code sample with {origin} replaced by the site the reader is on. */

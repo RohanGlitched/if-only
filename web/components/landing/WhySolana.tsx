@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { LandingSection } from "./Section";
 import { useData } from "@/components/data/DataProvider";
-import { useOrigin } from "@/lib/copy";
+import { useOrigin } from "@/lib/useOrigin";
 
 export interface Facts {
   generated_at: number;

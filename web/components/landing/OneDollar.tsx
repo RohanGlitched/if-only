@@ -115,7 +115,12 @@ export function OneDollar() {
   const flag = useFlagship();
   const view = flag?.view ?? null;
   const symbol = view ? (view.markets[flag!.marketIdx]?.symbol ?? "SOL") : "SOL";
-  const phr = view ? worldPhrases(view.event) : { yesLong: "the Fed hikes", noLong: "the Fed holds" };
+  const w = view ? worldPhrases(view.event) : null;
+  const phr = w ? { yesLong: w.yesBare, noLong: w.noBare } : { yesLong: "the Fed hikes", noLong: "the Fed holds" };
+  const hm = view ? view.markets[flag!.marketIdx] : null;
+  // long in the world where the asset is priced higher, as in the hero
+  const yesHigher = hm ? hm.cYes >= hm.cNo : false;
+  const [upWorld, downWorld] = yesHigher ? [phr.yesLong, phr.noLong] : [phr.noLong, phr.yesLong];
   const [deposit, setDeposit] = useState(100);
   const [levYes, setLevYes] = useState(5);
   const [levNo, setLevNo] = useState(3);
@@ -149,7 +154,7 @@ export function OneDollar() {
             One dollar, two worlds
           </h2>
           <p className="mt-3 text-base text-pretty text-ink-2 md:text-lg md:leading-[30px]">
-            Only one world will happen, so one deposit can back a position in each. Say you think {symbol} rallies if {phr.noLong} and falls if {phr.yesLong}. Move the sliders.
+            Only one world will happen, so one deposit can back a position in each. Say you think {symbol} rallies if {upWorld} and falls if {downWorld}. Move the sliders.
           </p>
         </div>
 
@@ -195,9 +200,9 @@ export function OneDollar() {
 
           <div className="min-w-0">
             <div className="flex min-h-[300px] overflow-hidden rounded-[14px] border border-line max-sm:flex-col" aria-live="polite">
-              <World tone="yes" name={phr.yesLong} share={share} margin={marginYes} position={marginYes * levYes} side="short" symbol={symbol} used />
+              <World tone="yes" name={phr.yesLong} share={share} margin={marginYes} position={marginYes * levYes} side={yesHigher ? "long" : "short"} symbol={symbol} used />
               <span aria-hidden="true" className="w-px shrink-0 bg-line max-sm:h-px max-sm:w-full" />
-              <World tone="no" name={phr.noLong} share={1 - share} margin={marginNo} position={marginNo * levNo} side="long" symbol={symbol} used={both} />
+              <World tone="no" name={phr.noLong} share={1 - share} margin={marginNo} position={marginNo * levNo} side={yesHigher ? "short" : "long"} symbol={symbol} used={both} />
             </div>
 
             <div className="mt-8 grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
