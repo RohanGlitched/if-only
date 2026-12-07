@@ -2,6 +2,7 @@ import type { ActivityRow } from "@/lib/data/indexer";
 import type { EventView } from "@/lib/data/derive";
 import type { EventAccount } from "@/lib/data/types";
 import { ASSETS } from "@/lib/data/types";
+import { classifyFill } from "@/lib/data/trading";
 
 function utcTime(ts: number): string {
   const d = new Date(ts * 1000);
@@ -60,12 +61,33 @@ export function conditionOnOtherAsset(v: EventView): boolean {
   return !!c && !v.markets.some((m) => m.assetId === c.assetId);
 }
 
-/** One activity row in plain words, e.g. "Long 1.250 if YES", "Bought NO odds", "Landed in Reality". */
-export function activityLabel(r: ActivityRow, showWorld = true): string {
+/** Asset units for activity: 2 decimals from 1 unit up (8.04 SOL), 4 below (0.0021 BTC). */
+function units(v: number): string {
+  const a = Math.abs(v);
+  const dp = a >= 1 ? 2 : 4;
+  return a.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
+}
+
+/**
+ * A trade fill in plain words. A fill that realized P&L reduced an existing position, so it is a close of the
+ * opposite side: selling 8.04 SOL out of a long is "Closed long 8.04 SOL", never "Short 8.04".
+ */
+export function tradeWords(r: Pick<ActivityRow, "size" | "pnl">): { verb: string; closes: boolean; long: boolean } {
+  const k = classifyFill(r);
+  const closes = k.startsWith("close");
+  const long = k.endsWith("long");
+  return { verb: closes ? (long ? "Closed long" : "Closed short") : long ? "Long" : "Short", closes, long };
+}
+
+/** One activity row in plain words, e.g. "Long 1.25 SOL in YES world", "Closed long 8.04 SOL in YES world", "Bought NO odds". */
+export function activityLabel(r: ActivityRow, showWorld = true, symbol?: string): string {
   const w = r.world === null || !showWorld || r.eventId === 0 ? "" : r.world === 0 ? " if YES" : " if NO";
   switch (r.kind) {
-    case "trade":
-      return `${r.size > 0 ? "Long" : "Short"} ${Math.abs(r.size).toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}${w}`;
+    case "trade": {
+      const t = tradeWords(r);
+      const where = r.world === null || !showWorld || r.eventId === 0 ? "" : ` in ${r.world === 0 ? "YES" : "NO"} world`;
+      return `${t.verb} ${units(r.size)}${symbol ? ` ${symbol}` : ""}${symbol ? where : w}`;
+    }
     case "swap":
       return `Bought ${r.world === 0 ? "NO" : "YES"} odds`;
     case "split":
