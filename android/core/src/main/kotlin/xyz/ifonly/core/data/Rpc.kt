@@ -133,6 +133,9 @@ class Rpc(private val url: String) {
         }
     }
 
+    suspend fun requestAirdrop(address: String, lamports: Long): String =
+        call("requestAirdrop", buildJsonArray { add(JsonPrimitive(address)); add(JsonPrimitive(lamports)) }).jsonPrimitive.content
+
     suspend fun tokenBalance(account: String): Long = try {
         call("getTokenAccountBalance", buildJsonArray { add(JsonPrimitive(account)); add(cfg("commitment" to "confirmed")) })
             .jsonObject["value"]!!.jsonObject["amount"]!!.jsonPrimitive.content.toLong()

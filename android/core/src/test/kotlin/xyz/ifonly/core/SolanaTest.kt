@@ -112,12 +112,16 @@ class ProgramTest {
         assertEquals(1, p.swap(owner, 1, PmAmm.Dir.BuyNo, 10, 9, emptyList()).data[8].toInt())
     }
 
-    @Test fun decodesWorldAccount() {
+    private fun worldAccountBytes(): ByteArray {
         val w = BorshWriter().raw(Anchor.accountDiscriminator("WorldAccount")).u8(1).u8(254).pubkey(owner).u64(7)
             .i64(5_000_000).i64(-1)
         repeat(6) { i -> w.i64(i * 1_000_000L - 2_000_000).u64(100_000_000L + i) }
         w.bool(true).i64(11).i64(-12).u64(99).i64(1_765_000_000).raw(ByteArray(64))
-        val a = p.decodeWorldAccount(w.bytes()).model
+        return w.bytes()
+    }
+
+    @Test fun decodesWorldAccount() {
+        val a = p.decodeWorldAccount(worldAccountBytes()).model
         assertEquals(7, a.eventId); assertEquals(owner.toBase58(), a.owner)
         assertEquals(listOf(5_000_000L, -1L), a.bal)
         assertEquals(Perp.Position(-2_000_000, 100_000_000), a.pos[0][0])
@@ -125,7 +129,7 @@ class ProgramTest {
         assertTrue(a.landed); assertEquals(listOf(11L, -12L), a.realizedPnl); assertEquals(99, a.feesPaid)
     }
 
-    @Test fun decodesEvent() {
+    private fun eventBytes(): ByteArray {
         val w = BorshWriter().raw(Anchor.accountDiscriminator("Event")).u8(1).u8(255).u8(254).u64(3).pubkey(owner)
             .raw("Will SOL close the year above $200?".toByteArray().copyOf(160)).u8(0).raw("pyth".toByteArray().copyOf(96))
             .u8(0).u8(0).u8(0).u64(200_000_000).pubkey(owner)
@@ -137,7 +141,11 @@ class ProgramTest {
         }
         repeat(6) { w.i64(1) }
         w.u64(1_000).u64(2_000).f64(4e11).f64(3e11).i64(1_700_000_000).u64(5).u64(6).u64(7).u32(42).u32(40).u64(8).u64(9).u64(77).raw(ByteArray(64))
-        val e = p.decodeEvent("addr", w.bytes()).model
+        return w.bytes()
+    }
+
+    @Test fun decodesEvent() {
+        val e = p.decodeEvent("addr", eventBytes()).model
         assertEquals(3, e.id); assertEquals("Will SOL close the year above $200?", e.question)
         assertEquals(1, e.markets.size); assertEquals(listOf(7_000_000_000L, -4_000_000_000L), e.markets[0].skew)
         assertEquals(1_000, e.pool!!.x); assertEquals(3e11, e.pool!!.lastL, 0.0); assertEquals(42, e.traders); assertEquals(77, e.trades)
@@ -169,6 +177,11 @@ class ProgramTest {
         assertEquals(listOf("owner", "config", "event", "acct", "escrow", "owner_usdc", "usdc_mint", "token_program"), idl.instructions["split"]!!.accounts.map { it.name })
         assertEquals(listOf("owner", "config", "event", "acct"), idl.instructions["trade"]!!.accounts.map { it.name })
         assertEquals(listOf("owner", "event", "acct", "system_program"), idl.instructions["open_account"]!!.accounts.map { it.name })
+        // The IDL's own layouts decode the same bytes our hand decoders read, to the same values.
+        val wa = idl.decodeAccount("WorldAccount", worldAccountBytes())
+        assertEquals(7L, wa["event_id"]); assertEquals(listOf(5_000_000L, -1L), wa["bal"]); assertEquals(true, wa["landed"]); assertEquals(99L, wa["fees_paid"])
+        val ev = idl.decodeAccount("Event", eventBytes())
+        assertEquals(3L, ev["id"]); assertEquals(1_000L, ev["pool_x"]); assertEquals(3e11, ev["pool_l_last"]); assertEquals(42L, ev["n_accounts"]); assertEquals(77L, ev["trades"])
     }
 }
 

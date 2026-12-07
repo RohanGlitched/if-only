@@ -112,13 +112,17 @@ class ChainRepository(
 
     override suspend fun faucet(actor: Actor): TxResult {
         val sig = api.faucet(actor.owner)
-        return TxResult("Added test USDC to your wallet", sig)
+        // Opening a world account costs a little rent, which the owner pays; top up devnet SOL when low.
+        runCatching { if (rpc.balance(actor.owner) < 10_000_000) rpc.requestAirdrop(actor.owner, 50_000_000) }
+        return TxResult("Added 1,000 practice dollars", sig)
     }
 
-    private suspend fun usdcIxs(owner: Pubkey): Pair<Pubkey, List<Instruction>> {
+    /** The owner's USDC account, plus a create instruction if it doesn't exist yet (the faucet usually made it). */
+    private suspend fun usdcIxs(actor: Actor, owner: Pubkey): Pair<Pubkey, List<Instruction>> {
         val cfg = config()
-        val (ata, ix) = IfOnlyProgram.createAtaIdempotent(owner, owner, cfg.usdcMint, cfg.tokenProgram)
-        return ata to listOf(ix)
+        val payer = actor.sender?.feePayer()?.let { Pubkey(it) } ?: owner
+        val (ata, ix) = IfOnlyProgram.createAtaIdempotent(payer, owner, cfg.usdcMint, cfg.tokenProgram)
+        return ata to if (rpc.account(ata.toBase58()) == null) listOf(ix) else emptyList()
     }
 
     private suspend fun escrow(id: Long): Pubkey = escrows[id] ?: run { event(id); escrows[id] ?: program.escrow(id) }
@@ -129,7 +133,7 @@ class ChainRepository(
     override suspend fun split(actor: Actor, eventId: Long, usdc: Long): TxResult {
         val owner = Pubkey(actor.owner)
         val cfg = config()
-        val (ata, pre) = usdcIxs(owner)
+        val (ata, pre) = usdcIxs(actor, owner)
         val ixs = pre + openIfNeeded(eventId, owner) +
             program.split(owner, eventId, escrow(eventId), ata, cfg.usdcMint, cfg.tokenProgram, usdc)
         val sig = send(actor, "Split", ixs)
@@ -141,7 +145,7 @@ class ChainRepository(
         val owner = Pubkey(actor.owner)
         val cfg = config()
         val e = event(eventId)
-        val (ata, pre) = usdcIxs(owner)
+        val (ata, pre) = usdcIxs(actor, owner)
         val sig = send(
             actor, "Merge",
             pre + program.merge(owner, eventId, escrow(eventId), ata, cfg.usdcMint, cfg.tokenProgram, usdc, program.priceAccounts(e.markets, ::pyth)),
@@ -172,7 +176,9 @@ class ChainRepository(
     override suspend fun land(actor: Actor, eventId: Long): TxResult {
         val owner = Pubkey(actor.owner)
         val cfg = config()
-        val sig = send(actor, "Land", listOf(program.land(owner, owner, eventId, escrow(eventId), escrow(0), cfg.usdcMint, cfg.tokenProgram)))
+        // Anyone may crank land; the relayer (when there is one) pays for a new Reality account.
+        val cranker = actor.sender?.feePayer()?.let { Pubkey(it) } ?: owner
+        val sig = send(actor, "Land", listOf(program.land(cranker, owner, eventId, escrow(eventId), escrow(0), cfg.usdcMint, cfg.tokenProgram)))
         return TxResult("Landed your winning world in Reality", sig)
     }
 }

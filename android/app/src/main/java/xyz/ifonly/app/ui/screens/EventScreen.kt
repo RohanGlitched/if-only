@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -114,7 +115,7 @@ fun EventScreen(vm: AppViewModel, s: Snapshot, eventId: Long, onBack: () -> Unit
             shape = RoundedCornerShape(((1f - backScale.value) * 300).dp); clip = backScale.value < 1f
         }.background(c.bg),
     ) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(bottom = 120.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(bottom = 150.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(Glyph.Back, "Back", c.ink, onBack)
                 Chip(e.category)
@@ -146,7 +147,7 @@ fun EventScreen(vm: AppViewModel, s: Snapshot, eventId: Long, onBack: () -> Unit
                         Ticker(Fmt.price(spot, mk.asset), If.type.numSmall, c.ink)
                         Spacer(Modifier.width(8.dp))
                     }
-                    forkData(s, e, marketIdx)?.let { ForkChart(it, Modifier.fillMaxWidth().aspectRatio(1.6f), replay = replay) }
+                    forkData(s, e, marketIdx)?.let { ForkChart(it, Modifier.fillMaxWidth().aspectRatio(1.6f).testTag("fork"), replay = replay) }
                     Text(
                         if (e.outcome == null) "Drag across the chart to read both worlds and your P&L in each." else "The ${e.outcome!!.other.label} world dissolved. The ${e.outcome!!.label} world landed.",
                         style = If.type.small, color = c.ink2, modifier = Modifier.padding(start = 4.dp, top = 2.dp),
@@ -157,21 +158,38 @@ fun EventScreen(vm: AppViewModel, s: Snapshot, eventId: Long, onBack: () -> Unit
                 }
                 Spacer(Modifier.height(12.dp))
 
-                // Odds two ways.
-                Panel(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
-                    Text("Odds, two ways", style = If.type.label, color = c.ink)
-                    Spacer(Modifier.height(10.dp))
-                    val pp = e.pPerp()
-                    Row {
-                        Stat("Prediction pool", Fmt.prob(p), Modifier.weight(1f), color = c.yes, style = If.type.numLarge)
-                        Stat("Branch perps", pp?.let { Fmt.prob(it) } ?: "n/a", Modifier.weight(1f), style = If.type.numLarge)
-                        Stat("Gap", pp?.let { "%.1f pts".format(abs(it - p) * 100) } ?: "n/a", Modifier.weight(1f), color = c.ink2, style = If.type.numLarge)
+                // Odds two ways (or the result, once resolved).
+                if (e.outcome == null) {
+                    Panel(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
+                        Text("Odds, two ways", style = If.type.label, color = c.ink)
+                        Spacer(Modifier.height(10.dp))
+                        val pp = e.pPerp()
+                        Row {
+                            Stat("Prediction pool", Fmt.prob(p), Modifier.weight(1f), color = c.yes, style = If.type.numLarge)
+                            Stat("Branch perps", pp?.let { Fmt.prob(it) } ?: "n/a", Modifier.weight(1f), style = If.type.numLarge)
+                            Stat("Gap", pp?.let { "%.1f pts".format(abs(it - p) * 100) } ?: "n/a", Modifier.weight(1f), color = c.ink2, style = If.type.numLarge)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        val imp = e.impact(s.spot(e.primaryAsset))
+                        if (imp != null) {
+                            Text(
+                                "The market prices this event at ${if (imp.first >= 0) "+" else "−"}${Fmt.price(abs(imp.first), e.primaryAsset)} on ${e.primaryAsset.symbol} (${Fmt.pct(imp.second, 1, signed = true)}). A gap between the two odds is an arbitrage signal.",
+                                style = If.type.small, color = c.ink2,
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    val imp = e.impact(s.spot(e.primaryAsset))
-                    if (imp != null) {
+                } else {
+                    val win = e.outcome!!
+                    Panel(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp), tint = c.tint(win, 0.10f)) {
+                        Text("Result", style = If.type.label, color = c.ink)
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${win.label} happened", style = If.type.h1, color = c.world(win), modifier = Modifier.weight(1f))
+                            Chip("${win.other.label} world void", color = c.ink2)
+                        }
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            "The market prices this event at ${if (imp.first >= 0) "+" else "−"}${Fmt.price(abs(imp.first), e.primaryAsset)} on ${e.primaryAsset.symbol} (${Fmt.pct(imp.second, 1, signed = true)}). A gap between the two odds is an arbitrage signal.",
+                            "${win.dollar} now redeems one to one for dollars, and ${win.label} world positions land in Reality at their entry prices. ${win.other.dollar} is worth nothing.",
                             style = If.type.small, color = c.ink2,
                         )
                     }

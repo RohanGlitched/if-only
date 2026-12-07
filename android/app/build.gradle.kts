@@ -54,6 +54,15 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperty("roborazzi.test.record", "true")
+                it.maxHeapSize = "3g"
+            }
+        }
+    }
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/**", "META-INF/LICENSE*", "META-INF/NOTICE*")
     }
@@ -87,4 +96,12 @@ dependencies {
     // Solana: Mobile Wallet Adapter, and sol4k for ed25519 signing with the practice key.
     implementation("com.solanamobile:mobile-wallet-adapter-clientlib-ktx:2.0.8")
     implementation("org.sol4k:sol4k:0.6.0")
+
+    // Screenshot tests on the JVM (Robolectric native graphics + Roborazzi): ./gw.sh :app:testDebugUnitTest
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.81.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.81.0")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

@@ -85,7 +85,7 @@ fun PortfolioScreen(vm: AppViewModel, s: Snapshot?, bottomPad: PaddingValues, on
         items(open, key = { it.first.id }) { (e, a) -> EventHolding(vm, s, e, a) { onOpen(e.id) } }
 
         val landedLegs = if (reality != null && ra != null) Ticket.legViews(s, reality, ra) else emptyList()
-        item { SectionTitle("Landed in Reality") }
+        item { SectionTitle("In Reality") }
         if (landedLegs.isEmpty()) {
             item { Text("When a world you traded wins, land it and its positions show up here at their entry prices.", style = If.type.body, color = c.ink2, modifier = Modifier.padding(horizontal = 4.dp)) }
         }

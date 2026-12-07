@@ -249,8 +249,8 @@ class IfOnlyProgram(val id: Pubkey) {
             1 -> "Macro"
             2 -> "Sports"
             3 -> "Politics"
-            4 -> "Tech"
-            else -> "Other"
+            else -> "Other" // sdk/src/pda.ts CATEGORY
+
         }
 
         /** SPL associated-token-account "create idempotent" instruction. */

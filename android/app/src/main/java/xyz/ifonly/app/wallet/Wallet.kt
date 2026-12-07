@@ -142,7 +142,14 @@ class Wallet(context: Context, private val rpc: Rpc, private val api: Api) {
     private var relayFeePayer: Pubkey? = null
 
     /** A [TxSender] bound to the activity's sender (needed for MWA). */
-    fun sender(activitySender: () -> ActivityResultSender?): TxSender = TxSender { label, ixs -> send(label, ixs, activitySender()) }
+    fun sender(activitySender: () -> ActivityResultSender?): TxSender = object : TxSender {
+        override suspend fun send(label: String, instructions: List<Instruction>) = this@Wallet.send(label, instructions, activitySender())
+        override suspend fun feePayer(): String? =
+            if (state.value.kind == WalletKind.Practice) relayPayer()?.toBase58() else null
+    }
+
+    private suspend fun relayPayer(): Pubkey? =
+        relayFeePayer ?: runCatching { Pubkey(api.relayFeePayer()) }.getOrNull()?.also { relayFeePayer = it }
 
     suspend fun send(label: String, instructions: List<Instruction>, sender: ActivityResultSender?): String {
         val owner = Pubkey(state.value.address ?: throw IOException("Connect a wallet first."))
@@ -161,7 +168,7 @@ class Wallet(context: Context, private val rpc: Rpc, private val api: Api) {
     /** The relayer pays the fee: it is the fee payer, we sign as the owner, it co-signs and sends. */
     private suspend fun sendPractice(owner: Pubkey, ixs: List<Instruction>): String {
         val kp = practiceKeypair() ?: throw IOException("The practice wallet is missing. Set it up again in Settings.")
-        val payer = relayFeePayer ?: runCatching { Pubkey(api.relayFeePayer()) }.getOrNull()?.also { relayFeePayer = it }
+        val payer = relayPayer()
         if (payer != null) {
             val msg = Message.compile(payer, rpc.latestBlockhash(), ixs)
             val tx = msg.tx(mapOf(owner to kp.sign(msg.bytes)))

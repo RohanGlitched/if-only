@@ -40,7 +40,7 @@ fun CoinSplit(modifier: Modifier = Modifier) {
     )
     Canvas(modifier) {
         val time = t?.value ?: 0.5f
-        val r = min(size.width / 2.6f, size.height / 2.6f)
+        val r = min(size.width / 3.4f, size.height / 2.8f)
         val center = Offset(size.width / 2, size.height / 2 - 10.dp.toPx())
         val seam = seg(time, 0.16f, 0.28f)
         val apart = if (reduced) 1f else ease(seg(time, 0.28f, 0.52f)) * (1 - ease(seg(time, 0.82f, 0.96f)))

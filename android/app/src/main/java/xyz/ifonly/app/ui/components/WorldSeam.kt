@@ -69,7 +69,7 @@ fun WorldSeam(
     val scope = rememberCoroutineScope()
     val sel by rememberUpdatedState(selected)
     val allowed by rememberUpdatedState(enabled)
-    val seam by animateFloatAsState(p.toFloat().coerceIn(0.18f, 0.82f), spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow), label = "seam")
+    val seam by animateFloatAsState(p.toFloat().coerceIn(0.27f, 0.73f), spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow), label = "seam")
     val drag = remember { Animatable(0f) }
     val travel = if (reduced) null else rememberInfiniteTransition(label = "seamLive").animateFloat(
         0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse), label = "travel",

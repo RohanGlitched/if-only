@@ -7,8 +7,11 @@ import xyz.ifonly.core.model.World
 import xyz.ifonly.core.solana.Instruction
 
 /** Signs and submits instructions for the current wallet; returns the transaction signature. */
-fun interface TxSender {
+interface TxSender {
     suspend fun send(label: String, instructions: List<Instruction>): String
+
+    /** Who pays fees (and can pay rent for program inits): the relayer for practice wallets, else null (the owner). */
+    suspend fun feePayer(): String? = null
 }
 
 /** Who is acting: the wallet address and how to get its signature. */

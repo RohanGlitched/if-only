@@ -29,7 +29,7 @@ class IfOnlyApplication : Application() {
         super.onCreate()
         graph = AppGraph(this)
         Notifier.createChannel(this)
-        scheduleResolutionChecks(this)
+        runCatching { scheduleResolutionChecks(this) }
     }
 
     companion object {

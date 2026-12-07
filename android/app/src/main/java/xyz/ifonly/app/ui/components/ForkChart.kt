@@ -315,8 +315,9 @@ private fun DrawScope.grid(geo: Geo, c: IfColors, m: TextMeasurer, style: TextSt
         val price = geo.lo + (geo.hi - geo.lo) * (0.12 + 0.76 * i / steps)
         val y = geo.y(price)
         drawLine(c.line.copy(alpha = 0.6f), Offset(geo.padL, y), Offset(geo.xEnd, y), 1f)
-        val txt = m.measure(Fmt.price(price, geo.d.asset), style.copy(color = c.ink2))
-        drawText(txt, topLeft = Offset(geo.xEnd + 8.dp.toPx(), y - txt.size.height / 2f))
+        // Price labels sit inside the plot on the left, so the right edge stays free for the worlds.
+        val txt = m.measure(Fmt.price(price, geo.d.asset), style.copy(color = c.ink2.copy(alpha = 0.8f)))
+        drawText(txt, topLeft = Offset(geo.padL + 2.dp.toPx(), y - txt.size.height - 2.dp.toPx()))
     }
 }
 
@@ -407,9 +408,14 @@ private fun ScrubCard(geo: Geo, d: ForkData, x: Float, width: Int) {
     val density = LocalDensity.current
     val cardW = with(density) { 188.dp.toPx() }
     val left = (x - cardW / 2).coerceIn(0f, (width - cardW).coerceAtLeast(0f))
+    // Sit above or below the points being read, whichever leaves them visible.
+    val ys = if (x <= geo.xNow) listOf(geo.historyPoints.minByOrNull { abs(it.x - x) }?.y ?: 0f)
+    else listOf(d.cYes, d.cNo).map { geo.branchAtX(it, x).y }
+    val below = ys.average() < geo.h / 2
+    val top = if (below) (geo.h - geo.padB - with(density) { 92.dp.toPx() }) else 0f
     Column(
         Modifier
-            .offset { IntOffset(left.roundToInt(), 0) }
+            .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
             .widthIn(max = 188.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(c.surface)

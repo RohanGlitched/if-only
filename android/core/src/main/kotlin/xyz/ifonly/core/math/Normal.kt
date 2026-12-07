@@ -1,53 +1,19 @@
 package xyz.ifonly.core.math
 
-import kotlin.math.abs
-import kotlin.math.exp
-import kotlin.math.ln
 import kotlin.math.sqrt
 
-/** Standard normal pdf, cdf and inverse cdf in double precision. */
+/** Standard normal pdf, cdf and inverse cdf, mirroring programs/if_only/src/pmamm.rs. */
 object Normal {
     private const val INV_SQRT_2PI = 0.3989422804014327
 
-    /** φ(x). */
-    fun pdf(x: Double): Double = INV_SQRT_2PI * exp(-0.5 * x * x)
+    private const val SQRT_2 = 1.4142135623730951
+    private const val SQRT_2PI = 2.5066282746310002
 
-    /**
-     * Φ(x) by Hart's algorithm 5666 (West, "Better approximations to cumulative normal functions"),
-     * accurate to about 1e-15 across the real line.
-     */
-    fun cdf(x: Double): Double {
-        val a = abs(x)
-        val c: Double = if (a > 37.0) {
-            0.0
-        } else {
-            val e = exp(-a * a / 2.0)
-            if (a < 7.07106781186547) {
-                var n = 3.52624965998911e-02 * a + 0.700383064443688
-                n = n * a + 6.37396220353165
-                n = n * a + 33.912866078383
-                n = n * a + 112.079291497871
-                n = n * a + 221.213596169931
-                n = n * a + 220.206867912376
-                var d = 8.83883476483184e-02 * a + 1.75566716318264
-                d = d * a + 16.064177579207
-                d = d * a + 86.7807322029461
-                d = d * a + 296.564248779674
-                d = d * a + 637.333633378831
-                d = d * a + 793.826512519948
-                d = d * a + 440.413735824752
-                e * n / d
-            } else {
-                var b = a + 0.65
-                b = a + 4.0 / b
-                b = a + 3.0 / b
-                b = a + 2.0 / b
-                b = a + 1.0 / b
-                e / b / 2.506628274631
-            }
-        }
-        return if (x > 0) 1.0 - c else c
-    }
+    /** φ(x). */
+    fun pdf(x: Double): Double = StrictMath.exp(-0.5 * x * x) * INV_SQRT_2PI
+
+    /** Φ(x) = erfc(−x/√2)/2 with fdlibm's erfc, exactly as pmamm.rs and the SDK compute it. */
+    fun cdf(x: Double): Double = 0.5 * Erfc.erfc(-x / SQRT_2)
 
     /** Φ⁻¹(p) by Acklam's rational approximation plus one Halley step (about 1e-15). */
     fun inv(p: Double): Double {
@@ -59,7 +25,7 @@ object Normal {
         val pLow = 0.02425
         val x: Double = when {
             p < pLow -> {
-                val q = sqrt(-2 * ln(p))
+                val q = sqrt(-2.0 * StrictMath.log(p))
                 (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
                     ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1)
             }
@@ -70,14 +36,14 @@ object Normal {
                     (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1)
             }
             else -> {
-                val q = sqrt(-2 * ln(1 - p))
+                val q = sqrt(-2.0 * StrictMath.log(1.0 - p))
                 -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
                     ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1)
             }
         }
         // One Halley refinement.
         val e = cdf(x) - p
-        val u = e * sqrt(2 * Math.PI) * exp(x * x / 2)
-        return x - u / (1 + x * u / 2)
+        val u = e * SQRT_2PI * StrictMath.exp(0.5 * x * x)
+        return x - u / (1.0 + 0.5 * x * u)
     }
 }
