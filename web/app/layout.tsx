@@ -7,6 +7,8 @@ import { Providers } from "@/components/shell/Providers";
 import { TopBar } from "@/components/shell/TopBar";
 import { RelayerNotice } from "@/components/shell/RelayerNotice";
 import { Footer } from "@/components/shell/Footer";
+import { ScrollTop } from "@/components/shell/ScrollTop";
+import { SeamRail } from "@/components/shell/SeamRail";
 import { dataMode } from "@/lib/data/source";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, SITE_URL } from "@/lib/site";
 
@@ -54,7 +56,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const mode = dataMode();
   return (
-    <html lang="en" data-theme="dark" suppressHydrationWarning className={`${mona.variable} ${mono.variable}`}>
+    <html lang="en" data-theme="dark" data-scroll-behavior="smooth" suppressHydrationWarning className={`${mona.variable} ${mono.variable}`}>
       <head>
         <ThemeScript />
       </head>
@@ -65,10 +67,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Providers mode={mode}>
           <TopBar />
           <RelayerNotice />
-          <main id="main" className="flex flex-1 flex-col">
+          <main id="main" tabIndex={-1} className="flex flex-1 flex-col outline-none">
             {children}
           </main>
           <Footer />
+          <SeamRail />
+          <ScrollTop />
         </Providers>
       </body>
     </html>

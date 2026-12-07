@@ -158,11 +158,17 @@
     text-decoration: none;
   }
 
+  /* no double-tap zoom wait on controls */
+  a, button, summary, label, input, select, textarea, [role="tab"], [role="radio"] {
+    touch-action: manipulation;
+  }
+
   html {
     background: var(--bg);
     color: var(--ink);
     -webkit-text-size-adjust: 100%;
     scroll-padding-top: 80px;
+    scroll-behavior: smooth;
   }
 
   body {

@@ -85,7 +85,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         aria-live="polite"
         className={`pointer-events-none fixed inset-x-3 top-[max(8px,env(safe-area-inset-top))] z-[70] flex flex-col items-stretch gap-2 lg:inset-x-auto lg:top-auto lg:w-[360px] lg:items-end ${
-          terminal ? "lg:right-[calc(max(0px,_(100vw_-_1520px)_/_2)_+_356px)] lg:bottom-12 2xl:right-[calc(max(0px,_(100vw_-_1520px)_/_2)_+_384px)]" : "lg:right-5 lg:bottom-5"
+          terminal ? "lg:right-[calc(max(0px,_(100vw_-_1520px)_/_2)_+_356px)] lg:bottom-12 2xl:right-[calc(max(0px,_(100vw_-_1520px)_/_2)_+_384px)]" : "lg:right-5 lg:bottom-20"
         }`}
       >
         {items.map((t, i) => (
