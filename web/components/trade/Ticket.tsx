@@ -13,6 +13,7 @@ import { countdown, odds, pct, qty, signedUsd, usd } from "@/lib/format";
 import { flySplit } from "./fly";
 import { useRentCheck, RELAYER_PAYS_RENT, WORLD_ACCOUNT_RENT_LAMPORTS } from "./rent";
 import { buyOddsQuote, marginSplit, primaryAction } from "@/lib/data/trading";
+import { blinkShareUrl } from "@/lib/blink";
 import { When, phaseOf, swapCutoff, useLeadOdds } from "./common";
 
 export type TicketTab = "trade" | "split" | "odds";
@@ -596,6 +597,7 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
           {disabledReason && <p className="text-xs text-ink-2">{disabledReason}</p>}
         </>
       )}
+      {!isReality && <ShareBlink eventId={ev.id} world={w} side={side} marketIdx={marketIdx} />}
       <p className="hidden text-xs text-ink-3 2xl:flex 2xl:flex-wrap 2xl:items-center 2xl:gap-1.5">
         {!isReality && (
           <>
@@ -607,6 +609,30 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
         <Kbd>S</Kbd> side, <Kbd>Enter</Kbd> open
       </p>
     </div>
+  );
+}
+
+/** Copies a dial.to link to this trade as a Solana Action (Blink), which any wallet can sign from X or a chat. */
+function ShareBlink({ eventId, world, side, marketIdx }: { eventId: number; world: World; side: Side; marketIdx: number }) {
+  const [copied, setCopied] = useState(false);
+  const url = blinkShareUrl({ eventId, world, side, m: marketIdx });
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        navigator.clipboard
+          .writeText(url)
+          .then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1800);
+          })
+          .catch(() => window.open(url, "_blank", "noopener"))
+      }
+      title={url}
+      className="self-start text-xs text-ink-2 underline decoration-[color:var(--line-2)] underline-offset-[3px] hover:text-ink"
+    >
+      {copied ? "Blink link copied" : "Share as Blink"}
+    </button>
   );
 }
 
