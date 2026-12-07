@@ -235,6 +235,8 @@ export function decodeEvent(address: string, e: Raw): EventAccount {
     resolveTs: num(g(e, "resolveTs")),
     status,
     outcome: status === "open" ? null : ((num(g(e, "outcome")) === 1 ? 1 : 0) as World),
+    resolvedTs: status === "open" ? 0 : num(g(e, "resolvedTs")),
+    resolvedPrice: status !== "open" && kind === "oracle" && num(g(e, "resolvedPrice")) > 0 ? usd(g(e, "resolvedPrice")) : null,
     totalSplit: usd(g(e, "totalSplit")),
     markets,
     ledgers: {
@@ -248,6 +250,7 @@ export function decodeEvent(address: string, e: Raw): EventAccount {
       nOpen: num(g(e, "nOpen")),
       feesTotal: pair(e, "feesTotal"),
       trades: num(g(e, "trades")),
+      poolVolume: usd(g(e, "poolVolume")),
     },
   };
 }

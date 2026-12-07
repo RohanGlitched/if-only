@@ -5,6 +5,8 @@
 import { CORS, deriveAll, serverSnapshot } from "@/lib/server/data";
 import { clientIp, json } from "@/lib/server/env";
 import { allow } from "@/lib/server/rateLimit";
+import { modelOdds } from "@/lib/server/apiExtras";
+import { closedOddsNote, swapCloseTs } from "@/lib/apiOdds";
 
 export const dynamic = "force-dynamic";
 
@@ -23,27 +25,41 @@ export async function GET(req: Request) {
     const evId = evParam === null ? null : Number(evParam);
     if (evId !== null && (!Number.isInteger(evId) || evId < 0)) return json({ error: "Pass a whole-number event id, for example ?event=1." }, 400, CORS);
     const snap = await serverSnapshot();
+    const model = await modelOdds();
     const rows = deriveAll(snap)
       .filter((v) => v.event.kind !== "reality" && (evId === null ? v.event.status === "open" : v.event.id === evId))
-      .flatMap((v) =>
-        v.markets.map((m) => ({
+      .flatMap((v) => {
+        const settled = v.event.status !== "open";
+        const swapClose = v.event.pool ? swapCloseTs(v.event) : null;
+        const swapsOpen = !settled && swapClose !== null && snap.now < swapClose;
+        const pModel = settled ? null : (model.get(v.event.id)?.pFair ?? null);
+        return v.markets.map((m) => ({
           event_id: v.event.id,
           question: v.event.question,
           status: v.event.status,
           resolve_ts: v.event.resolveTs,
           symbol: m.symbol,
           spot: r6(m.spot),
-          c_yes: r6(m.cYes),
-          c_no: r6(m.cNo),
-          impact_usd: Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impact),
-          impact_pct: Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impactPct * 100),
+          // a resolved event's losing world is void: no price, no impact
+          c_yes: settled && v.event.outcome === 1 ? null : r6(m.cYes),
+          c_no: settled && v.event.outcome === 0 ? null : r6(m.cNo),
+          impact_usd: settled || Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impact),
+          impact_pct: settled || Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impactPct * 100),
           p_amm: r6(v.pAmm),
-          p_perp: r6(m.pPerp),
-          gap: m.pPerp != null && v.pAmm != null ? r6(m.pPerp - v.pAmm) : null,
-          summary: Math.abs(m.impactPct) < 0.0005 ? `Both worlds price ${m.symbol} the same so far.` : summary(m.impact, m.symbol),
+          p_model: r6(pModel),
+          swaps_open: swapsOpen,
+          swap_close_ts: swapClose,
+          odds_note: settled ? null : closedOddsNote(v.pAmm, pModel, swapsOpen),
+          p_perp: settled ? null : r6(m.pPerp),
+          gap: !settled && m.pPerp != null && v.pAmm != null ? r6(m.pPerp - v.pAmm) : null,
+          summary: settled
+            ? `Resolved ${v.event.outcome === 0 ? "YES" : "NO"}; the other world is void.`
+            : Math.abs(m.impactPct) < 0.0005
+              ? `Both worlds price ${m.symbol} the same so far.`
+              : summary(m.impact, m.symbol),
           liquidity: "house market makers",
-        })),
-      );
+        }));
+      });
     if (evId !== null && rows.length === 0) {
       const delisted = snap.mode === "chain" && (await import("@/lib/server/listing")).listing().delisted.includes(evId);
       return json({ error: delisted ? `Event ${evId} was a test event and is delisted.` : `There is no event ${evId} with markets.` }, 404, CORS);

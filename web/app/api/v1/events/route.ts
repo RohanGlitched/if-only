@@ -2,6 +2,9 @@
 import { CORS, deriveAll, impactJson, serverSnapshot } from "@/lib/server/data";
 import { clientIp, json } from "@/lib/server/env";
 import { allow } from "@/lib/server/rateLimit";
+import { modelOdds, resolutions } from "@/lib/server/apiExtras";
+
+const STATUSES = new Set(["open", "resolved", "landed"]);
 
 export const dynamic = "force-dynamic";
 
@@ -10,10 +13,11 @@ export async function GET(req: Request) {
   try {
     const q = new URL(req.url).searchParams;
     const status = q.get("status");
+    if (status !== null && !STATUSES.has(status)) return json({ error: "status must be open, resolved or landed." }, 400, CORS);
     const snap = await serverSnapshot();
-    const events = deriveAll(snap)
-      .filter((v) => (status ? v.event.status === status : true))
-      .map((v) => impactJson(v, snap));
+    const views = deriveAll(snap).filter((v) => (status ? v.event.kind !== "reality" && v.event.status === status : true));
+    const [model, res] = await Promise.all([modelOdds(), resolutions(views.map((v) => v.event))]);
+    const events = views.map((v) => impactJson(v, snap, { pModel: model.get(v.event.id)?.pFair ?? null, resolution: res.get(v.event.id) ?? null }));
     return json(
       { data: snap.mode === "chain" ? "live" : "preview", generated_at: snap.now, slot: snap.slot ?? null, program_id: snap.programId, count: events.length, events },
       200,

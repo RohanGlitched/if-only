@@ -93,7 +93,7 @@ export function deriveEvent(event: EventAccount, oracles: Oracle[], nowSec: numb
   const p = pAmm ?? 0.5;
   const expectedRevenue =
     event.kind === "reality" ? feesYes : event.status !== "open" ? (event.outcome === 0 ? feesYes : feesNo) : p * feesYes + (1 - p) * feesNo;
-  const volume = event.markets.reduce((s, m) => s + m.worlds[0].volumeUsd + m.worlds[1].volumeUsd, 0) + (event.pool?.volume ?? 0);
+  const volume = event.markets.reduce((s, m) => s + m.worlds[0].volumeUsd + m.worlds[1].volumeUsd, 0) + (event.pool?.volume ?? event.stats.poolVolume ?? 0);
   const oiUsd = markets.reduce(
     (s, m) => s + m.worlds.reduce((a, w) => a + (w.oiLong + w.oiShort) * w.mark, 0),
     0,

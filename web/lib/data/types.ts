@@ -111,6 +111,10 @@ export interface EventAccount {
   status: EventStatus;
   /** set once resolved: 0 YES, 1 NO */
   outcome: World | null;
+  /** unix seconds the resolution transaction ran (0 while open) */
+  resolvedTs?: number;
+  /** oracle price the event resolved on, dollars (oracle events; null otherwise) */
+  resolvedPrice?: number | null;
   totalSplit: number;
   markets: Market[];
   ledgers: {
@@ -124,6 +128,8 @@ export interface EventAccount {
     nOpen: number;
     feesTotal: [number, number];
     trades: number;
+    /** lifetime odds-pool volume, dollars; kept after resolution empties the pool */
+    poolVolume?: number;
   };
 }
 

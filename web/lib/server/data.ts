@@ -4,6 +4,14 @@ import { mockSource, mockSnapshot } from "@/lib/data/mock";
 import { chainSource } from "@/lib/data/chain";
 import { deriveEvent, type EventView } from "@/lib/data/derive";
 import { listing } from "./listing";
+import { closedOddsNote, swapCloseTs } from "@/lib/apiOdds";
+import type { Resolution } from "./apiExtras";
+
+/** Per-event facts that need the indexer or extra RPC reads, looked up by the route. */
+export interface ApiExtra {
+  pModel?: number | null;
+  resolution?: Resolution | null;
+}
 
 export function serverSource(): DataSource {
   return dataMode() === "chain" ? chainSource : mockSource;
@@ -21,9 +29,17 @@ export async function serverSnapshot(): Promise<Snapshot> {
 const r6 = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? null : Math.round(v * 1e6) / 1e6);
 
 /** One event in the public API. Snake case, dollars as numbers, unix seconds. */
-export function impactJson(v: EventView, snap: Snapshot) {
+export function impactJson(v: EventView, snap: Snapshot, x: ApiExtra = {}) {
   const e = v.event;
   const reality = e.kind === "reality";
+  const open = e.status === "open";
+  const settled = !reality && !open;
+  // once resolved, the world that did not happen is void: its prices, impact and perp odds are not numbers any more
+  const voidYes = settled && e.outcome === 1;
+  const voidNo = settled && e.outcome === 0;
+  const swapClose = reality || !e.pool ? null : swapCloseTs(e);
+  const swapsOpen = !reality && open && swapClose !== null && snap.now < swapClose;
+  const pModel = reality ? null : (x.pModel ?? null);
   // a timestamp the program uses as "never" (i64::MAX) is not a time
   const ts = (t: number) => (t > 0 && t < 4_102_444_800 ? t : null);
   return {
@@ -40,8 +56,23 @@ export function impactJson(v: EventView, snap: Snapshot) {
       ? null
       : {
           p_amm: r6(v.pAmm),
-          p_perp: r6(v.m0?.pPerp ?? null),
-          gap: r6(v.gap),
+          p_perp: settled ? null : r6(v.m0?.pPerp ?? null),
+          gap: settled ? null : r6(v.gap),
+          // the published model's fair odds (keeper model, /api/indexer/model?event=ID)
+          p_model: open ? r6(pModel) : null,
+          swaps_open: swapsOpen,
+          swap_close_ts: swapClose,
+          // after the swap cutoff the pool price is frozen; this says so in words
+          odds_note: open ? closedOddsNote(v.pAmm, pModel, swapsOpen) : null,
+        },
+    resolution: !settled
+      ? null
+      : {
+          resolved_price: r6(x.resolution?.price ?? e.resolvedPrice ?? null),
+          publish_time: x.resolution?.publishTime ?? null,
+          resolved_at: x.resolution?.resolvedTs ?? (e.resolvedTs || null),
+          resolve_sig: x.resolution?.sig ?? null,
+          path: x.resolution?.path ?? null,
         },
     markets: v.markets.map((m) =>
       reality
@@ -49,12 +80,12 @@ export function impactJson(v: EventView, snap: Snapshot) {
         : {
             symbol: m.symbol,
             spot: r6(m.spot),
-            c_yes: r6(m.cYes),
-            c_no: r6(m.cNo),
-            // worlds priced the same carry no impact
-            impact_usd: Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impact),
-            impact_pct: Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impactPct * 100),
-            p_perp: r6(m.pPerp),
+            c_yes: voidYes ? null : r6(m.cYes),
+            c_no: voidNo ? null : r6(m.cNo),
+            // worlds priced the same carry no impact, and neither does a resolved event (one world is void)
+            impact_usd: settled || Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impact),
+            impact_pct: settled || Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impactPct * 100),
+            p_perp: settled ? null : r6(m.pPerp),
           },
     ),
     liquidity: "house market makers quote from a published model (see /api/indexer/model?event=ID)",
