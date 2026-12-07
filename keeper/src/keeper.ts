@@ -4,7 +4,8 @@
 // Env: IFONLY_RPC, KEEPER_KEYPAIR, FAUCET_KEYPAIR (test-USDC mint authority, used for vault top-ups),
 //      ADMIN_KEYPAIR (optional: enables vault_reclaim),
 //      KEEPER_EVENTS=0 to stop creating rolling events, KEEPER_SAMPLE_MS (10000), KEEPER_BURST_S (20),
-//      RELAYER_KEYPAIR (optional: enables the rent reclaim job and the relayer runway doc, iff_meta/relayer).
+//      RELAYER_ADDRESS (the web relayer; its runway doc is iff_meta/relayer). The keeper sweeps the rent the relayer
+//      sponsored back to it with sweep_rent (program v4), so the relayer's key never sits on this machine.
 //
 // Resolution timing: in the ±KEEPER_BURST_S seconds around every open oracle event's resolve_ts the sample loop
 // reads the condition feed every second and stores every new Pyth update, so the oracle history holds the first
@@ -34,9 +35,8 @@ const keeper = loadKey(keyPath("KEEPER_KEYPAIR", "keys/keeper.json"));
 const faucet = loadKey(keyPath("FAUCET_KEYPAIR", "keys/faucet.json"));
 const adminPath = process.env.ADMIN_KEYPAIR;
 const admin = adminPath && fs.existsSync(keyPath("ADMIN_KEYPAIR", adminPath)) ? loadKey(keyPath("ADMIN_KEYPAIR", adminPath)) : null;
-const relayerPath = process.env.RELAYER_KEYPAIR;
-/** The web relayer (fee and rent payer for practice wallets): only used to take back rent it paid (reclaim_rent). */
-const relayer = relayerPath && fs.existsSync(keyPath("RELAYER_KEYPAIR", relayerPath)) ? loadKey(keyPath("RELAYER_KEYPAIR", relayerPath)) : null;
+/** The web relayer (fee and rent payer for practice wallets): its balance and runway are published; no key here. */
+const relayer = { publicKey: new PublicKey(process.env.RELAYER_ADDRESS ?? "BZdSF6gtBiopkracGsQdyvPsbcyQXBE9ngbi4VqM3cU4") };
 const MEMO = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 const memoIx = (text: string) => new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from(text) });
 
@@ -376,7 +376,13 @@ async function liquidations(evs: Ev[]) {
       if (!r.liquidatable) continue;
       if (acct.owner.equals(keeper.publicKey)) continue;
       try {
-        const sig = await send([await sdk.liquidateIx(keeper.publicKey, e.id, acct.owner, w as 0 | 1, ea)], [keeper], { cu: 400_000 });
+        const liq = async () => send([await sdk.liquidateIx(keeper.publicKey, e.id, acct.owner, w as 0 | 1, ea)], [keeper], { cu: 400_000 });
+        // v4: a liquidation cannot share a slot with a trade in the market; try again in the next slot
+        const sig = await liq().catch(async (err) => {
+          if (!/LiquidationSameSlot|same slot/i.test(errMsg(err))) throw err;
+          await sleep(800);
+          return liq();
+        });
         log(`liquidated ${acct.owner.toBase58().slice(0, 6)} event ${e.id} world ${w} (equity ${Number(r.equity) / 1e6} < mm ${Number(r.mm) / 1e6})`, sig.slice(0, 12));
       } catch (err) {
         log(`liquidate ${e.id}/${acct.owner.toBase58().slice(0, 6)} failed`, errMsg(err));
@@ -599,46 +605,49 @@ let reclaimedAccounts = 0;
 let relayerLoaded = false;
 
 /**
- * The relayer's sponsored world accounts that hold nothing live any more: landed accounts, and accounts in a
- * resolved or landed event with nothing in the winning world. reclaim_rent (signed by the relayer as the rent
- * payer) closes them and returns the rent to the relayer. Open events are left alone, so a trader who merged out
- * keeps their account.
+ * Sponsored rent back to whoever paid it (the relayer for practice wallets, the keeper for accounts it created when
+ * landing): sweep_rent with the keeper as cranker (program v4). The program allows it for landed accounts, accounts
+ * of resolved or landed events (nothing left in the winning world), and accounts idle for an hour (never funded,
+ * or an empty Reality account). Open events with funded accounts are left alone.
  */
-async function reclaimRelayerRent(evs: Ev[]) {
-  if (!relayer) return;
+async function sweepSponsoredRent(evs: Ev[]) {
+  if (typeof (sdk as any).sweepRentIx !== "function") return;
   const byId = new Map(evs.map((e) => [e.id, e]));
   const all = await sdk.program.account.worldAccount.all();
-  const todo: { id: bigint; owner: PublicKey }[] = [];
+  const t = nowS();
+  const todo: { id: bigint; owner: PublicKey; payer: PublicKey }[] = [];
   for (const x of all) {
     const a = x.account as any;
     const payer = a.rentPayer as PublicKey | undefined;
-    if (!payer || !payer.equals(relayer.publicKey) || a.owner.equals(relayer.publicKey)) continue;
+    if (!payer || payer.equals(PublicKey.default) || payer.equals(a.owner)) continue;
     const e = byId.get(big(a.eventId));
-    if (!e || e.a.kind === KIND.REALITY || e.id === REALITY_ID) continue;
+    if (!e) continue;
+    const old = t >= Number(big(a.createdTs ?? 0)) + 3600;
+    const reality = e.a.kind === KIND.REALITY || e.id === REALITY_ID;
+    const empty = (w: number) => big(a.bal[w]) === 0n && Array.from({ length: e.a.nMarkets }, (_, m) => big(a.pos[w][m].size) === 0n).every(Boolean);
     let ok = false;
     if (a.landed) ok = true;
+    else if (reality) ok = old && empty(0);
     else if (e.a.status === STATUS.LANDED) ok = true;
-    else if (e.a.status === STATUS.RESOLVED) {
-      const w = e.a.outcome;
-      ok = big(a.bal[w]) === 0n && Array.from({ length: e.a.nMarkets }, (_, m) => big(a.pos[w][m].size) === 0n).every(Boolean);
-    }
-    if (ok) todo.push({ id: e.id, owner: a.owner });
+    else if (e.a.status === STATUS.RESOLVED) ok = empty(e.a.outcome);
+    else ok = !!a.idle && old;
+    if (ok) todo.push({ id: e.id, owner: a.owner, payer });
   }
   if (!todo.length) return;
   const before = await conn.getBalance(relayer.publicKey);
   let n = 0;
-  for (let i = 0; i < todo.length; i += 4) {
+  for (let i = 0; i < todo.length && i < 120; i += 4) {
     const batch = todo.slice(i, i + 4);
     try {
-      await send(await Promise.all(batch.map((x) => sdk.reclaimRentIx(relayer.publicKey, x.id, x.owner))), [relayer], { cu: 200_000 });
+      await send(await Promise.all(batch.map((x) => (sdk as any).sweepRentIx(keeper.publicKey, x.id, x.owner, x.payer))), [keeper], { cu: 200_000 });
       n += batch.length;
-    } catch (err) {
+    } catch {
       for (const x of batch) {
         try {
-          await send([await sdk.reclaimRentIx(relayer.publicKey, x.id, x.owner)], [relayer], { cu: 100_000 });
+          await send([await (sdk as any).sweepRentIx(keeper.publicKey, x.id, x.owner, x.payer)], [keeper], { cu: 100_000 });
           n++;
         } catch (err2) {
-          log(`reclaim_rent ${x.id}/${x.owner.toBase58().slice(0, 6)} failed`, errMsg(err2));
+          log(`sweep_rent ${x.id}/${x.owner.toBase58().slice(0, 6)} failed`, errMsg(err2));
         }
       }
     }
@@ -647,7 +656,7 @@ async function reclaimRelayerRent(evs: Ev[]) {
   const got = Math.max(0, (after - before) / 1e9);
   reclaimedSol += got;
   reclaimedAccounts += n;
-  if (n) log(`reclaim_rent: ${n} relayer-sponsored accounts closed, ${got.toFixed(6)} SOL back to the relayer (now ${(after / 1e9).toFixed(4)})`);
+  if (n) log(`sweep_rent: ${n} sponsored accounts closed, ${got.toFixed(6)} SOL back to the relayer (now ${(after / 1e9).toFixed(4)})`);
 }
 
 /** Relayer balance, burn rate (net of reclaimed rent) and hours of runway to its reserve, in iff_meta/relayer. */
@@ -684,7 +693,7 @@ async function relayerRunway() {
     runwayHours: runwayH === null ? null : Math.round(runwayH * 10) / 10,
     status,
     alert: status === "ok" || status === "measuring" ? null : status === "paused" ? "Relayer at its reserve: sponsored transactions are paused." : `Relayer has about ${runwayH!.toFixed(1)} h of SOL left at the current burn.`,
-    reclaimed: { sol: Math.round(reclaimedSol * 1e6) / 1e6, accounts: reclaimedAccounts, method: "reclaim_rent signed by the relayer as rent payer, every 10 minutes" },
+    reclaimed: { sol: Math.round(reclaimedSol * 1e6) / 1e6, accounts: reclaimedAccounts, method: "sweep_rent cranked by the keeper every 10 minutes (reclaim_rent by the relayer before program v4)" },
     method: "burn = drop in the relayer's balance over the last 3 hours (net of rent taken back); runway = (balance − reserve) / burn. Devnet airdrops are closed, so reclaimed rent is the only refill.",
     history: relayerHist.filter((_, i, a) => i % Math.max(1, Math.floor(a.length / 150)) === 0 || i === a.length - 1),
     updatedAt: t,
@@ -711,7 +720,7 @@ async function mainLoop() {
       await reclaim(evs);
       if (relayer && Date.now() - lastRent > 10 * 60_000) {
         lastRent = Date.now();
-        await reclaimRelayerRent(evs).catch((e) => log("reclaim_rent", errMsg(e)));
+        await sweepSponsoredRent(evs).catch((e) => log("sweep_rent", errMsg(e)));
         await relayerRunway().catch((e) => log("relayer runway", errMsg(e)));
       }
       if (Date.now() - lastLiq > 15_000) {
@@ -728,7 +737,7 @@ async function mainLoop() {
 
 async function main() {
   const bal = await conn.getBalance(keeper.publicKey);
-  log(`keeper ${keeper.publicKey.toBase58()} ${bal / 1e9} SOL, mint authority ${faucet.publicKey.toBase58()}, admin ${admin ? "loaded" : "absent"}, relayer ${relayer ? relayer.publicKey.toBase58().slice(0, 6) + " (rent reclaim on)" : "absent"}, burst ±${BURST_S}s, rpc ${new URL(conn.rpcEndpoint).host}`);
+  log(`keeper ${keeper.publicKey.toBase58()} ${bal / 1e9} SOL, mint authority ${faucet.publicKey.toBase58()}, admin ${admin ? "loaded" : "absent"}, relayer ${relayer.publicKey.toBase58().slice(0, 6)} (rent sweep on), burst ±${BURST_S}s, rpc ${new URL(conn.rpcEndpoint).host}`);
   await sdk.loadOracles();
   setInterval(async () => {
     const b = await conn.getBalance(keeper.publicKey).catch(() => -1);
