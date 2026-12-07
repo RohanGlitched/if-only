@@ -134,7 +134,7 @@ export function StatsPage() {
         </div>
       </Section>
 
-      <Section id="volume" title="Volume" lede="Dollar volume per period across events, odds pools and Reality.">
+      <Section id="volume" title="Volume" lede="Dollar volume per period across events, odds pools and Reality. History includes early test events that are no longer listed, so it can run a little above the total at the top.">
         <div className="rounded-[14px] border border-line bg-surface p-5 md:p-6">
           {seriesTotals && (
             <div className="num mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm">
