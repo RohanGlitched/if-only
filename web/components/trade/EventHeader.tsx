@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { EventView } from "@/lib/data/derive";
 import { categoryName } from "@/lib/data/types";
 import { Num, Term } from "@/components/ui/primitives";
-import { countdown, pct, pp, signedPct, signedUsd, usd } from "@/lib/format";
+import { countdown, odds, pct, pp, signedPct, signedUsd, usd } from "@/lib/format";
 import { useData } from "@/components/data/DataProvider";
 import { explorerTx } from "@/components/ui/Toast";
 import { marketsLabel, worldConditions } from "@/lib/eventText";
@@ -75,8 +75,8 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
               <Term tip="The chance of YES set by the odds pool, where YES$ and NO$ trade against each other. This is the market's price.">Odds</Term>
             </dt>
             <dd className="mt-0.5 flex items-baseline gap-3 font-semibold whitespace-nowrap">
-              <span className="text-[25px] leading-[30px] text-yes">YES {pct(view.pAmm, 0)}</span>
-              <span className="text-base text-no-ink">NO {pct(view.pAmm != null ? 1 - view.pAmm : null, 0)}</span>
+              <span className="text-[25px] leading-[30px] text-yes">YES {odds(view.pAmm)}</span>
+              <span className="text-base text-no-ink">NO {odds(view.pAmm != null ? 1 - view.pAmm : null)}</span>
             </dd>
           </div>
           {model && (
@@ -84,7 +84,7 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
               label={<Term tip="What the house market makers' published model says the chance is. Their quotes move the pool toward it.">Model fair odds</Term>}
               value={
                 <span className="flex items-center gap-1.5 text-ink">
-                  YES {pct(model.outputs.pFair, 0)}
+                  YES {odds(model.outputs.pFair)}
                   <WhyPrice model={model} />
                 </span>
               }
@@ -99,7 +99,7 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
                 </Term>
               ) : (
                 <span className="text-ink">
-                  YES {pct(perp.p, 0)} <span className="font-normal text-ink-2">({pp(view.pAmm != null && perp.p != null ? perp.p - view.pAmm : null)})</span>
+                  YES {odds(perp.p)} <span className="font-normal text-ink-2">({pp(view.pAmm != null && perp.p != null ? perp.p - view.pAmm : null)})</span>
                 </span>
               )
             }

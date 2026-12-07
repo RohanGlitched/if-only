@@ -57,7 +57,7 @@ await page.waitForTimeout(2500);
 
 await step("practice wallet + faucet", async () => {
   await page.getByRole("button", { name: "Connect", exact: true }).first().click();
-  await page.getByRole("button", { name: /practice wallet/i }).click();
+  await page.getByRole("button", { name: /^(Start with|Use your) a? ?practice wallet/i }).first().click();
   await settle("practice wallet + faucet", /1,000 practice USDC/);
 });
 await page.waitForTimeout(3000);
@@ -115,6 +115,31 @@ await step("merge", async () => {
   await settle("merge", /Merged \$100/);
 });
 await shot("done");
+
+await step("activity shows own trades", async () => {
+  await page.getByRole("tab", { name: "Activity" }).click();
+  await page.getByText(/Merged dollars|Split dollars/).first().waitFor({ timeout: 30000 });
+  sigs.push({ step: "activity shows own trades", sig: null, href: null });
+});
+
+if (process.argv.includes("--vault")) {
+  await page.goto(`${base}/vault`, { waitUntil: "networkidle" });
+  await page.waitForTimeout(3000);
+  await step("vault deposit", async () => {
+    await page.getByRole("radio", { name: "Deposit" }).first().click();
+    await page.locator("#vault-amt").fill("50");
+    await page.getByRole("button", { name: /^Deposit \$50/ }).click();
+    await settle("vault deposit", /Deposited \$50/);
+  });
+  await page.waitForTimeout(5000);
+  await step("vault withdraw", async () => {
+    await page.getByRole("radio", { name: "Withdraw" }).first().click();
+    await page.locator("#vault-amt").fill("1");
+    await page.getByRole("button", { name: /Withdraw shares/ }).click();
+    await settle("vault withdraw", /Withdrew/);
+  });
+  await shot("vault");
+}
 
 console.log(JSON.stringify(sigs, null, 2));
 console.log(errors.length ? `console errors:\n  ${[...new Set(errors)].slice(0, 8).join("\n  ")}` : "no console errors");

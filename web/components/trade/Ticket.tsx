@@ -71,7 +71,7 @@ export function Ticket(props: TicketProps) {
                   aria-checked={on}
                   onClick={() => onWorld(w)}
                   disabled={!open && ev.outcome !== w}
-                  className={`flex h-12 items-center justify-between rounded-[10px] border px-3.5 text-sm font-medium transition-colors disabled:opacity-40 ${
+                  className={`flex h-12 min-w-0 items-center justify-between gap-2 rounded-[10px] border px-3 text-sm font-medium transition-colors disabled:opacity-40 ${
                     on
                       ? w === 0
                         ? "border-yes bg-yes text-[color:var(--on-yes)]"
@@ -79,8 +79,8 @@ export function Ticket(props: TicketProps) {
                       : "border-line bg-surface text-ink-2 hover:text-ink"
                   }`}
                 >
-                  <span>{WNAME[w]} world</span>
-                  <span className="num opacity-80">{open ? odds(pr) : ev.outcome === w ? "Won" : "Void"}</span>
+                  <span className="whitespace-nowrap">{WNAME[w]} world</span>
+                  <span className="num whitespace-nowrap opacity-80">{open ? odds(pr) : ev.outcome === w ? "Won" : "Void"}</span>
                 </button>
               );
             })}
