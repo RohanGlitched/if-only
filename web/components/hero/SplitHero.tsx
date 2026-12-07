@@ -24,8 +24,8 @@ export interface HeroInitial {
 }
 
 const MQ_DESK = "(min-width: 768px)";
-/** Phones stack the worlds, so each needs room for its whole block: the split there stays within 44–56% (CSS matches). */
-const phoneSeam = (x: number) => Math.min(0.56, Math.max(0.44, x));
+/** Phones stack the worlds, so each needs room for its whole block: the split there stays within 46–54% (CSS matches). */
+const phoneSeam = (x: number) => Math.min(0.54, Math.max(0.46, x));
 const MQ_RM = "(prefers-reduced-motion: reduce)";
 function useMedia(q: string, server: boolean): boolean {
   return useSyncExternalStore(
@@ -216,7 +216,7 @@ export function SplitHero({ initial }: { initial: HeroInitial }) {
         </header>
 
         {/* The two worlds */}
-        <div className="relative max-md:mt-5 max-md:h-[min(54svh,470px)] md:absolute md:inset-0" onPointerLeave={() => setHover(0)}>
+        <div className="relative max-md:mt-5 max-md:h-[min(57svh,500px)] md:absolute md:inset-0" onPointerLeave={() => setHover(0)}>
           <div className="absolute inset-0 md:hidden [mask-image:linear-gradient(transparent,black_5%,black_95%,transparent)]">
             <FallbackLight vertical={false} />
             {!desktop && !fallback && (
@@ -288,8 +288,8 @@ function World({
       }}
       className={`absolute z-10 flex flex-col [container-type:inline-size] max-md:inset-x-0 ${
         yes
-          ? "max-md:top-0 max-md:h-[calc(clamp(0.44,var(--seam),0.56)*100%)] md:inset-y-0 md:left-0 md:w-[calc(var(--seam)*100%)] md:items-start md:pr-8 md:pl-[max(40px,4vw)]"
-          : "max-md:bottom-0 max-md:h-[calc((1-clamp(0.44,var(--seam),0.56))*100%)] md:inset-y-0 md:right-0 md:w-[calc((1-var(--seam))*100%)] md:items-end md:pr-[max(40px,4vw)] md:pl-8 md:text-right"
+          ? "max-md:top-0 max-md:h-[calc(clamp(0.46,var(--seam),0.54)*100%)] md:inset-y-0 md:left-0 md:w-[calc(var(--seam)*100%)] md:items-start md:pr-8 md:pl-[max(40px,4vw)]"
+          : "max-md:bottom-0 max-md:h-[calc((1-clamp(0.46,var(--seam),0.54))*100%)] md:inset-y-0 md:right-0 md:w-[calc((1-var(--seam))*100%)] md:items-end md:pr-[max(40px,4vw)] md:pl-8 md:text-right"
       } justify-center px-5 md:justify-start md:pt-[clamp(218px,29%,262px)] md:pb-[27%] [.hero-host[data-fallback]_&]:transition-[width,height] [.hero-host[data-fallback]_&]:duration-500`}
     >
       <div className={`flex min-w-0 flex-col transition-opacity duration-300 ${yes ? "md:items-start" : "md:items-end"} ${dimmed ? "opacity-55" : "opacity-100"}`}>
@@ -374,7 +374,7 @@ function FallbackLight({ vertical }: { vertical: boolean }) {
       ) : (
         <span
           className="hx-seam-h absolute inset-x-0 h-[2px] -translate-y-1/2 bg-[color:color-mix(in_srgb,var(--ink)_70%,transparent)] shadow-[0_0_18px_2px_color-mix(in_srgb,var(--ink)_30%,transparent)] transition-[top] duration-500"
-          style={{ top: "calc(clamp(0.44, var(--seam), 0.56) * 100%)" }}
+          style={{ top: "calc(clamp(0.46, var(--seam), 0.54) * 100%)" }}
         />
       )}
     </div>
