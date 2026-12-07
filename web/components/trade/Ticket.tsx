@@ -850,6 +850,20 @@ function SplitForm({ view, acct, av }: TicketProps) {
   const limits = worldsUsed.map((w) => ({ w, bal: Math.max(0, acct?.bal[w] ?? 0), free: Math.max(0, av?.free[w] ?? 0), im: av?.im[w] ?? 0 }));
   const maxMerge = acct ? Math.floor(Math.min(...limits.map((l) => Math.min(l.bal, l.free))) * 100) / 100 : 0;
   const over = mode === "split" ? v > usdc + 1e-9 : v > maxMerge + 1e-9;
+  // Program check_margin: taking dollars out of a world with positions needs every market's price within
+  // max_staleness and each market with a position within the risk limit, or the merge fails as StalePrice.
+  const { snapshot } = useData();
+  const holding = acct ? worldsUsed.some((w) => acct.pos[w]?.some((p) => p.size !== 0)) : false;
+  const staleSym =
+    mode === "merge" && holding && snapshot
+      ? view.markets.find((mk, i) => {
+          const o = snapshot.oracles.find((x) => x.assetId === mk.assetId);
+          if (!o || !(o.publishTs > 0)) return false;
+          const age = snapshot.now - o.publishTs;
+          const held = worldsUsed.some((w) => (acct?.pos[w]?.[i]?.size ?? 0) !== 0);
+          return age > (snapshot.config.maxStaleness ?? 120) || (held && feedStale(o, snapshot.now, snapshot.config));
+        })?.symbol ?? null
+      : null;
 
   // Merge and withdraw show the most you can take out, kept in step with it (after a merge, a withdrawal or a price
   // move) until the user types their own amount. Split starts at 100.
@@ -986,7 +1000,7 @@ function SplitForm({ view, acct, av }: TicketProps) {
         </Button>
       ) : (
         <FundingGate usdNeeded={mode === "split" && v > 0 ? v : 0} needsAccount={mode === "split" && !acct}>
-          <Button size="lg" disabled={!v || over} loading={busy === mode} onClick={go}>
+          <Button size="lg" disabled={!v || over || !!staleSym} loading={busy === mode} onClick={go}>
             {mode === "merge" && !(v > 0)
               ? maxMerge < 0.01
                 ? isReality
@@ -998,6 +1012,11 @@ function SplitForm({ view, acct, av }: TicketProps) {
         </FundingGate>
       )}
       {over && v > 0 && mode === "merge" && <p className="text-xs text-ink-2">{mergeWhy}</p>}
+      {staleSym && !over && (
+        <p className="text-xs leading-[18px] text-ink-2" role="status">
+          {staleSym} price is updating. With positions open here, {isReality ? "withdrawing" : "merging"} waits for a fresh price. Try again shortly.
+        </p>
+      )}
       </StickyCta>
       {acct && !isReality && <p className="num text-xs text-ink-3">Total split in this event: {usd(ev.totalSplit, 0)}</p>}
     </div>
