@@ -260,7 +260,7 @@ export function MathSection() {
         <V>u</V>
       </Formula>
       <P>
-        A swap adds the input (after the 30 bps fee) to one reserve and solves the invariant for the other with a safeguarded Newton step (bracketed, with Halley-style corrections), starting from the current <V>u</V>, for at most 60 steps to a tolerance of 1e-12.
+        A swap adds the input (after the swap fee: 30 bps at open, rising to 90 bps at resolution) to one reserve and solves the invariant for the other with a safeguarded Newton step (bracketed, with Halley-style corrections), starting from the current <V>u</V>, for at most 60 steps to a tolerance of 1e-12.
       </P>
       <Formula label="swaps" caption="Buying YES with Δ NO$ (top) and buying NO with Δ YES$ (bottom). The output is the drop in the other reserve.">
         <span className="inline-flex flex-col gap-1">

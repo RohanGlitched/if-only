@@ -2,6 +2,7 @@ import { DocSection, FieldTable, H3, P, UL, LI, Note } from "../Layout";
 import { LiveParams } from "../LiveParams";
 import { C } from "../Code";
 import { Staleness } from "../Live";
+import { RESOLUTION_PATH_NOTE } from "@/lib/copy";
 
 const explorer = (a: string) => `https://explorer.solana.com/address/${a}?cluster=devnet`;
 
@@ -23,7 +24,7 @@ export function FeesSection() {
         typeLabel="Rate"
         fields={[
           { name: "Branch taker fee", type: "6 bps", desc: "Of the notional of every branch perp trade, in that world's dollars." },
-          { name: "Swap fee", type: "30 bps", desc: "Of the input to a pm-AMM swap, in the input world's dollars." },
+          { name: "Swap fee", type: "30 → 90 bps", desc: "Of the input to a pm-AMM swap, in the input world's dollars. 30 bps when the pool opens, rising linearly over the pool's life (swap_fee_ramp_pct 200) to a 90 bps cap (swap_fee_max_bps) at resolution." },
           { name: "Landing fee", type: "2 bps", desc: "Of the winning-world balance moved into Reality when it lands." },
           { name: "Split and merge", type: "Free", desc: "Moving between USDC and conditional dollars costs nothing." },
           { name: "Liquidation penalty", type: "1%", desc: "Of the notional closed. It goes to the World Vault, and 20% of it goes to whoever called the liquidation." },
@@ -57,7 +58,7 @@ export function AccountsSection() {
           { name: "admin, keeper", type: "Pubkey", desc: "Admin sets parameters; the keeper key may post fallback prices on local validators only." },
           { name: "usdc_mint, vault_usdc", type: "Pubkey", desc: "The practice USDC mint and the vault's token account (PDA [\"vault_usdc\"])." },
           { name: "protocol", type: "Pubkey", desc: "Collects the protocol share of fees." },
-          { name: "taker_fee_bps, swap_fee_bps, land_fee_bps", type: "u16", desc: "6, 30 and 2." },
+          { name: "taker_fee_bps, swap_fee_bps, land_fee_bps", type: "u16", desc: "6, 30 and 2. The swap fee then ramps: swap_fee_ramp_pct 200, swap_fee_max_bps 90; swaps stop at least swap_cutoff_min 300 s before resolution." },
           { name: "fee_split", type: "[u16; 3]", desc: "Vault, protocol and creator shares: 70 / 20 / 10." },
           { name: "im_bps, mm_bps, liq_penalty_bps", type: "u16", desc: "1000 (10x), 500 and 100." },
           { name: "max_premium_bps", type: "u16", desc: "1500: no world may trade more than 15% from spot." },
@@ -199,7 +200,7 @@ export function OracleSection() {
           <C>sample</C> crank.
         </LI>
         <LI>
-          Oracle events resolve from the canonical Pyth update, the one with <C>prev_publish_time &lt; resolve_ts ≤ publish_time</C>, when it is passed with the call. Without it, from <C>resolve_ts + 300</C> the earliest stored sample at or after <C>resolve_ts</C> decides the outcome; if the keeper is briefly away, anyone can call <C>sample</C>. If nobody has resolved the event an hour after <C>resolve_ts</C>, the admin may resolve it by hand.
+          Oracle events resolve from the canonical Pyth update, the one with <C>prev_publish_time &lt; resolve_ts ≤ publish_time</C>, when it is passed with the call. Without it, from <C>resolve_ts + 300</C> the earliest stored sample at or after <C>resolve_ts</C> decides the outcome; if the keeper is briefly away, anyone can call <C>sample</C>. If nobody has resolved the event an hour after <C>resolve_ts</C>, the admin may resolve it by hand. {RESOLUTION_PATH_NOTE}
         </LI>
       </UL>
     </DocSection>

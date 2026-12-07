@@ -59,7 +59,20 @@ const TIP =
 /** Header fact: "PREDICT pm-AMM" over "YES X%", linking to the twin market. */
 export function PredictOdds({ eventId }: { eventId: number }) {
   const t = usePredictTwin(eventId);
-  if (!t || t.price === null) return null;
+  if (!t) return null;
+  if (t.price === null)
+    return (
+      <div className="min-w-0">
+        <dt className="text-xs text-ink-2">
+          <Term tip={`${TIP} The twin is created and awaiting liquidity from PREDICT's devnet faucet, so it has no price yet.`}>PREDICT twin</Term>
+        </dt>
+        <dd className="mt-1 text-sm font-medium whitespace-nowrap">
+          <a href={t.appUrl} target="_blank" rel="noreferrer" className="link text-ink-2" aria-label="PREDICT pm-AMM twin market, awaiting liquidity. Opens the market on PREDICT.">
+            Awaiting liquidity
+          </a>
+        </dd>
+      </div>
+    );
   return (
     <div className="min-w-0">
       <dt className="text-xs text-ink-2">
@@ -77,7 +90,17 @@ export function PredictOdds({ eventId }: { eventId: number }) {
 /** One plain line for the "Why this price" panel. */
 export function PredictOddsLine({ eventId }: { eventId: number }) {
   const t = usePredictTwin(eventId);
-  if (!t || t.price === null) return null;
+  if (!t) return null;
+  if (t.price === null)
+    return (
+      <span className="mt-1.5 block">
+        PREDICT twin:{" "}
+        <a href={t.appUrl} target="_blank" rel="noreferrer" className="link text-ink">
+          created, awaiting liquidity
+        </a>{" "}
+        <span className="text-ink-3">(no price until PREDICT&apos;s devnet faucet funds it)</span>
+      </span>
+    );
   return (
     <span className="mt-1.5 block">
       PREDICT pm-AMM: <span className="text-ink">{t.winner ? `${t.winner.toUpperCase()} won` : odds(t.price)}</span>{" "}

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { SectionHeading, ButtonLink, Button } from "@/components/ui/primitives";
 import { useFlagship } from "./Hero";
 import { RELAYER_PAYS_RENT } from "@/lib/data/rent";
-import { RESOLUTION_RULE, ADMIN_FALLBACK, BOND_LINE, TEAM_CUT, LANDING_RULE, COMPARE_FAQ } from "@/lib/copy";
+import { RESOLUTION_RULE, ADMIN_FALLBACK, BOND_LINE, TEAM_CUT, LANDING_RULE, COMPARE_FAQ, SWAP_FEE_SHORT } from "@/lib/copy";
 
 const QA: { q: string; a: React.ReactNode }[] = [
   {
@@ -46,7 +46,7 @@ const QA: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "What are the fees?",
-    a: `0.06% on perp trades, 0.30% on odds swaps, 0.02% on landing. Splitting and merging are free. ${TEAM_CUT}`,
+    a: `0.06% on perp trades, ${SWAP_FEE_SHORT}, 0.02% on landing. Splitting and merging are free. ${TEAM_CUT}`,
   },
   {
     q: "Who is on the other side of my trade?",

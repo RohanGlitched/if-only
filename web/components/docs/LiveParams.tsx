@@ -10,7 +10,7 @@ export function LiveParams() {
   const rows: [string, string][] = c
     ? [
         ["Branch taker fee", `${c.takerFeeBps} bps`],
-        ["Swap fee", `${c.swapFeeBps} bps`],
+        ["Swap fee", c.swapFeeMaxBps && c.swapFeeMaxBps > c.swapFeeBps ? `${c.swapFeeBps} → ${c.swapFeeMaxBps} bps` : `${c.swapFeeBps} bps`],
         ["Landing fee", `${c.landFeeBps} bps`],
         ["Fee split", `${c.feeSplit.vault} / ${c.feeSplit.protocol} / ${c.feeSplit.creator}`],
         ["Initial margin", `${c.imBps / 100}% (${Math.round(10_000 / c.imBps)}x)`],
@@ -18,6 +18,7 @@ export function LiveParams() {
         ["Liquidation penalty", `${c.liqPenaltyBps / 100}%`],
         ["Premium cap", `${c.maxPremiumBps / 100}%`],
         ["Event bond", usd(c.bondUsdc, 0)],
+        ...(c.swapCutoffMin ? ([["Swaps stop at least", `${Math.round(c.swapCutoffMin / 60)} min before`]] as [string, string][]) : []),
       ]
     : [];
   return (
@@ -30,7 +31,7 @@ export function LiveParams() {
         {(rows.length ? rows : Array.from({ length: 9 }, () => ["", ""] as [string, string])).map(([k, v], i) => (
           <div key={i} className="border-b border-line py-3.5 sm:border-r sm:px-4 sm:[&:nth-child(3n)]:border-r-0 sm:[&:nth-child(3n+1)]:pl-0">
             <dt className="text-xs text-ink-2">{k || <span className="skeleton block h-3 w-20" />}</dt>
-            <dd className="num mt-1 text-[15px] font-semibold text-ink">{v || <span className="skeleton block h-4 w-14" />}</dd>
+            <dd className="num mt-1 text-base font-semibold text-ink">{v || <span className="skeleton block h-4 w-14" />}</dd>
           </div>
         ))}
       </dl>

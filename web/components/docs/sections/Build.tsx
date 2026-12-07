@@ -82,8 +82,8 @@ export function ImpactApiSection() {
       lede="What is an event worth to an asset? The branch markets answer that in dollars, every second, and the API serves it as data."
     >
       <P>
-        The gap between the YES-world price and the NO-world price is a conditional spread: an estimate of how far the asset moves because of the event. Desks can hedge with it, newsrooms can quote it (for example: SOL is priced
-        a set number of dollars lower if the Fed hikes), and agents can read it to size trades. Each figure comes with the odds, so readers see the chance and the effect side by side.
+        The gap between the YES-world price and the NO-world price is a conditional spread: an estimate of how far the asset moves because of the event. Desks can hedge with it, newsrooms can quote it (for example: how many dollars higher SOL
+        is priced in the world where BTC ends the week at or above $48,080), and agents can read it to size trades. Each figure comes with the odds, so readers see the chance and the effect side by side.
       </P>
       <UL>
         <LI>
@@ -262,7 +262,7 @@ export function PracticeWalletSection() {
       <UL>
         <LI>Choosing the practice wallet creates a new Solana keypair in your browser. The secret key is kept in this browser&apos;s local storage and never sent to our servers.</LI>
         <LI>A new practice wallet receives 1,000 practice USDC from the faucet. The faucet mints our own test token, which has no cash value, and paces requests per wallet.</LI>
-        <LI>Solflare, Phantom and Backpack work the same way: you sign as the owner, and the relayer pays the network fee.</LI>
+        <LI>Solflare, Phantom and Backpack work the same way: you sign as the owner, and the relayer pays the network fee and the rent for new trader accounts, within its hourly budgets.</LI>
       </UL>
       <H3 id="pw-relay">What the relayer checks</H3>
       <P>The browser builds each transaction with the relayer as fee payer and signs it as the owner. Before co-signing, the relayer at <C>/api/relay</C>:</P>
@@ -272,6 +272,13 @@ export function PracticeWalletSection() {
         <LI>requires a valid owner signature, simulates the transaction, and refuses anything that would cost it more than a small fee;</LI>
         <LI>paces requests per network and per wallet, and pauses optional traffic if its balance runs low.</LI>
       </UL>
+      <H3 id="pw-blink">Trade from a Blink</H3>
+      <P>
+        Every event has a Blink at <C>ifonlymarkets.xyz/blink/&lt;id&gt;</C>, hosted on this site. It draws the same Solana Action that any Blink client reads (<C>/api/actions/trade</C>, which
+        defaults to the first flagship event when no <C>?event</C> is given): one-tap long-if-YES and short-if-NO buttons, plus your own world, direction and amount. You sign once with Solflare or a
+        one-tap practice wallet. One transaction funds a new wallet with practice USDC, splits the dollars and opens the position, and the relayer pays the fee and rent, so a wallet with 0 SOL can trade. On a
+        phone, Share as Blink opens the system share sheet.
+      </P>
       <H3 id="pw-backup">Back up or move your key</H3>
       <P>
         Open the wallet menu and choose <strong className="font-medium text-ink">Back up secret key</strong>. It copies the key in base58, which Solflare, Phantom and Backpack can import. Clearing site data removes the key from this

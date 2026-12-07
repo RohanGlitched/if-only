@@ -114,7 +114,7 @@ export function EfficiencyCalculator() {
         <div className="grid grid-cols-2 content-start gap-x-6 gap-y-4">
           <Out label="YES$ you hold" value={r.yesHeld.toLocaleString("en-US", { maximumFractionDigits: 2 })} sub={`Ideal 1/p: ${r.ideal.toLocaleString("en-US", { maximumFractionDigits: 2 })}`} />
           <Out label="Margin efficiency" value={`${r.eff.toFixed(3)}x`} sub={`1/p = ${(1 / p).toFixed(3)}x`} />
-          <Out label="Swap: NO$ in, YES$ out" value={r.q.out.toLocaleString("en-US", { maximumFractionDigits: 2 })} sub={`Fee ${r.q.fee.toFixed(2)} NO$ (30 bps)`} />
+          <Out label="Swap: NO$ in, YES$ out" value={r.q.out.toLocaleString("en-US", { maximumFractionDigits: 2 })} sub={`Fee ${r.q.fee.toFixed(2)} NO$ (30 bps, the fee at pool open; it rises to 90 bps at resolution)`} />
           <Out label="Price impact" value={pct(Math.max(0, r.q.impact), 2)} sub={`Odds ${odds(r.q.pBefore)} to ${odds(r.q.pAfter)}`} />
           <Out label={`Exposure at ${lev}x, YES world`} value={usd(r.yesHeld * lev, 2)} sub="Only if YES happens" />
           <Out label="If NO happens" value="YES$ void" sub="Loss capped at the deposit" />
@@ -146,7 +146,7 @@ export function LiveExample() {
       </div>
       <figcaption className="mt-3 max-w-[68ch] text-sm leading-[1.6] text-ink-2">
         {mode === "mock" ? "Preview data from the built-in simulator." : "Live from the devnet program."} The line arrives from the left, forks at now, and each branch ends at that world&apos;s price. Hover for readouts.
-        {flag?.m0 && (
+        {flag?.m0 && Math.abs(flag.m0.impactPct) >= 0.0005 && (
           <>
             {" "}
             Right now the event moves {flag.m0.symbol} by {signedUsd(flag.m0.impact)} ({signedPct(flag.m0.impactPct, 2)}) and resolves in {countdown(flag.secondsToResolve)}.

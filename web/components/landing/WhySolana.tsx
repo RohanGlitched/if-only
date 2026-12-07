@@ -86,7 +86,7 @@ export function WhySolana() {
     <LandingSection
       id="why-solana"
       title="Why Solana"
-      lede="Two worlds per event means twice the accounts, a price read on every trade and a crank for every position that lands. That only works where a transaction costs a fraction of a cent and lands in under a second."
+      lede="Two worlds per event means twice the accounts, a price read on every trade and a crank for every position that lands. That works where a transaction costs a fraction of a cent: slots come every quarter of a second, and a trade confirms about 2.5 seconds after the click."
     >
       <div className="grid gap-x-12 gap-y-12 md:grid-cols-2 lg:grid-cols-3">
         <Fact

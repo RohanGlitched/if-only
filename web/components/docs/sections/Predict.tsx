@@ -36,12 +36,14 @@ export function PredictSection() {
         </LI>
         <LI>
           <strong className="font-medium text-ink">Twin markets.</strong> Each flagship event has a binary market on PREDICT&apos;s program with the event&apos;s own question, an end time equal to
-          the event&apos;s trading close, and a seed price equal to the model&apos;s fair odds when it was created. Liquidity comes from PREDICT&apos;s devnet faucet (mock USDC).
+          the event&apos;s trading close, and a seed price equal to the model&apos;s fair odds when it was created. Twins exist for events 17, 18, 8, 9 and 24. Liquidity comes from PREDICT&apos;s devnet faucet
+          (mock USDC), which pays about 20 mUSDC a day, so the twins are awaiting liquidity: the keeper claims daily and funds 17 and 18 first, toward 40 mUSDC each.
         </LI>
         <LI>
-          <strong className="font-medium text-ink">A third odds reading.</strong> The trade page shows <C>PREDICT pm-AMM</C> next to the pool odds and the model&apos;s fair odds, linked to the
-          twin&apos;s account. Anyone can trade the twin through PREDICT&apos;s program and SDK. When it sits further from the model than PREDICT&apos;s 2% swap fee, the keeper makes one small trade toward the
-          model (at most 40 mUSDC per trade and 300 per day), so outside trades show up as a visible gap.
+          <strong className="font-medium text-ink">A third odds reading, once funded.</strong> The trade page lists each twin with its market link and its status. It will show the twin&apos;s
+          price next to the pool odds and the model&apos;s fair odds once the twin holds liquidity; until then no PREDICT price is shown. Anyone can trade a funded twin through PREDICT&apos;s program and SDK.
+          When it sits further from the model than PREDICT&apos;s 2% swap fee, the keeper makes one small trade toward the model (at most 40 mUSDC per trade and 300 per day), so the twin is a venue
+          demonstration kept near our model, and outside trades show up as a visible gap.
         </LI>
         <LI>
           <strong className="font-medium text-ink">An oracle adapter.</strong> PREDICT markets are resolved by their authority, and PREDICT&apos;s hackathon kit lists an oracle adapter among the
