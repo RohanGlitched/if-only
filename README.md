@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/cover.png" alt="If Only: long SOL only if the Fed hikes. If it doesn't, your dollar comes back." width="100%" />
+  <img src="docs/cover.png" alt="If Only: perps that only exist if an event happens. One dollar backs a position in each world, and if the other world happens, your dollar comes back." width="100%" />
 </p>
 
 # If Only
@@ -8,16 +8,17 @@
 
 A pm-AMM between the two dollars prices the event itself, so one product is both a perp exchange and a prediction market. It runs as one Anchor program on Solana devnet with practice USDC.
 
-**Live:** https://iff-ten.vercel.app (custom domain ifonlymarkets.xyz once DNS serves)
+**Live:** https://ifonlymarkets.xyz
 **Program (devnet):** `HnUBnTfGvLezvU7VgsZu9y6bb3yhzK8CaMWrCkwh8ngt`
+**Android:** https://ifonlymarkets.xyz/android ([APK, release v1.0.0](https://github.com/RohanGlitched/if-only/releases/download/v1.0.0/if-only.apk))
 
 ## Try it in 60 seconds
 
-1. Open https://iff-ten.vercel.app and press **Connect**, then **Start with a practice wallet**. A key is created in your browser and the faucet sends 1,000 practice USDC. A relayer pays every network fee, so you need no SOL.
-2. Open the terminal on the Fed event. On the ticket, choose **Split $100**: you now hold 100 YES$ and 100 NO$.
-3. Pick the **YES world** and open a long or a short. The ticket shows what happens to the trade in each world before you send it.
+1. Open https://ifonlymarkets.xyz and press **Connect**, then **Start with a practice wallet**. A key is created in your browser, the faucet sends 1,000 practice USDC and devnet SOL for account rent, and a relayer pays every network fee.
+2. Open the week-long flagship event, https://ifonlymarkets.xyz/trade/17: *Will BTC be at or above $48,080 at 00:00 UTC on Monday Dec 14?* SOL and ETH trade in each of its two worlds. On the ticket, choose **Split $100**: you now hold 100 YES$ and 100 NO$.
+3. Pick the **YES world** and open a long or a short on SOL. The ticket shows what happens to the trade in each world before you send it.
 4. Optional: **Buy odds** swaps NO$ for YES$ in the event's pool; **Merge** turns pairs back into USDC.
-5. Every 20 minutes a price event resolves on its own. Watch the losing world dissolve and the winning positions land in Reality, the plain perp market. Every toast links the transaction on the Solana explorer.
+5. Every 20 minutes a short price event resolves on its own. Watch the losing world dissolve and the winning positions land in Reality, the plain perp market. Every toast links the transaction on the Solana explorer.
 
 ## How it works
 
@@ -25,19 +26,19 @@ A pm-AMM between the two dollars prices the event itself, so one product is both
 |---|---|
 | Split | `split` takes USDC into the event's escrow and credits one YES$ and one NO$ per dollar. Merge reverses it. |
 | Trade inside a world | `trade` opens a branch perp on SOL, BTC or ETH inside one world, margined only by that world's dollars. Price = Pyth spot × (1 + skew / skew scale), with a 15% premium cap. |
-| Buy odds | `swap` trades YES$ against NO$ in a dynamic pm-AMM (Paradigm's construction). Its price is the probability of YES. |
-| Resolve | Price events resolve from Pyth with no resolver. The Fed and CPI events resolve from their public source by the admin key (see Security). |
-| Land | `land` moves each winning-world account into Reality at entry prices (2 bps). The losing world is void. A permissionless crank lands every account. |
+| Buy odds | `swap` trades YES$ against NO$ in a dynamic pm-AMM (Paradigm's construction). Its price is the probability of YES. On price events, swaps stop in the last quarter of the pool's life, at least 60 seconds and at most 2 hours before resolution. |
+| Resolve | Price events resolve from Pyth. Anyone can submit the canonical update, the one Pyth print with `prev_publish_time < resolve_ts ≤ publish_time`. If none is submitted, from `resolve_ts + 300 s` the program uses the earliest stored sample at or after `resolve_ts`. If nobody has resolved an hour after `resolve_ts`, the admin may resolve it by hand. The Fed and CPI events resolve from their public source by an allowlisted resolver key (see Keys and trust). |
+| Land | `land` moves each winning-world account into Reality at entry prices (2 bps). The losing world is void. For the first 10 minutes after resolution only the account's owner can land it; after that anyone can, and the keeper lands every account. |
 
-The **World Vault** is the counterparty to every branch trade in both worlds and seeds every odds pool. Fees are 6 bps per branch trade, 30 bps per odds swap and 2 bps per landing, split by the program 70% to the vault, 20% to the protocol and 10% to the event creator. A fee is booked in the world where it is paid, so revenue is counted odds-weighted: `p · fees_yes + (1 − p) · fees_no`.
+The **World Vault** is the counterparty to every branch trade in both worlds and seeds every odds pool. Fees are 6 bps per branch trade, 30 bps per odds swap and 2 bps per landing, split by the program 70% to the vault, 20% to the protocol and 10% to the event creator. The team creates every listed event today, so during the curated beta both the protocol's 20% and the creator's 10% go to the team. A fee is booked in the world where it is paid, so revenue is counted odds-weighted: `p · fees_yes + (1 − p) · fees_no`.
 
 ## Why Solana
 
-- **Cheap enough for two worlds.** Every event doubles the accounts, every trade reads a price, and landing runs once per trader account every 20 minutes. Our median transaction fee is 5,000 lamports (about $0.0003); the live figures, measured from the program's own recent transactions, are on the landing page and at `/api/facts`.
-- **Pyth in the same transaction.** Every instruction that needs a price receives Pyth's PriceUpdateV2 account and checks its owner, feed id and verification before using it.
+- **Cheap enough for two worlds.** Every event doubles the accounts, every trade reads a price, and landing runs once per trader account. A bot trade with one signature pays 5,000 lamports; a relayed user trade carries two signatures (relayer and owner) and pays 10,000 lamports, about $0.0006. A trader's account in one event holds about 0.001 SOL of rent (259 bytes), paid once and refunded when the account is closed. The live figures, measured from the program's own recent transactions and the cluster, are on the landing page and at `/api/facts`.
+- **Pyth in the same transaction.** Each trade passes the newest Pyth PriceUpdateV2 account, and the program checks its owner, feed id and verification before using it. Anything older than 2 minutes is refused for new risk.
 - **Token-2022 collateral** through the token interface for escrows and the vault.
 - **Lineage.** The conditional dollars follow Gnosis's conditional tokens and MetaDAO's conditional vaults. What is new is the pm-AMM between the two dollars and leveraged perps inside each world.
-- **Partners.** Solflare is the first wallet, with an "Open in Solflare" deep link on phones. On the roadmap: the vault hedges its net exposure on a Solana perp venue such as Phoenix.
+- **Built for the Solana ecosystem.** Solflare (integrated): the first wallet, with an "Open in Solflare" deep link on phones, and Mobile Wallet Adapter in the Android app. Planned: SDK integration with perp venues such as Phoenix, so the vault can hedge its net exposure.
 
 ## Architecture
 
@@ -47,7 +48,7 @@ The **World Vault** is the counterparty to every branch trade in both worlds and
 | SDK | `sdk/` | TypeScript: IDL, PDAs, decoders, instruction builders, and the pm-AMM and perp math matching the program. Import it from the repo (`./sdk/src`); it is not on npm. |
 | Web | `web/` | Next.js app: landing, terminal, events, portfolio, vault, stats, docs, the public Event Impact API (`/api/v1/*`), the practice-wallet faucet and the fee relayer. |
 | Keeper | `keeper/` | Services on a VM: oracle samples every 10 s, resolution, the landing crank, liquidations, rolling 20-minute events, the house market makers, and a Firestore indexer for history. |
-| Android | `android/` | Native Kotlin and Jetpack Compose app with Mobile Wallet Adapter and a Keystore-sealed practice wallet. Debug APK: see [Releases](https://github.com/RohanGlitched/if-only/releases). |
+| Android | `android/` | Native Kotlin and Jetpack Compose app with Mobile Wallet Adapter and a Keystore-sealed practice wallet. Signed release v1.0.0: [if-only.apk](https://github.com/RohanGlitched/if-only/releases/download/v1.0.0/if-only.apk), SHA-256 `85ca976e57a4e253536a5aa1b74e948d29028ef29301ccf5939662f397c1042d`; install steps and the signing certificate at https://ifonlymarkets.xyz/android. |
 
 ## Addresses (devnet)
 
@@ -74,23 +75,23 @@ npm test                         # 57 tests: perps, pm-AMM, lifecycle, security 
 cd web && npm ci && npm run dev  # http://localhost:3000, reads live devnet by default
 
 # Read the public API
-curl -s https://iff-ten.vercel.app/api/v1/impact | jq '.impact[0]'
+curl -s https://ifonlymarkets.xyz/api/v1/impact | jq '.impact[0]'
 ```
 
 The keeper and bots need their own keys and a Google Cloud project for the indexer; see `keeper/VERCEL-ENV.md` and `keeper/deploy/`.
 
 ## Security notes
 
-Judges' first round found real problems, and the program was changed for them (v2, regression tests in `tests/security.ts`):
+Program v2 is a hardening pass, with a regression test for each item in `tests/security.ts`:
 
-- **Integer casts.** A swap with an amount of 2^63 or more could mint balance. Every u64 is now converted with checks, and each handler asserts that ledgers and escrow still balance. Swaps are capped at 4x the pool's reserves.
-- **Public events.** Anyone could create a vault-funded event at any odds and resolve it themselves. Public creators now fund their pool and allocation from their own USDC, manual events need an allowlisted resolver, and the admin can slash the creator's bond until 24 hours after resolution. Public creation is off on devnet (`max_alloc_public = 0`); this site lists events by curation and the events page takes proposals.
-- **Margin and liquidation.** Equity is valued at the price a position can close at, liquidation uses the oracle price within the premium cap, and a second account can no longer trade a victim into liquidation.
-- **Oracle.** Prices older than 120 seconds, or with a confidence interval wider than 2%, block anything that adds risk; 600 seconds applies to risk-reducing actions and liquidations. While the devnet ETH feed runs stale, ETH branch markets are reduce-only. Price events resolve from the first Pyth update at or after the resolve time when one is posted, otherwise from the earliest stored sample within 300 seconds.
-- **Landing and the vault.** Debt is carried into Reality instead of forgiven, idle accounts cannot block `land_vault`, a resolved event's expected result joins the vault's book value until it lands, LP shares lock for an hour after a deposit, and oracle-event swaps stop in the last quarter of a pool's life. An oracle event cannot list its own condition asset as a market.
+- **Integer casts.** Every u64 is converted with checks, and each handler asserts that ledgers and escrow still balance. Swaps are capped at 4x the pool's reserves.
+- **Public events.** Public creators fund their pool and allocation from their own USDC and post a bond that the admin can slash until 24 hours after resolution. Manual events need an allowlisted resolver. On devnet public creation is switched off (`max_alloc_public = 0`), so this site lists events by curation and the events page takes proposals for review.
+- **Margin and liquidation.** Equity is valued at the price a position can close at, liquidation uses the oracle price within the premium cap, and one account cannot trade another into liquidation.
+- **Oracle.** Prices older than 120 seconds, or with a confidence interval wider than 2%, block anything that adds risk; 600 seconds applies to risk-reducing actions and liquidations. While the devnet ETH feed runs stale, ETH branch markets are reduce-only. Price events resolve by the rule in the table above.
+- **Landing and the vault.** Debt is carried into Reality, idle accounts cannot block `land_vault`, a resolved event's expected result joins the vault's book value until it lands, LP shares lock for an hour after a deposit, and price-event swaps stop before resolution as described above. An oracle event cannot list its own condition asset as a market.
 - **Relayer and faucet.** The relayer co-signs only an allowlist of user instructions, with capped compute, and both are rate limited in Firestore.
 
-**Keys and trust (devnet).** One admin key sets parameters and oracles, resolves the Fed and CPI events (with the keeper, the only allowlisted resolvers), can slash bonds, receives protocol fees and holds the program's upgrade authority. Admin powers have no timelock today. The plan for mainnet is a multisig with a timelock and an external audit. Nothing here is audited, and nothing has cash value.
+**Keys and trust (devnet).** One admin key sets parameters and oracles, resolves the Fed and CPI events (with the keeper, the only allowlisted resolvers), may resolve a price event by hand if nobody resolves it from Pyth within an hour, can slash bonds, receives protocol fees and holds the program's upgrade authority. Admin powers have no timelock on devnet. The mainnet plan is a multisig with a timelock and an external audit. Practice dollars have no cash value.
 
 ## House market makers
 
@@ -98,8 +99,9 @@ On devnet, liquidity comes from house market makers run by the team. They quote 
 
 ## Links
 
-- Live app: https://iff-ten.vercel.app
-- Docs: https://iff-ten.vercel.app/docs
-- Event Impact API: https://iff-ten.vercel.app/api/v1/impact
-- Health: https://iff-ten.vercel.app/api/health
-- Android APK: [Releases](https://github.com/RohanGlitched/if-only/releases)
+- Live app: https://ifonlymarkets.xyz
+- Flagship event: https://ifonlymarkets.xyz/trade/17
+- Docs: https://ifonlymarkets.xyz/docs
+- Event Impact API: https://ifonlymarkets.xyz/api/v1/impact
+- Health: https://ifonlymarkets.xyz/api/health
+- Android app: https://ifonlymarkets.xyz/android

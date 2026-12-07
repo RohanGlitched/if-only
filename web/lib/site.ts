@@ -7,7 +7,7 @@ export const SITE_URL = process.env.NEXT_PUBLIC_CANONICAL_URL || "https://ifonly
 export const SITE_NAME = "If Only";
 export const SITE_TAGLINE = "Trade the world you believe in.";
 export const SITE_DESCRIPTION =
-  "Long SOL only if the Fed hikes. If it doesn't, your dollar comes back. If Only splits each event into a YES world and a NO world; one dollar backs a leveraged position in each, and the world that happens lands in the real market.";
+  "Perps that only exist if an event happens. If Only splits each event into a YES world and a NO world; one dollar backs a leveraged position in each, the world that happens lands in the real market, and if the other one happens, your dollar comes back.";
 
 /** Public source repository. */
 export const REPO_URL = process.env.NEXT_PUBLIC_REPO_URL || "https://github.com/RohanGlitched/if-only";
