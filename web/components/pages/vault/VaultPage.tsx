@@ -13,6 +13,8 @@ import { LABEL, TIP, useProof } from "@/lib/proof";
 import { HOUSE_MM } from "@/lib/site";
 import { explorerTx } from "@/components/ui/Toast";
 import { readLp, vaultAction, type LpState } from "./vaultTx";
+import { LandedBreakdown } from "./LandedBreakdown";
+import { VAULT_KEYS_TEXT } from "@/lib/vaultCopy";
 import { useCallback, useEffect } from "react";
 
 const TIPS = {
@@ -67,7 +69,7 @@ export function VaultPage() {
             items={[
               { label: <Term tip={TIPS.tvl}>Total value</Term>, value: <span className="num">{compactUsd(tvl)}</span>, sub: `${v.totalShares.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 })} shares` },
               { label: <Term tip={TIPS.share}>Share price</Term>, value: <span className="num">{sharePrice != null ? `$${sharePrice.toFixed(4)}` : "—"}</span>, sub: "Book value per share" },
-              { label: <Term tip={TIPS.free}>Free USDC</Term>, value: <span className="num">{compactUsd(v.freeUsdc)}</span>, sub: tvl ? `${pct(v.freeUsdc / tvl, 0)} of total` : undefined },
+              { label: <Term tip={TIPS.free}>Free USDC</Term>, value: <span className="num">{compactUsd(v.freeUsdc)}</span>, sub: tvl ? `${pct(v.freeUsdc / tvl, 1)} of total, withdrawable now` : undefined },
               { label: <Term tip={TIPS.allocated}>Allocated to events</Term>, value: <span className="num">{compactUsd(v.allocated)}</span>, sub: tvl ? `${pct(v.allocated / tvl, 0)} of total` : undefined },
               { label: <Term tip={TIP.vault}>{LABEL.vault}</Term>, value: <span className="num">{proof ? usd(proof.fees.vault, 2) : "—"}</span>, sub: "70%, odds-weighted" },
               {
@@ -162,6 +164,8 @@ export function VaultPage() {
         </div>
       </Section>
 
+      <LandedBreakdown />
+
       <Section id="risks" title="Risks and limits" lede="What a vault deposit is exposed to, in plain words.">
         <dl className="grid gap-px overflow-hidden rounded-[14px] border border-line bg-line md:grid-cols-2">
           {[
@@ -169,7 +173,7 @@ export function VaultPage() {
             ["Allocations are locked per event", "Dollars allocated to an event return to the free balance when the event lands. From resolution until then, the event's expected result is already counted in the share price."],
             ["Withdrawals use free USDC", "You can withdraw shares against the free part of the vault. If most of the vault is allocated, a withdrawal can wait for the next events to land."],
             ["The odds pools cost something", "The vault seeds every odds pool. Traders who move the odds toward the real outcome are paid from those reserves, the usual cost of always quoting. Fees are meant to cover it over many events."],
-            ["Who holds the keys", "On devnet one admin key resolves the Fed and CPI events, sets parameters and holds the program's upgrade authority. Price events resolve from Pyth with no resolver. The mainnet plan is a multisig with a timelock."],
+            ["Who holds the keys", VAULT_KEYS_TEXT],
             ["Guards on every trade", "Each world caps how far its price can move from spot (15%), and trades that would leave the vault short of what it owes in a world are refused."],
           ].map(([t, b]) => (
             <div key={t} className="bg-surface p-6">

@@ -1,0 +1,161 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { EmptyState } from "@/components/ui/primitives";
+import { explorerTx } from "@/components/ui/Toast";
+import { signedUsd, usd } from "@/lib/format";
+import { EVENT_TYPE_LABEL, type VaultBreakdown } from "@/lib/vaultBreakdown";
+import { HOUSE_NET_NOTE, VAULT_FLASH_COST } from "@/lib/vaultCopy";
+import { Section, TableSkeleton } from "../common";
+
+/** /api/vault/breakdown, re-read while some rows are still being looked up. */
+function useBreakdown(): { data: VaultBreakdown | null; error: string | null } {
+  const [data, setData] = useState<VaultBreakdown | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      try {
+        const r = await fetch("/api/vault/breakdown", { cache: "no-store" });
+        if (!r.ok) throw new Error(`The vault breakdown answered ${r.status}.`);
+        const j = (await r.json()) as VaultBreakdown;
+        if (stop) return;
+        setData(j);
+        setError(null);
+        timer = setTimeout(load, j.complete ? 120_000 : 8_000);
+      } catch (e) {
+        if (stop) return;
+        setError(e instanceof Error ? e.message : "The vault breakdown is not available right now.");
+        timer = setTimeout(load, 30_000);
+      }
+    };
+    load();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, []);
+  return { data, error };
+}
+
+const money = (v: number | null, dp = 0) => (v === null ? "…" : signedUsd(v, dp));
+const cls = (v: number | null) => (v === null ? "text-ink-3" : v < 0 ? "text-down" : "text-ink");
+
+/** Each landed event's result for the vault, split into fees, the odds pool, liquidations and the branch perps. */
+export function LandedBreakdown() {
+  const { data, error } = useBreakdown();
+  const t = data?.totals;
+  return (
+    <Section
+      id="landed"
+      title="Landed events, line by line"
+      lede="What each landed event returned to the vault, split the way an LP reads it: fees in, the odds pool's result, liquidation penalties, and the vault's result as the other side of the branch perps."
+    >
+      {!data ? (
+        error ? <EmptyState title="The breakdown is not available right now" body={error} /> : <TableSkeleton rows={6} />
+      ) : !data.rows.length ? (
+        <EmptyState title="No landed events yet" body="Each event appears here once the vault's stake in it has landed." />
+      ) : (
+        <div className="scroll-quiet overflow-x-auto rounded-[14px] border border-line bg-surface">
+          <table className="num w-full min-w-[920px] text-sm">
+            <thead>
+              <tr className="border-b border-line text-left text-xs text-ink-2">
+                <th className="px-5 py-3 font-normal">Event</th>
+                <th className="px-3 py-3 text-right font-normal">Allocated</th>
+                <th className="px-3 py-3 text-right font-normal">Vault fees</th>
+                <th className="px-3 py-3 text-right font-normal">Odds pool</th>
+                <th className="px-3 py-3 text-right font-normal">Liquidations</th>
+                <th className="px-3 py-3 text-right font-normal">Branch perps</th>
+                <th className="px-3 py-3 text-right font-normal">Vault result</th>
+                {data.sweepsSource && <th className="px-3 py-3 text-right font-normal">House net</th>}
+                <th className="px-5 py-3 text-right font-normal">Landing</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.rows.map((r) => (
+                <tr key={r.eventId} className="border-b border-line last:border-b-0">
+                  <td className="max-w-[320px] px-5 py-3">
+                    <a href={`/trade/${r.eventId}`} className="block truncate text-ink hover:underline" title={r.question}>
+                      {r.question}
+                    </a>
+                    <span className="text-xs text-ink-3">
+                      {EVENT_TYPE_LABEL[r.type]}, resolved {r.outcome.toUpperCase()}
+                    </span>
+                  </td>
+                  <td className="px-3 py-3 text-right text-ink-2">{r.allocated === null ? "…" : usd(r.allocated, 0)}</td>
+                  <td className="px-3 py-3 text-right text-ink">{usd(r.vaultFees, 2)}</td>
+                  <td className={`px-3 py-3 text-right ${cls(r.poolResult)}`}>{money(r.poolResult)}</td>
+                  <td className="px-3 py-3 text-right text-ink">{usd(r.liquidationPenalties, 2)}</td>
+                  <td className={`px-3 py-3 text-right ${cls(r.branchResult)}`}>{money(r.branchResult)}</td>
+                  <td className={`px-3 py-3 text-right font-semibold ${cls(r.vaultResult)}`}>{money(r.vaultResult)}</td>
+                  {data.sweepsSource && <td className={`px-3 py-3 text-right ${cls(r.houseNet)}`}>{r.houseNet === null ? "—" : signedUsd(r.houseNet, 0)}</td>}
+                  <td className="px-5 py-3 text-right">
+                    {r.landVaultSig ? (
+                      <a href={explorerTx(r.landVaultSig)} target="_blank" rel="noreferrer" className="link font-mono text-xs">
+                        {r.landVaultSig.slice(0, 6)}…
+                      </a>
+                    ) : (
+                      <span className="text-xs text-ink-3">…</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            {t && (
+              <tfoot>
+                <tr className="border-t border-line text-ink">
+                  <td className="px-5 py-3 font-medium">All {t.events} landed events</td>
+                  <td className="px-3 py-3 text-right text-ink-2">{usd(t.allocated, 0)}</td>
+                  <td className="px-3 py-3 text-right">{usd(t.vaultFees, 2)}</td>
+                  <td className={`px-3 py-3 text-right ${cls(t.poolResult)}`}>{signedUsd(t.poolResult, 0)}</td>
+                  <td className="px-3 py-3 text-right">{usd(t.liquidationPenalties, 2)}</td>
+                  <td className={`px-3 py-3 text-right ${cls(t.branchResult)}`}>{signedUsd(t.branchResult, 0)}</td>
+                  <td className={`px-3 py-3 text-right font-semibold ${cls(t.vaultResult)}`}>{signedUsd(t.vaultResult, 0)}</td>
+                  {data.sweepsSource && <td className={`px-3 py-3 text-right ${cls(t.houseNet)}`}>{t.houseNet === null ? "—" : signedUsd(t.houseNet, 0)}</td>}
+                  <td />
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      )}
+
+      {data && data.byType.length > 0 && (
+        <dl className="mt-6 grid gap-px overflow-hidden rounded-[14px] border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
+          {data.byType.map((b) => (
+            <div key={b.type} className="min-w-0 bg-surface px-5 py-4">
+              <dt className="text-xs text-ink-2">{EVENT_TYPE_LABEL[b.type]}</dt>
+              <dd className="num mt-1 text-sm text-ink">
+                {b.feesPerDollar === null ? "—" : `$${(b.feesPerDollar * 1000).toFixed(2)} of fees per $1,000 allocated`}
+              </dd>
+              <dd className="num mt-0.5 text-xs text-ink-3">
+                {b.events} {b.events === 1 ? "event" : "events"}, result {b.resultPerDollar === null ? "—" : `${signedUsd(b.resultPerDollar * 1000, 2)} per $1,000`}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      <div className="mt-8 max-w-[860px] text-sm leading-[22px] text-ink-2">
+        <h3 className="text-base font-semibold text-ink">{VAULT_FLASH_COST.title}</h3>
+        <p className="mt-2">{VAULT_FLASH_COST.body}</p>
+        <ul className="mt-3 list-disc pl-5">
+          {VAULT_FLASH_COST.fixes.map((f) => (
+            <li key={f} className="mt-1">
+              {f}
+            </li>
+          ))}
+        </ul>
+        {data?.sweepsSource && <p className="mt-3 text-xs text-ink-3">{HOUSE_NET_NOTE}</p>}
+        <p className="mt-3 text-xs text-ink-3">
+          Read from each event&apos;s own program events on devnet (EventCreated, Resolved, VaultLanded, Liquidated). Branch perps is the remainder after fees, the odds pool and liquidations. Source:{" "}
+          <a href="/api/vault/breakdown" className="link text-ink-2">
+            /api/vault/breakdown
+          </a>
+          .
+        </p>
+      </div>
+    </Section>
+  );
+}
