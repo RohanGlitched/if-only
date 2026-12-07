@@ -69,7 +69,7 @@ export async function POST(req: Request) {
   const w = owner.toBase58();
   const limits: Limit[] = [
     { key: `faucet-w:${w}`, max: 1, windowSec: WALLET_WINDOW_SEC },
-    { key: `faucet-ip:${ip}`, max: 10, windowSec: 3600 },
+    { key: `faucet-ip:${ip}`, max: 40, windowSec: 3600 },
     { key: "faucet-all", max: 300, windowSec: 3600 },
   ];
   const over = await checkLimits(limits, req);
@@ -114,7 +114,7 @@ export async function POST(req: Request) {
     let notice: string | undefined;
     if (needsRent && payerLamports >= RELAYER_RESERVE_LAMPORTS + need) {
       const first = await claimOnce(`rent-w:${w}`, req);
-      const budget = first ? await checkLimits([{ key: `rent-ip:${ip}`, max: 6, windowSec: 3600 }, { key: "rent-all", max: 20, windowSec: 3600 }], req) : null;
+      const budget = first ? await checkLimits([{ key: `rent-ip:${ip}`, max: 20, windowSec: 3600 }, { key: "rent-all", max: 30, windowSec: 3600 }], req) : null;
       topUp = first && !budget;
       if (first && budget) await refund([RENT_ONCE(w)], req);
       if (!first) notice = "This wallet already got devnet SOL for account rent once, so this time it got USDC only.";
