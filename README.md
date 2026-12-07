@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/cover.png" alt="If Only: perps that only exist if an event happens. One dollar backs a position in each world, and if the other world happens, your dollar comes back." width="100%" />
+  <img src="docs/cover.png" alt="The If Only landing page: one event splits the market into a YES world and a NO world, each with its own live price for the same asset, and a fork chart where today's price splits into the two worlds." width="100%" />
 </p>
 
 # If Only
 
-**Perps that only exist if an event happens.** Every event, such as a Fed decision or a price at a set time, splits the market into a YES world and a NO world. One dollar of USDC becomes one YES dollar and one NO dollar, so the same dollar margins a leveraged position in each world. When the event resolves, the world that happened lands in the real perpetual market at its entry prices, and the other world is void. If you only traded the world that did not happen, your stake comes back.
+**Perps that only exist if an event happens.** Every event, such as a Fed decision or a price at a set time, splits the market into a YES world and a NO world. One dollar of USDC becomes one YES dollar and one NO dollar, so the same dollar margins a leveraged position in each world. When the event resolves, the world that happened lands in the real perpetual market at its entry prices, and the other world is void. If you only traded the world that did not happen, your stake comes back. Both worlds trade live before the event, with their own prices, so you can take profit or close in either world any time.
 
 A pm-AMM between the two dollars prices the event itself, so one product is both a perp exchange and a prediction market. It runs as one Anchor program on Solana devnet with practice USDC.
 
@@ -14,11 +14,14 @@ A pm-AMM between the two dollars prices the event itself, so one product is both
 
 ## Try it in 60 seconds
 
-1. Open https://ifonlymarkets.xyz and press **Connect**, then **Start with a practice wallet**. A key is created in your browser, the faucet sends 1,000 practice USDC and devnet SOL for account rent, and a relayer pays every network fee.
+1. Open https://ifonlymarkets.xyz and press **Connect**, then **Start with a practice wallet**. A key is created in your browser and the faucet sends 1,000 practice USDC. No SOL is needed: on program v3 the relayer pays every network fee and the rent for your trader accounts (it gets the rent back when an account closes), within its hourly budgets.
 2. Open the week-long flagship event, https://ifonlymarkets.xyz/trade/17: *Will BTC be at or above $48,080 at 00:00 UTC on Monday Dec 14?* SOL and ETH trade in each of its two worlds. On the ticket, choose **Split $100**: you now hold 100 YES$ and 100 NO$.
 3. Pick the **YES world** and open a long or a short on SOL. The ticket shows what happens to the trade in each world before you send it.
 4. Optional: **Buy odds** swaps NO$ for YES$ in the event's pool; **Merge** turns pairs back into USDC.
-5. Every 20 minutes a short price event resolves on its own. Watch the losing world dissolve and the winning positions land in Reality, the plain perp market. Every toast links the transaction on the Solana explorer.
+5. Optional: **Share as Blink** gives a link to https://ifonlymarkets.xyz/blink/17, our own Blink page. It renders the event's Solana Action and lets any wallet, including a fresh 0-SOL one, sign a long-if-YES or short-if-NO in one transaction.
+6. Every 20 minutes a short price event resolves on its own. Watch the losing world dissolve and the winning positions land in Reality, the plain perp market. Every toast links the transaction on the Solana explorer.
+
+The Fed decision (event 8) resolves and lands on Dec 9 at 19:00 UTC (Dec 10, 00:30 IST), during judging: https://ifonlymarkets.xyz/trade/8.
 
 ## How it works
 
@@ -26,11 +29,11 @@ A pm-AMM between the two dollars prices the event itself, so one product is both
 |---|---|
 | Split | `split` takes USDC into the event's escrow and credits one YES$ and one NO$ per dollar. Merge reverses it. |
 | Trade inside a world | `trade` opens a branch perp on SOL, BTC or ETH inside one world, margined only by that world's dollars. Price = Pyth spot × (1 + skew / skew scale), with a 15% premium cap. |
-| Buy odds | `swap` trades YES$ against NO$ in a dynamic pm-AMM (Paradigm's construction). Its price is the probability of YES. On price events, swaps stop in the last quarter of the pool's life, at least 60 seconds and at most 2 hours before resolution. |
-| Resolve | Price events resolve from Pyth. Anyone can submit the canonical update, the one Pyth print with `prev_publish_time < resolve_ts ≤ publish_time`. If none is submitted, from `resolve_ts + 300 s` the program uses the earliest stored sample at or after `resolve_ts`. If nobody has resolved an hour after `resolve_ts`, the admin may resolve it by hand. The Fed and CPI events resolve from their public source by an allowlisted resolver key (see Keys and trust). |
+| Buy odds | `swap` trades YES$ against NO$ in a dynamic pm-AMM (Paradigm's construction). Its price is the probability of YES. On price events, swaps stop in the last quarter of the pool's life, at least 5 minutes and at most 2 hours before resolution. |
+| Resolve | Price events resolve from Pyth. Anyone can submit the canonical update, the one Pyth print with `prev_publish_time < resolve_ts ≤ publish_time`. If none is submitted, from `resolve_ts + 300 s` the program uses the earliest stored sample at or after `resolve_ts`. If nobody has resolved an hour after `resolve_ts`, the admin may resolve it by hand. On devnet today the keeper resolves every price event from the stored sample, about 5 minutes after `resolve_ts` (`resolution.path: "sample"` in `/api/v1/events`); program v4 is set to resolve at the deadline itself. The Fed and CPI events resolve from their public source by an allowlisted resolver key (see Keys and trust). |
 | Land | `land` moves each winning-world account into Reality at entry prices (2 bps). The losing world is void. For the first 10 minutes after resolution only the account's owner can land it; after that anyone can, and the keeper lands every account. |
 
-The **World Vault** is the counterparty to every branch trade in both worlds and seeds every odds pool. Fees are 6 bps per branch trade, 30 bps per odds swap and 2 bps per landing, split by the program 70% to the vault, 20% to the protocol and 10% to the event creator. The team creates every listed event today, so during the curated beta both the protocol's 20% and the creator's 10% go to the team. A fee is booked in the world where it is paid, so revenue is counted odds-weighted: `p · fees_yes + (1 − p) · fees_no`.
+The **World Vault** is the counterparty to every branch trade in both worlds and seeds every odds pool. Fees are 6 bps per branch trade, 30 bps per odds swap when its pool opens (rising linearly to 90 bps at resolution, `swap_fee_ramp_pct 200`, `swap_fee_max_bps 90`) and 2 bps per landing, split by the program 70% to the vault, 20% to the protocol and 10% to the event creator. The team creates every listed event today, so during the curated beta both the protocol's 20% and the creator's 10% go to the team. A fee is booked in the world where it is paid, so revenue is counted odds-weighted: `p · fees_yes + (1 − p) · fees_no`.
 
 ## Why Solana
 
@@ -38,7 +41,12 @@ The **World Vault** is the counterparty to every branch trade in both worlds and
 - **Pyth in the same transaction.** Each trade passes the newest Pyth PriceUpdateV2 account, and the program checks its owner, feed id and verification before using it. Anything older than 2 minutes is refused for new risk.
 - **Token-2022 collateral** through the token interface for escrows and the vault.
 - **Lineage.** The conditional dollars follow Gnosis's conditional tokens and MetaDAO's conditional vaults. What is new is the pm-AMM between the two dollars and leveraged perps inside each world.
-- **Built for the Solana ecosystem.** Solflare (integrated): the first wallet, with an "Open in Solflare" deep link on phones, and Mobile Wallet Adapter in the Android app. Planned: SDK integration with perp venues such as Phoenix, so the vault can hedge its net exposure.
+- **Built for the Solana ecosystem.**
+  - **Solflare (integrated):** the first wallet, with an "Open in Solflare" deep link on phones, and Mobile Wallet Adapter in the Android app.
+  - **Phoenix (live):** the trade pages show Phoenix's mainnet mark (`/api/phoenix`) next to each world's price.
+  - **Solana Actions and Blinks (live):** `GET /api/actions/trade?event=ID` is a Solana Action (it defaults to the first flagship event without `?event`), and https://ifonlymarkets.xyz/blink/17 renders it on our own site. One transaction funds a new wallet with practice USDC, splits and opens the position, and the relayer pays the fee and rent, so a 0-SOL wallet can trade. On a phone, Share as Blink opens the share sheet.
+  - **PREDICT (twins created):** see below.
+  - **Planned:** SDK integration inside perp venues, and a World Vault that hedges its net exposure on Phoenix.
 
 ## Architecture
 
@@ -69,7 +77,7 @@ Everything else is in `deployments/devnet.json`.
 ```bash
 # Program tests (anchor-bankrun against the compiled program; run in WSL)
 bash scripts/wsl-build.sh        # builds target/deploy/if_only.so
-npm test                         # 68 tests: perps, pm-AMM, lifecycle, security regressions, program v3, conservation fuzz
+npm test                         # 68 program tests in tests/*.ts: perp 10, pm-AMM 8, lifecycle 17, security 22, program v3 10, conservation fuzz 1
 
 # Web app
 cd web && npm ci && npm run dev  # http://localhost:3000, reads live devnet by default
@@ -95,11 +103,11 @@ Program v2 is a hardening pass, with a regression test for each item in `tests/s
 
 ## House market makers
 
-On devnet, liquidity comes from house market makers run by the team. They quote every market toward a published fair-value model: reference odds from Kalshi and Polymarket plus historical announcement-day moves for the macro events, and a lognormal model on Binance volatility for price events. The model for any event is at `/api/indexer/model?event=ID`, the site shows it under "Why this price", and their wallets are labelled on `/stats` with a **Hide bots** switch. Volume, odds and impact on the site include their trades.
+On devnet, liquidity comes from house market makers run by the team. They quote every market toward a published fair-value model: reference odds from Kalshi and Polymarket plus an event study of crypto moves on the rates surprise for the macro events (FRED 2-year yield, Binance 5-minute bars; the verdict, slopes and t-stats are published with the model), and a lognormal model on Binance volatility for price events. The model for any event is at `/api/indexer/model?event=ID`, the site shows it under "Why this price", and their wallets are labelled on `/stats` with a **Hide bots** switch. Volume, odds and impact on the site include their trades.
 
 ## PREDICT pm-AMM
 
-If Only's odds pool runs the same Paradigm pm-AMM (dynamic form, `L_eff = L₀·√(T − t)`) as PREDICT's deployed program `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`. Each flagship event has a twin market on PREDICT's program on devnet, created with `@pm-amm/sdk`: the same question, an end time equal to the event's trading close, a seed price equal to the model's fair odds, and liquidity from PREDICT's mock-USDC faucet. The trade page shows the twin as a third odds reading ("PREDICT pm-AMM: X%"). The `ifonly-predict` service (`keeper/src/predict.ts`) publishes each twin every 90 s at `/api/indexer/predict?event=ID`, makes small swaps toward the model when the twin is more than PREDICT's 2% fee away, and works as an oracle adapter: when If Only resolves an event (Pyth sample for price events, the named resolver for macro events), it resolves the twin with the same outcome and claims the LP residuals and winnings.
+If Only's odds pool runs the same Paradigm pm-AMM (dynamic form, `L_eff = L₀·√(T − t)`) as PREDICT's deployed program `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`. Events 17, 18, 8, 9 and 24 each have a twin market on PREDICT's program on devnet, created with `@pm-amm/sdk`: the same question, an end time equal to the event's trading close and a seed price equal to the model's fair odds. **The twins are created and awaiting liquidity.** Liquidity comes from PREDICT's mock-USDC faucet, which pays about 20 mUSDC a day; the keeper claims it daily and funds 17 and 18 first, toward 40 mUSDC each. Until a twin holds liquidity it has no price: the trade page lists it as "Awaiting liquidity" with a link to the market, and will show it as a third odds reading once funded. The `ifonly-predict` service (`keeper/src/predict.ts`) publishes each twin every 90 s at `/api/indexer/predict?event=ID`, makes small swaps toward the model when the twin is more than PREDICT's 2% fee away, and works as an oracle adapter: when If Only resolves an event (Pyth sample for price events, the named resolver for macro events), it resolves the twin with the same outcome and claims the LP residuals and winnings.
 
 | If Only event | Twin market (PREDICT, devnet) | Market id |
 |---|---|---|
@@ -107,6 +115,7 @@ If Only's odds pool runs the same Paradigm pm-AMM (dynamic form, `L_eff = L₀·
 | 18, ETH at or above $1,496 at 00:00 UTC Dec 14 | `5ZQDgfVuyvKSbssNKKyBJDk3Dhdquoj5QEqXYZSFxQux` | 7700000000018 |
 | 8, Fed raises rates at its Dec 8–9 meeting | `9tA3BeybkTnvjeKdSwjxQF6gCsJ2fijjas3UZLcJdpNq` | 7700000000008 |
 | 9, US CPI up 0.3% or more in November | `HReJxyJwaibnkuPgdVxsQGfQ8Y3SWWNDEcRfvxBBxKax` | 7700000000009 |
+| 24, US CPI flat or higher in November | `4zrE97iQbrRqUPkfStmCEpDNcpiijNKG6Bm3D9XU9rmB` | 7700000000024 |
 
 Twin authority (resolves the twins): `7YBN98kmge7mSf6uBhZUDP5WfSA6ASZLbUmgKYswh9KZ`. Mints and creation transactions are under `predictTwins` in `deployments/devnet.json`; the docs section is at https://ifonlymarkets.xyz/docs#predict.
 
@@ -114,6 +123,7 @@ Twin authority (resolves the twins): `7YBN98kmge7mSf6uBhZUDP5WfSA6ASZLbUmgKYswh9
 
 - Live app: https://ifonlymarkets.xyz
 - Flagship event: https://ifonlymarkets.xyz/trade/17
+- Blink for the flagship event: https://ifonlymarkets.xyz/blink/17
 - Docs: https://ifonlymarkets.xyz/docs
 - Event Impact API: https://ifonlymarkets.xyz/api/v1/impact
 - Health: https://ifonlymarkets.xyz/api/health
