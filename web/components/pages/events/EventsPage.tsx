@@ -12,8 +12,10 @@ import { PageHeader, PageShell, PreviewNote, Section, TableSkeleton } from "../c
 import { bestMarketIdx, marketsLabel, worldConditions } from "@/lib/eventText";
 import { CreateEvent } from "./CreateEvent";
 import { headlineMarket } from "@/components/landing/LiveMarkets";
-import { WhyPrice } from "@/components/landing/WhyPrice";
-import { impactText } from "@/lib/copy";
+import { WhyPrice, useModel } from "@/components/landing/WhyPrice";
+import { impactText, PERP_ODDS_HIDDEN } from "@/lib/copy";
+import { asModel, showPerpOdds } from "@/lib/modelView";
+import { swapCloseTs, closedOddsNote } from "@/lib/apiOdds";
 import { HOUSE_MM } from "@/lib/site";
 import { shortAddr } from "@/lib/format";
 import { ResolutionSteps } from "./ResolutionSteps";
@@ -22,7 +24,7 @@ type StatusFilter = "all" | "open" | "resolved";
 
 export const TIPS = {
   pool: "The probability of YES priced by the odds pool, where YES dollars trade against NO dollars.",
-  perps: "A second reading of the odds, from where the two worlds' perps trade compared with today's price. It shows thin until both worlds are priced.",
+  perps: "A second reading of the odds, from where the two worlds' perps trade compared with today's price. It shows thin until both worlds are priced, and off model while it sits more than 15 points from the pool.",
   gap: "Odds from perps minus the headline odds. A wide gap means one side looks cheap, which traders can close for profit.",
   impact: "How much the event is worth to the asset: the YES-world price minus the NO-world price.",
   volume: "Dollar value traded in both worlds' perps plus the odds pool since the event opened.",
@@ -235,7 +237,7 @@ function Featured({ v, now }: { v: EventView; now: number }) {
                 .
               </>
             ) : v.event.kind === "oracle" ? (
-              " Resolves from the Pyth price, with no resolver."
+              " Resolves from the canonical Pyth update; if nobody has resolved it an hour after the resolve time, the admin may resolve it by hand."
             ) : null}
           </p>
           <div className="mt-6">
@@ -264,12 +266,14 @@ function Featured({ v, now }: { v: EventView; now: number }) {
               <Term tip={TIPS.perps}>Odds from perps</Term>
             </dt>
             <dd className="num mt-1 text-base font-semibold text-ink">
-              {m?.pPerp != null ? (
+              {m?.pPerp != null && showPerpOdds(v.pAmm != null ? m.pPerp - v.pAmm : null) ? (
                 <>
                   {odds(m.pPerp)} <span className="text-sm font-normal text-ink-2">gap {pp(v.pAmm != null ? m.pPerp - v.pAmm : null, 0)}</span>
                 </>
               ) : (
-                <span className="font-normal text-ink-3">Thin</span>
+                <span className="font-normal text-ink-3" title={m?.pPerp != null ? PERP_ODDS_HIDDEN : undefined}>
+                  {m?.pPerp != null ? "Off model" : "Thin"}
+                </span>
               )}
             </dd>
           </div>
@@ -326,6 +330,10 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
   const open = e.status === "open";
   const m = headlineMarket(v);
   const resolvedLabel = e.outcome === 0 ? "Resolved YES" : "Resolved NO";
+  const swapsOpen = !now || now < swapCloseTs(e);
+  const model = asModel(useModel(open && !swapsOpen ? e.id : -1));
+  const closedNote = open ? closedOddsNote(v.pAmm, model && model.eventId === e.id ? model.outputs.pFair : null, swapsOpen) : null;
+  const perpGap = m?.pPerp != null && v.pAmm != null ? m.pPerp - v.pAmm : null;
   return (
     <li className="border-b border-line last:border-b-0">
       <Link
@@ -348,6 +356,7 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
                 <span className="text-ink-2">NO {odds(v.pAmm != null ? 1 - v.pAmm : null)}</span>
               </div>
               <OddsBar p={v.pAmm} thin />
+              {closedNote && <div className="mt-1.5 text-xs text-ink-2">{closedNote}</div>}
             </>
           ) : (
             <span className="inline-flex items-center gap-2 text-sm text-ink">
@@ -362,12 +371,14 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
           <div className="min-w-0">
             <div className="text-ink-3 lg:hidden">Odds from perps</div>
             {open ? (
-              m?.pPerp != null ? (
+              m?.pPerp != null && showPerpOdds(perpGap) ? (
                 <div className="text-sm text-ink">
-                  {odds(m.pPerp)} <span className="text-xs text-ink-3">{pp(v.pAmm != null ? m.pPerp - v.pAmm : null, 0)}</span>
+                  {odds(m.pPerp)} <span className="text-xs text-ink-3">{pp(perpGap, 0)}</span>
                 </div>
               ) : (
-                <div className="text-sm text-ink-3">Thin</div>
+                <div className="text-sm text-ink-3" title={m?.pPerp != null ? PERP_ODDS_HIDDEN : undefined}>
+                  {m?.pPerp != null ? "Off model" : "Thin"}
+                </div>
               )
             ) : (
               <div className="text-sm text-ink-3">Closed</div>
@@ -375,7 +386,7 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
           </div>
           <div className="min-w-0">
             <div className="text-ink-3 lg:hidden">Impact</div>
-            <div className="truncate text-sm text-ink">{impactText(m) ?? <span className="text-ink-3">Not priced yet</span>}</div>
+            <div className="truncate text-sm text-ink" title={impactText(m) ?? undefined}>{open ? (impactText(m) ?? <span className="text-ink-3">Not priced yet</span>) : <span className="text-ink-3">—</span>}</div>
           </div>
           <div className="min-w-0 lg:text-right">
             <div className="text-ink-3 lg:hidden">Volume</div>

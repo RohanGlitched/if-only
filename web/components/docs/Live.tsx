@@ -63,11 +63,15 @@ export function SolanaFigures() {
   const usd = (l: number | null | undefined) => (l != null && sol ? `$${((l / 1e9) * sol).toFixed(4)}` : "—");
   const rows: [string, string][] = [
     ["Slot time now", f?.slot_time_s ? `${f.slot_time_s.toFixed(2)} s` : "—"],
-    ["Median fee, our trades", usd(f?.by_kind.Trade?.fee_lamports ?? f?.fee_lamports_median)],
-    ["Median fee, one landing", usd(f?.by_kind.Land?.fee_lamports)],
+    [
+      f?.relayed_trade ? `Median fee, relayed user trade (${f.relayed_trade.signatures} signatures)` : "Median fee, our trades",
+      usd(f?.relayed_trade?.fee_lamports ?? f?.by_kind.Trade?.fee_lamports ?? f?.fee_lamports_median),
+    ],
+    ["Median fee, one landing", f?.by_kind.Land || f?.land_last ? usd((f!.by_kind.Land ?? f!.land_last)!.fee_lamports) : "Measured at the next landing"],
+    ["Trader account rent, refundable", f?.world_account ? `${(f.world_account.rent_lamports / 1e9).toFixed(4)} SOL` : "—"],
   ];
   return (
-    <div className="my-6 grid overflow-hidden rounded-[10px] border border-line bg-surface sm:grid-cols-3">
+    <div className="my-6 grid overflow-hidden rounded-[10px] border border-line bg-surface sm:grid-cols-2 lg:grid-cols-4">
       {rows.map(([k, v]) => (
         <div key={k} className="border-b border-line px-4 py-3 last:border-b-0 sm:border-r sm:border-b-0 sm:last:border-r-0">
           <div className="text-xs text-ink-2">{k}</div>

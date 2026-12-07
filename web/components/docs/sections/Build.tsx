@@ -3,6 +3,7 @@ import { C, CodeBlock } from "../Code";
 import { TryRequest } from "../Interactive";
 import { AdminKey, Origin, OriginCode, Staleness, UpgradeAuthority } from "../Live";
 import { REPO_URL, SDK_PATH } from "@/lib/site";
+import { RESOLUTION_RULE, RESOLUTION_SHORT, ADMIN_FALLBACK, IMPACT_API_PRICING, COMPARE_FAQ } from "@/lib/copy";
 
 function Endpoint({ path, children }: { path: string; children?: React.ReactNode }) {
   return (
@@ -90,11 +91,19 @@ export function ImpactApiSection() {
         </LI>
         <LI>
           <strong className="font-medium text-ink">Where the numbers come from today</strong>: on devnet the branch prices and the odds are quoted by house market makers toward a published fair-value model (reference odds from Kalshi
-          and Polymarket for macro events, a lognormal model on Binance volatility for price events). The model for any event is at <C>/api/indexer/model?event=ID</C>. Read the impact as that model, carried by real on-chain trades,
-          until other traders move it.
+          and Polymarket for macro events, a lognormal model on Binance volatility for price events). The model for any event is at <C>/api/indexer/model?event=ID</C>. The traded impact can sit away from the model while the book catches up, so each row
+          also carries the model&apos;s own figure (<C>model_impact_usd</C>) and a <C>source</C> field, and pages show both side by side.
         </LI>
         <LI>
-          <strong className="font-medium text-ink">Odds two ways</strong>: <C>p_amm</C> from the pool and <C>p_perp</C> from the branch prices, with the <C>gap</C> between them.
+          <strong className="font-medium text-ink">Odds two ways</strong>: <C>p_amm</C> from the pool and <C>p_perp</C> from the branch prices, with the <C>gap</C> between them, plus the model&apos;s <C>p_model</C>. Swaps stop
+          before resolution: <C>swaps_open</C> and <C>swap_close_ts</C> say when, and once they have stopped <C>odds_note</C> reads, for example, &ldquo;Pool closed at 75%; model now 93%&rdquo;.
+        </LI>
+        <LI>
+          <strong className="font-medium text-ink">Resolution</strong>: resolved and landed events carry a <C>resolution</C> object with <C>resolved_price</C>, <C>publish_time</C> and <C>resolve_sig</C>. The void world&apos;s
+          prices and impact are <C>null</C>.
+        </LI>
+        <LI>
+          <strong className="font-medium text-ink">Pricing</strong>: {IMPACT_API_PRICING}
         </LI>
         <LI>
           <strong className="font-medium text-ink">Provenance</strong>: every response carries the time and slot it was read at, and <C>data</C> says whether it is <C>live</C> devnet data or the site&apos;s <C>preview</C> simulator.
@@ -293,7 +302,7 @@ export function RisksSection() {
               </>
             ),
           },
-          { name: "Price events", type: "Events", desc: "Resolve from Pyth with no resolver: after the resolve time anyone can call resolution, and the program uses the first Pyth update at or after the resolve time when one is posted, otherwise the earliest stored sample within 300 seconds of it." },
+          { name: "Price events", type: "Events", desc: RESOLUTION_SHORT },
           {
             name: "Macro events",
             type: "Events",
@@ -308,7 +317,7 @@ export function RisksSection() {
             type: "Trust",
             desc: (
               <>
-                On devnet the admin key <AdminKey /> sets parameters and oracles, resolves macro events, can slash a creator&apos;s bond and can move vault allocations. These powers have no timelock today. The program&apos;s upgrade
+                On devnet the admin key <AdminKey /> sets parameters and oracles, resolves macro events, can slash a creator&apos;s bond and can move vault allocations. {ADMIN_FALLBACK} These powers have no timelock today. The program&apos;s upgrade
                 authority is <UpgradeAuthority />. For mainnet: a multisig with a timelock, and an external audit.
               </>
             ),
@@ -316,7 +325,7 @@ export function RisksSection() {
           {
             name: "House market makers",
             type: "Liquidity",
-            desc: "On devnet, house market makers quote every market from a published model so there is always a price. Their wallets are labelled on the stats page, and their volume is included in every figure.",
+            desc: "On devnet, house market makers quote every market toward a published model so there is always a price. Their wallets are labelled on the stats page, and their volume is included in every figure. Where the traded book is still off the model, pages show both.",
           },
           { name: "World Vault", type: "Liquidity", desc: "The vault takes the other side of trades in both worlds. Its per-world solvency guard pauses new risk when traders' profits approach its balance." },
           { name: "pm-AMM liquidity", type: "Odds", desc: "Pool depth shrinks toward resolution, so the same trade moves the odds more late in an event. Quotes show the price impact first." },
@@ -345,7 +354,7 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "Who resolves events?",
-    a: "Price events resolve themselves from Pyth after their resolution time; anyone can submit the call. The Fed and CPI events are resolved from their public source by the If Only admin key, which is named in Risks and limits.",
+    a: `${RESOLUTION_RULE} ${ADMIN_FALLBACK} The Fed and CPI events are resolved from their public source by the If Only admin key, which is named in Risks and limits.`,
   },
   {
     q: "Can I list my own event?",
@@ -353,8 +362,9 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "Do I need devnet SOL?",
-    a: "No. The fee relayer pays network fees for the practice wallet and for wallets such as Solflare, Phantom and Backpack.",
+    a: "Not for fees: the relayer pays network fees for the practice wallet and for wallets such as Solflare, Phantom and Backpack. Opening a trader account in an event needs a small rent deposit, refunded when the account closes. The faucet tops that up for practice wallets while its hourly budget lasts; past it, a wallet needs a little devnet SOL.",
   },
+  ...COMPARE_FAQ,
 ];
 
 export function FaqSection() {

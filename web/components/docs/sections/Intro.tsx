@@ -4,6 +4,7 @@ import { DocSection, H3, Note, P, UL, LI } from "../Layout";
 import { SplitDiagram, WorldsDiagram, LandingDiagram } from "../Diagrams";
 import { LiveExample } from "../Interactive";
 import { C } from "../Code";
+import { RESOLUTION_RULE, ADMIN_FALLBACK, LANDING_RULE } from "@/lib/copy";
 
 function Steps({ items }: { items: { title: string; body: React.ReactNode }[] }) {
   return (
@@ -108,12 +109,12 @@ export function MechanismSection() {
 
       <H3 id="landing">Resolution and landing</H3>
       <P>
-        Oracle events resolve on their own: after the resolution time, anyone can call <C>resolve_oracle</C>, which reads the first stored price sample in a five-minute window and compares it to the event&apos;s threshold. Manual events
-        are resolved by the resolver named when the event was created.
+        Oracle events resolve from Pyth: after the resolution time, anyone can call <C>resolve_oracle</C> and compare the price to the event&apos;s threshold. {RESOLUTION_RULE} {ADMIN_FALLBACK} Manual events
+        are resolved by the allowlisted resolver named when the event was created.
       </P>
       <P>
-        Once resolved, the losing world&apos;s dollars and positions are void. A permissionless crank, <C>land</C>, moves each trader&apos;s winning-world balance (minus a 2 bps landing fee) and positions into their Reality account at the
-        original entry prices. Landed positions are marked to the oracle at once, so a position that is already under maintenance margin can be liquidated on landing.
+        Once resolved, the losing world&apos;s dollars and positions are void. A crank, <C>land</C>, moves each trader&apos;s winning-world balance (minus a 2 bps landing fee) and positions into their Reality account at the
+        original entry prices. Landed positions are marked to the oracle at once, so a position that is already under maintenance margin can be liquidated on landing. {LANDING_RULE}
       </P>
       <LandingDiagram />
 

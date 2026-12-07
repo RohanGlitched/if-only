@@ -7,12 +7,12 @@ const STEPS = [
   },
   {
     title: "The event resolves",
-    body: "Oracle events read the Pyth price sample at the resolve time, and anyone can submit it. Manual events are settled by the resolver named when the event was listed. The losing world is void.",
+    body: "Oracle events resolve from the canonical Pyth update at the resolve time, and anyone can submit it; without it, the earliest stored sample is used from 5 minutes after, and the admin may resolve by hand after an hour. Manual events are settled by the allowlisted resolver named when the event was listed. The losing world is void.",
     fig: "resolve",
   },
   {
     title: "Winners land",
-    body: "A permissionless crank moves every winning-world balance and position into Reality at its original entry price. If you only traded the world that did not happen, your dollars in the winning world are untouched and redeem one to one. That is the refund.",
+    body: "A crank (the owner for the first 10 minutes, then anyone) moves every winning-world balance and position into Reality at its original entry price. If you only traded the world that did not happen, your dollars in the winning world are untouched and redeem one to one. That is the refund.",
     fig: "land",
   },
 ] as const;

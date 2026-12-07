@@ -120,7 +120,7 @@ export function CreateEvent() {
 
   const ruleText =
     kind === "oracle"
-      ? `Resolves YES if ${SYMBOLS[asset]} is ${cmp === "gte" ? "at or above" : "below"} ${th > 0 ? usd(th) : "the threshold"} at ${utc(resolveTs)}, read from the Pyth price feed. No resolver is involved.`
+      ? `Resolves YES if ${SYMBOLS[asset]} is ${cmp === "gte" ? "at or above" : "below"} ${th > 0 ? usd(th) : "the threshold"} at ${utc(resolveTs)}, read from the canonical Pyth update. If nobody resolves it within an hour, the admin may resolve it by hand.`
       : "Resolved from the source you link. During the beta, curated events like this are resolved by the If Only admin key, which is named on the event page.";
 
   const submit = async (e: React.FormEvent) => {

@@ -142,9 +142,9 @@ export function InstructionsSection() {
             ),
           },
           { name: "liquidate", type: "Anyone", desc: "Closes a world's positions when its equity is below maintenance. Pays the penalty to the vault and a fifth of it to the caller." },
-          { name: "resolve_oracle", type: "Anyone", desc: "After resolve_ts: compares the threshold with the first Pyth update at or after resolve_ts when one is posted, otherwise with the earliest stored sample in [resolve_ts, resolve_ts + 300]." },
-          { name: "resolve_manual", type: "Resolver", desc: "After resolve_ts, by the resolver named at creation." },
-          { name: "land", type: "Anyone", desc: "Moves an owner's winning-world balance (minus 2 bps) and positions into their Reality account at entry prices." },
+          { name: "resolve_oracle", type: "Anyone", desc: "After resolve_ts: compares the threshold with the canonical Pyth update (prev_publish_time < resolve_ts ≤ publish_time) when one is passed; otherwise, from resolve_ts + 300, with the earliest stored sample at or after resolve_ts." },
+          { name: "resolve_manual", type: "Resolver, admin", desc: "After resolve_ts, by the allowlisted resolver named at creation. The admin may also resolve a price event by hand if nobody has resolved it from Pyth an hour after resolve_ts." },
+          { name: "land", type: "Owner, then anyone", desc: "Moves an owner's winning-world balance (minus 2 bps) and positions into their Reality account at entry prices. Only the owner may land for the first 10 minutes after resolution; anyone may after that." },
           { name: "land_vault", type: "Anyone", desc: "Once every account has landed: moves the vault, protocol and creator balances and the escrow remainder to Reality." },
           { name: "create_event", type: "Anyone", desc: "Lists an event with markets and a pool seeded at p0. The admin and keeper may fund it from the vault; a public creator funds the pool and posts a slashable bond." },
           { name: "open_account", type: "Owner", desc: "Creates the trader's WorldAccount for an event." },
@@ -157,8 +157,8 @@ export function InstructionsSection() {
         ]}
       />
       <Note>
-        Every instruction that needs a price receives the Pyth account and reads it fresh, so there is no stored price to go stale between trades. If the update is older than the configured limit (<Staleness />), the instruction stops
-        instead of using it.
+        Every instruction that needs a price receives the Pyth account and reads the newest update. The Oracle account also stores the last verified price, its confidence and publish time, plus a short sample history; when the passed
+        update is not newer, the stored value is used. If the price is older than the configured limit (<Staleness />), a risk-increasing instruction stops instead of using it.
       </Note>
     </DocSection>
   );
@@ -199,7 +199,7 @@ export function OracleSection() {
           <C>sample</C> crank.
         </LI>
         <LI>
-          Oracle events resolve from the first Pyth update at or after <C>resolve_ts</C> when one is posted with the call. Otherwise the earliest stored sample from <C>resolve_ts</C> to <C>resolve_ts + 300</C> decides the outcome; if the keeper is briefly away, anyone can call <C>sample</C> to fill the window.
+          Oracle events resolve from the canonical Pyth update, the one with <C>prev_publish_time &lt; resolve_ts ≤ publish_time</C>, when it is passed with the call. Without it, from <C>resolve_ts + 300</C> the earliest stored sample at or after <C>resolve_ts</C> decides the outcome; if the keeper is briefly away, anyone can call <C>sample</C>. If nobody has resolved the event an hour after <C>resolve_ts</C>, the admin may resolve it by hand.
         </LI>
       </UL>
     </DocSection>
