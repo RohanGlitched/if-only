@@ -2,6 +2,10 @@
  * Fee relayer. The browser builds a transaction with the relayer as fee payer, signs it as the owner,
  * and posts it here. The policy (lib/server/relayPolicy.ts) allowlists what may be in it; then we simulate,
  * check the relayer's balance change is no more than the fee plus allowed account rent, co-sign, send and confirm.
+ *
+ * Program v3: the relayer also pays the rent of a wallet's world accounts (open_account_v2, and the Reality account
+ * land_v2 may create). The program records the relayer as the rent payer and refunds that rent only to it, so a
+ * wallet with no SOL can trade and the rent cannot be farmed. Budgets cap how much rent can be locked per hour.
  */
 import { PublicKey, Transaction } from "@solana/web3.js";
 import { clientIp, connection, json, programId, relayerKeypair, usdcMint, RELAYER_LOW_MESSAGE, RELAYER_POLICY } from "@/lib/server/env";
@@ -17,6 +21,9 @@ const MAX_TX_BYTES = 1232;
 /** Rent for one Token-2022 associated token account (165 bytes + account type + ImmutableOwner), the only rent the relayer pays. */
 const ATA_SPACE = 170;
 let ataRent: number | null = null;
+/** WorldAccount: 8-byte discriminator + 251 bytes (unchanged since v1). */
+const WORLD_ACCOUNT_SPACE = 259;
+let worldRent: number | null = null;
 /** Stop relaying below this reserve (RELAYER_POLICY.relayReserveSol). */
 const RESERVE_LAMPORTS = Math.round(RELAYER_POLICY.relayReserveSol * 1e9);
 
@@ -111,6 +118,32 @@ export async function POST(req: Request) {
           if (!(await claimOnce(`relay-ata:${m.owner}`, req))) return json({ error: "The relayer already paid for this wallet's USDC account once. Pay its rent from the wallet this time." }, 400);
         }
         allowedRent = missing.length * ataRent;
+      }
+    }
+    // v3: world-account rent the relayer sponsors, for accounts that do not exist yet (refunded to it on close).
+    if (policy.rentCreates.length) {
+      const infos = await conn.getMultipleAccountsInfo(
+        policy.rentCreates.map((a) => new PublicKey(a.account)),
+        "confirmed",
+      );
+      const missing = policy.rentCreates.filter((_, i) => !infos[i]);
+      if (missing.length) {
+        worldRent ??= await conn.getMinimumBalanceForRentExemption(WORLD_ACCOUNT_SPACE);
+        const owners = [...new Set(missing.map((m) => m.owner))];
+        const over2 = await checkLimits(
+          [
+            ...owners.map((o) => ({ key: `relay-rent-w:${o}`, max: 12, windowSec: 3600 })),
+            { key: `relay-rent-ip:${ip}`, max: 40, windowSec: 3600 },
+            { key: "relay-rent-all", max: 400, windowSec: 3600 },
+          ],
+          req,
+        );
+        if (over2)
+          return json(
+            { error: over2.key === "relay-rent-all" ? "The fee relayer has sponsored its hourly budget of new accounts. Try again in a few minutes." : "This wallet or network opened a lot of new accounts this hour. Try again later." },
+            429,
+          );
+        allowedRent += missing.length * worldRent;
       }
     }
     let post = sim.value.accounts?.[0]?.lamports;

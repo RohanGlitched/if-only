@@ -90,6 +90,10 @@ export interface ChainEventLite {
   outcome: number;
   nMarkets: number;
   assetIds: number[];
+  /** v3: creator-funded events land with their own price accounts (positions are cash-settled). */
+  creatorFunded: boolean;
+  /** Per market: skew scale and the skew of each world (asset 6dp), for fill quotes. */
+  markets: { skewScale: bigint; skew: [bigint, bigint] }[];
 }
 
 /** Fresh read of the event (status and markets change, so this is not cached). */
@@ -97,13 +101,52 @@ export async function fetchEventLite(eventId: number): Promise<ChainEventLite> {
   const e = await accounts().event.fetchNullable(eventPda(eventId));
   if (!e) throw new Error("This event does not exist on devnet.");
   const n = Number(e.nMarkets);
+  const mk = (e.markets as { assetId: number; skewScale: { toString(): string }; worlds: { skew: { toString(): string } }[] }[]).slice(0, n);
   return {
     id: eventId,
     status: Number(e.status),
     outcome: Number(e.outcome),
     nMarkets: n,
-    assetIds: (e.markets as { assetId: number }[]).slice(0, n).map((m) => Number(m.assetId)),
+    assetIds: mk.map((m) => Number(m.assetId)),
+    creatorFunded: !!e.creatorFunded,
+    markets: mk.map((m) => ({ skewScale: BigInt(m.skewScale.toString()), skew: [BigInt(m.worlds[0].skew.toString()), BigInt(m.worlds[1].skew.toString())] })),
   };
+}
+
+/** Reads a PriceUpdateV2 account: price (6dp) and publish time, or null. Layout as in the program's oracle.rs. */
+function readPyth(data: Uint8Array): { price: bigint; ts: number } | null {
+  // DataView, not Buffer.readBigInt64LE (missing from the browser Buffer polyfill)
+  if (data.length < 8 + 32 + 1 + 32 + 28) return null;
+  const v = data[40];
+  const o = v === 1 ? 41 : v === 0 ? 42 : -1;
+  if (o < 0) return null;
+  const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const raw = dv.getBigInt64(o + 32, true);
+  const expo = dv.getInt32(o + 48, true);
+  const ts = Number(dv.getBigInt64(o + 52, true));
+  if (raw <= BigInt(0)) return null;
+  const shift = expo + 6;
+  // no BigInt "**": a down-levelled build could turn it into Math.pow
+  let scale = BigInt(1);
+  for (let i = 0; i < Math.abs(shift); i++) scale *= BigInt(10);
+  const price = shift >= 0 ? raw * scale : raw / scale;
+  return { price, ts };
+}
+
+/** The price the program will use for an asset (6dp): the newer of the Oracle cache and its Pyth account. */
+export async function oraclePrice(assetId: number): Promise<bigint> {
+  const o = await accounts().oracle.fetchNullable(oraclePda(assetId));
+  if (!o) throw new Error("This market has no price oracle.");
+  let price = BigInt(o.price.toString());
+  let ts = Number(o.publishTs.toString());
+  const info = await rpcConnection().getAccountInfo(await pythFor(assetId), "confirmed").catch(() => null);
+  const p = info ? readPyth(info.data) : null;
+  if (p && p.ts >= ts) {
+    price = p.price;
+    ts = p.ts;
+  }
+  if (price <= BigInt(0)) throw new Error("The oracle has no price yet. Try again in a few seconds.");
+  return price;
 }
 
 const pythCache = new Map<number, PublicKey>();

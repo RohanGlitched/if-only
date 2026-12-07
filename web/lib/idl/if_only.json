@@ -180,6 +180,9 @@
     },
     {
       "name": "close_account",
+      "docs": [
+        "Remaining account 0 (v3, when someone else paid the rent): the account's rent payer, writable."
+      ],
       "discriminator": [
         125,
         255,
@@ -894,6 +897,195 @@
       "args": []
     },
     {
+      "name": "land_v2",
+      "docs": [
+        "v3: `land` with a separate payer for the owner's Reality account (the fee relayer for a wallet with no",
+        "SOL); the payer is recorded and gets the rent back when the account closes."
+      ],
+      "discriminator": [
+        215,
+        86,
+        253,
+        216,
+        234,
+        215,
+        99,
+        231
+      ],
+      "accounts": [
+        {
+          "name": "cranker",
+          "docs": [
+            "The owner, or anyone after LAND_OWNER_WINDOW."
+          ],
+          "signer": true
+        },
+        {
+          "name": "payer",
+          "docs": [
+            "v3: pays for the owner's Reality account if one is needed (e.g. the fee relayer) and is recorded as its",
+            "rent payer, so the rent goes back to it when the account closes."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "event",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "Event"
+              }
+            ]
+          }
+        },
+        {
+          "name": "acct",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  99,
+                  99,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "Event"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner"
+        },
+        {
+          "name": "reality",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "reality_acct",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  99,
+                  99,
+                  116
+                ]
+              },
+              {
+                "kind": "const",
+                "value": [
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "reality_escrow",
+          "writable": true
+        },
+        {
+          "name": "usdc_mint"
+        },
+        {
+          "name": "token_program"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "land_vault",
       "discriminator": [
         237,
@@ -1327,6 +1519,90 @@
       "args": []
     },
     {
+      "name": "open_account_v2",
+      "docs": [
+        "v3: open_account with a separate rent payer (e.g. the fee relayer); only the payer gets the rent back."
+      ],
+      "discriminator": [
+        45,
+        190,
+        110,
+        102,
+        197,
+        186,
+        203,
+        81
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "payer",
+          "docs": [
+            "Pays the rent (e.g. the fee relayer, so a wallet with no SOL can trade); close_account refunds it here."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "event",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "Event"
+              }
+            ]
+          }
+        },
+        {
+          "name": "acct",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  99,
+                  99,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "Event"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "post_price",
       "docs": [
         "Keeper/admin fallback for oracles with the manual source (local validator, tests)."
@@ -1453,6 +1729,83 @@
           "name": "SwapQuote"
         }
       }
+    },
+    {
+      "name": "reclaim_rent",
+      "docs": [
+        "v3: the rent payer closes an empty or landed account it paid for and takes its rent back."
+      ],
+      "discriminator": [
+        218,
+        200,
+        19,
+        197,
+        227,
+        89,
+        192,
+        22
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "docs": [
+            "The account's recorded rent payer."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "event",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "Event"
+              }
+            ]
+          }
+        },
+        {
+          "name": "acct",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  99,
+                  99,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "Event"
+              },
+              {
+                "kind": "account",
+                "path": "acct.owner",
+                "account": "WorldAccount"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
     },
     {
       "name": "resolve_manual",
@@ -2198,6 +2551,116 @@
         {
           "name": "max_slippage_bps",
           "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "trade_v2",
+      "docs": [
+        "v3: `trade` bounded by the worst acceptable fill price (highest for a buy, lowest for a sell)."
+      ],
+      "discriminator": [
+        177,
+        35,
+        135,
+        57,
+        241,
+        141,
+        236,
+        59
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true,
+          "relations": [
+            "acct"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "event",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  118,
+                  101,
+                  110,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "Event"
+              }
+            ]
+          }
+        },
+        {
+          "name": "acct",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  99,
+                  99,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "event.id",
+                "account": "Event"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "world",
+          "type": "u8"
+        },
+        {
+          "name": "market_idx",
+          "type": "u8"
+        },
+        {
+          "name": "size_delta",
+          "type": "i64"
+        },
+        {
+          "name": "worst_price",
+          "type": "u64"
         }
       ]
     },
@@ -3352,6 +3815,41 @@
       "code": 6081,
       "name": "LiquidationCapped",
       "msg": "Nothing could be liquidated within the premium cap"
+    },
+    {
+      "code": 6082,
+      "name": "RentPayerMismatch",
+      "msg": "The rent refund must go to the account's rent payer (pass it as remaining account 0)"
+    },
+    {
+      "code": 6083,
+      "name": "LiquidationSameSlot",
+      "msg": "This market had a risk-increasing trade in this slot; liquidate in a later slot"
+    },
+    {
+      "code": 6084,
+      "name": "WorstPriceExceeded",
+      "msg": "The fill is worse than your worst acceptable price"
+    },
+    {
+      "code": 6085,
+      "name": "FallbackTooEarly",
+      "msg": "Without the canonical Pyth update, oracle events resolve from history only 300 s after resolve_ts"
+    },
+    {
+      "code": 6086,
+      "name": "VaultFreeFloor",
+      "msg": "The vault must keep its free USDC floor after an allocation"
+    },
+    {
+      "code": 6087,
+      "name": "NotRentPayer",
+      "msg": "Only the account's rent payer can reclaim its rent"
+    },
+    {
+      "code": 6088,
+      "name": "TradeAfterLiquidation",
+      "msg": "This market had a liquidation in this slot; trade in a later slot"
     }
   ],
   "types": [
@@ -3371,6 +3869,13 @@
           {
             "name": "ts",
             "type": "i64"
+          },
+          {
+            "name": "refund_to",
+            "docs": [
+              "v3 (appended): where the rent went."
+            ],
+            "type": "pubkey"
           }
         ]
       }
@@ -3391,6 +3896,13 @@
           {
             "name": "ts",
             "type": "i64"
+          },
+          {
+            "name": "payer",
+            "docs": [
+              "v3 (appended): who paid the rent."
+            ],
+            "type": "pubkey"
           }
         ]
       }
@@ -3611,11 +4123,37 @@
             "type": "pubkey"
           },
           {
+            "name": "min_free_bps",
+            "docs": [
+              "v3: vault allocations must leave free_usdc >= min_free_bps of book value (0 = no floor)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "swap_fee_ramp_pct",
+            "docs": [
+              "v3: the swap fee rises linearly over the pool's life by this percent of the base fee",
+              "(fee = base·(1 + ramp_pct/100·elapsed/life)), capped at `swap_fee_max_bps` (0 = no ramp)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "swap_fee_max_bps",
+            "type": "u16"
+          },
+          {
+            "name": "swap_cutoff_min",
+            "docs": [
+              "v3: oracle-event swaps stop at least this many seconds before resolve_ts (0 = SWAP_CUTOFF_MIN)."
+            ],
+            "type": "u16"
+          },
+          {
             "name": "padding",
             "type": {
               "array": [
                 "u8",
-                14
+                6
               ]
             }
           }
@@ -4021,11 +4559,37 @@
             "type": "i64"
           },
           {
+            "name": "last_risk_slot",
+            "docs": [
+              "v3: last slot with a risk-increasing trade per market (any world). Liquidations of a position in that",
+              "market wait for a later slot, so one transaction cannot push the skew, liquidate and unwind."
+            ],
+            "type": {
+              "array": [
+                "u64",
+                3
+              ]
+            }
+          },
+          {
+            "name": "last_liq_slot",
+            "docs": [
+              "v3: low 32 bits of the last slot with a liquidation per market. No trade in that market follows in the",
+              "same slot, so a liquidation and the unwind of a push cannot share a bundle."
+            ],
+            "type": {
+              "array": [
+                "u32",
+                3
+              ]
+            }
+          },
+          {
             "name": "padding",
             "type": {
               "array": [
                 "u8",
-                47
+                11
               ]
             }
           }
@@ -4171,6 +4735,31 @@
               "Allowlisted manual resolver besides the admin and keeper (Pubkey::default() = none)."
             ],
             "type": "pubkey"
+          },
+          {
+            "name": "min_free_bps",
+            "docs": [
+              "v3: free USDC floor for vault allocations, bps of book value (0 = none)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "swap_fee_ramp_pct",
+            "docs": [
+              "v3: swap fee ramp over the pool's life, percent of the base fee (0 = flat), and its cap in bps."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "swap_fee_max_bps",
+            "type": "u16"
+          },
+          {
+            "name": "swap_cutoff_min",
+            "docs": [
+              "v3: shortest lead (seconds) between the oracle-event swap cut-off and resolve_ts (0 = 60 s)."
+            ],
+            "type": "u16"
           }
         ]
       }
@@ -4264,6 +4853,31 @@
           {
             "name": "ts",
             "type": "i64"
+          },
+          {
+            "name": "haircut",
+            "docs": [
+              "v3 (appended): profit the paying vault could not pay (netting in Reality, or cash settlement)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "dust_swept",
+            "docs": [
+              "v3: balance below LAND_DUST swept to the event vault instead of opening a Reality account."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "settled_n",
+            "docs": [
+              "v3: positions cash-settled at the oracle inside a creator-funded event, and their pnl."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "settled_pnl",
+            "type": "i64"
           }
         ]
       }
@@ -4324,6 +4938,13 @@
           {
             "name": "ts",
             "type": "i64"
+          },
+          {
+            "name": "haircut",
+            "docs": [
+              "v3 (appended): profit the world vault could not pay."
+            ],
+            "type": "u64"
           }
         ]
       }
@@ -5404,11 +6025,19 @@
             "type": "bool"
           },
           {
+            "name": "rent_payer",
+            "docs": [
+              "v3: who paid the account's rent (open_account_v2 payer, or the land cranker for a Reality account).",
+              "close_account refunds the rent to it. Pubkey::default() (accounts opened before v3) means the owner."
+            ],
+            "type": "pubkey"
+          },
+          {
             "name": "padding",
             "type": {
               "array": [
                 "u8",
-                63
+                31
               ]
             }
           }

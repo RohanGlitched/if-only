@@ -57,9 +57,12 @@ export async function POST(req: Request) {
   const payer = relayerKeypair() ?? authority;
 
   let owner: PublicKey;
+  // Program v3 clients (open_account_v2: the relayer pays world-account rent) send rent: false and get no SOL.
+  let wantRent = true;
   try {
-    const body = (await req.json()) as { owner?: string };
+    const body = (await req.json()) as { owner?: string; rent?: boolean };
     owner = new PublicKey(String(body.owner ?? ""));
+    wantRent = body.rent !== false;
   } catch {
     return json({ error: "Send a valid wallet address in the owner field." }, 400);
   }
@@ -108,7 +111,7 @@ export async function POST(req: Request) {
       createMintToInstruction(mint, ata, authority.publicKey, AMOUNT, [], tokenProgram),
     );
     // A practice wallet holds no SOL: send exactly the rent for its world accounts, once per wallet.
-    const need = Math.min(MAX_TOPUP_LAMPORTS, (rentNeed ?? 0) - ownerLamports);
+    const need = wantRent ? Math.min(MAX_TOPUP_LAMPORTS, (rentNeed ?? 0) - ownerLamports) : 0;
     const needsRent = need > 0;
     let topUp = false;
     let notice: string | undefined;

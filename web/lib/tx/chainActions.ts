@@ -5,6 +5,7 @@ import type { ActiveAccount } from "@/components/wallet/WalletProviders";
 import { CancelledError, type Action } from "./useTrader";
 import { buildInstructions } from "./instructions";
 import { explainError } from "./errors";
+import { RELAYER_PAYS_RENT } from "@/lib/data/rent";
 
 interface RelayInfo {
   feePayer: string;
@@ -52,7 +53,8 @@ export const chainActions = {
       const res = await fetch("/api/faucet", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ owner: acct.address }),
+        // v3: the relayer pays world-account rent (open_account_v2), so the wallet needs no devnet SOL top-up.
+        body: JSON.stringify({ owner: acct.address, rent: !RELAYER_PAYS_RENT }),
       });
       const j = (await res.json().catch(() => ({}))) as { signature?: string; error?: string; notice?: string; usdc?: number | null };
       if (!res.ok || !j.signature) throw new Error(j.error ?? "The faucet could not send practice USDC right now.");

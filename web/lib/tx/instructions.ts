@@ -13,9 +13,12 @@ import {
   eventPda,
   fetchEventLite,
   methods,
+  oraclePrice,
   priceAccounts,
 } from "./program";
 import { REALITY_ID } from "./programInfo";
+import idl from "@/lib/idl/if_only.json";
+import type { ChainEventLite } from "./program";
 
 /** Dollars or asset units to the program's 6-decimal integers. */
 export function to6(v: number): BN {
@@ -36,6 +39,26 @@ export async function relayerPubkey(): Promise<PublicKey> {
 }
 
 const cu = (units: number) => ComputeBudgetProgram.setComputeUnitLimit({ units });
+
+/** Program v3 instructions in the bundled IDL (open_account_v2, land_v2, trade_v2): the relayer pays rent. */
+const HAS_V3 = (idl as { instructions: { name: string }[] }).instructions.some((i) => i.name === "open_account_v2");
+
+/**
+ * Worst acceptable fill for trade_v2: the program's fill at the current skew and oracle price, moved by the user's
+ * slippage tolerance (up for a buy, down for a sell). A front-run cannot fill the trade past it.
+ */
+async function worstPrice(ev: ChainEventLite, world: number, m: number, size: BN, slipBps: number): Promise<BN> {
+  const q = BigInt(size.toString());
+  const S = await oraclePrice(ev.assetIds[m]);
+  const { skewScale, skew } = ev.markets[m];
+  // BigInt() rather than literals: the web build targets ES2017.
+  const [B0, B2, BPS] = [BigInt(0), BigInt(2), BigInt(10_000)];
+  const ss2 = B2 * skewScale;
+  const fill = (S * (ss2 + B2 * skew[world] + q)) / ss2;
+  const t = BigInt(Math.max(1, Math.min(5_000, Math.round(slipBps))));
+  const w = q > B0 ? (fill * (BPS + t) + BPS - BigInt(1)) / BPS : (fill * (BPS - t)) / BPS;
+  return new BN((w > B0 ? w : B0).toString());
+}
 
 /**
  * Instructions for one user action, in order. The relayer is the fee payer (set by sendViaRelay);
@@ -63,12 +86,15 @@ export async function buildInstructions(a: Action, ownerStr: string): Promise<Tr
   };
 
   if (a.kind === "land") {
-    // Permissionless crank run by the owner: the owner pays rent if its Reality account is new.
-    // The relayer only pays the fee; it is never an account in our instructions.
-    const ix: TransactionInstruction = await methods()
-      .land()
+    // The owner cranks its own landing. v3 (land_v2): the relayer pays the Reality account's rent if one is new,
+    // and is recorded as its rent payer, so the rent goes back to the relayer, never to the wallet.
+    // v1 fallback: the owner pays that rent.
+    const relayer = HAS_V3 ? await relayerPubkey() : null;
+    const base = relayer ? methods().landV2() : methods().land();
+    const ix: TransactionInstruction = await base
       .accountsPartial({
         cranker: owner,
+        ...(relayer ? { payer: relayer } : {}),
         config: configPda(),
         event: eventPda(eventId),
         acct,
@@ -81,18 +107,26 @@ export async function buildInstructions(a: Action, ownerStr: string): Promise<Tr
         tokenProgram: cfg.tokenProgram,
         systemProgram: SystemProgram.programId,
       })
-      // v2: Reality's prices, read-only, for the landing guards (ignored by older deployments)
-      .remainingAccounts(await priceAccounts(await fetchEventLite(REALITY_ID), false))
+      // Reality's prices, read-only, for the landing guards; v3: a creator-funded event's own prices (cash settlement)
+      .remainingAccounts(await priceAccounts(ev.creatorFunded ? ev : await fetchEventLite(REALITY_ID), false))
       .instruction();
     return [cu(400_000), ix];
   }
 
   if (!(await accountExists(acct))) {
+    // v3: the relayer pays the rent (open_account_v2) and only the relayer gets it back when the account closes,
+    // so a wallet with no SOL can trade and the rent cannot be farmed. v1 fallback: the owner pays.
+    const relayer = HAS_V3 ? await relayerPubkey() : null;
     ixs.push(
-      await methods()
-        .openAccount()
-        .accountsPartial({ owner, event: eventPda(eventId), acct, systemProgram: SystemProgram.programId })
-        .instruction(),
+      relayer
+        ? await methods()
+            .openAccountV2()
+            .accountsPartial({ owner, payer: relayer, event: eventPda(eventId), acct, systemProgram: SystemProgram.programId })
+            .instruction()
+        : await methods()
+            .openAccount()
+            .accountsPartial({ owner, event: eventPda(eventId), acct, systemProgram: SystemProgram.programId })
+            .instruction(),
     );
   }
 
@@ -136,9 +170,12 @@ export async function buildInstructions(a: Action, ownerStr: string): Promise<Tr
       if (a.marketIdx < 0 || a.marketIdx >= ev.nMarkets) throw new Error("That market does not exist in this event.");
       const slip = Math.max(1, Math.min(65_535, Math.round(a.maxSlippageBps)));
       ixs.unshift(cu(500_000));
+      // v3: trade_v2 bounds the fill by a worst price quoted now, so a front-run cannot move it.
+      const m = HAS_V3
+        ? methods().tradeV2(a.world, a.marketIdx, size, await worstPrice(ev, a.world, a.marketIdx, size, slip))
+        : methods().trade(a.world, a.marketIdx, size, slip);
       ixs.push(
-        await methods()
-          .trade(a.world, a.marketIdx, size, slip)
+        await m
           .accountsPartial({ owner, config: configPda(), event: eventPda(eventId), acct })
           .remainingAccounts(await priceAccounts(ev))
           .instruction(),

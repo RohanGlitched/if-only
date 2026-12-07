@@ -2,9 +2,11 @@
  * What the fee relayer will co-sign. Pure checks on a decoded legacy transaction; /api/relay adds the
  * simulation and balance checks. Server only.
  *
- * - The relayer appears only as the fee payer, and as the payer (index 0) of an associated-token-account
- *   create-idempotent for the signer's own account of our USDC mint. It is never an account in our program's
- *   instructions, so it never pays rent there and can never be debited by them.
+ * - The relayer appears only as the fee payer, as the payer (index 0) of an associated-token-account
+ *   create-idempotent for the signer's own account of our USDC mint, and (program v3) as the `payer` (index 1) of
+ *   open_account_v2 and land_v2. There the program records it as the account's rent payer, and close_account
+ *   refunds the rent only to it, so a wallet cannot farm the rent the relayer sponsors. It is never any other
+ *   account in our program's instructions.
  * - Program instructions are allowlisted by Anchor discriminator: the user actions only.
  * - ComputeBudget is allowed with a capped unit price and limit. Nothing else is allowed: no System
  *   transfers, no Token instructions (so no CloseAccount, SetAuthority or Approve).
@@ -14,7 +16,26 @@ import { ASSOCIATED_TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync, TOKEN_2022_
 import idl from "@/lib/idl/if_only.json";
 
 /** User instructions the relayer pays fees for. Admin, keeper, creator and liquidation instructions are not relayed. */
-export const RELAYED_IX = ["open_account", "close_account", "split", "merge", "swap", "trade", "land", "vault_deposit", "vault_withdraw", "resolve_oracle"] as const;
+export const RELAYED_IX = [
+  "open_account",
+  "open_account_v2",
+  "close_account",
+  "split",
+  "merge",
+  "swap",
+  "trade",
+  "trade_v2",
+  "land",
+  "land_v2",
+  "vault_deposit",
+  "vault_withdraw",
+  "resolve_oracle",
+] as const;
+/**
+ * v3 instructions where the relayer may be the rent `payer` (key index 1), and the key index of the account that
+ * may be created with that rent: open_account_v2 → acct (3), land_v2 → reality_acct (7).
+ */
+const RENT_PAYER_IX: Record<string, number> = { open_account_v2: 3, land_v2: 7 };
 /** Instructions anyone may crank without signing: the relayer pays their fee (rate limited). */
 const PERMISSIONLESS = new Set(["resolve_oracle"]);
 export const MAX_CU_PRICE_MICROLAMPORTS = 50_000;
@@ -33,6 +54,8 @@ export interface PolicyOk {
   owners: string[];
   /** owner ATAs the relayer is asked to create (rent it may pay) */
   ataCreates: { owner: string; ata: string }[];
+  /** v3: program accounts the relayer may pay rent for (open_account_v2 acct, land_v2 reality_acct), with their owner */
+  rentCreates: { owner: string; account: string; ix: string }[];
   /** program instruction names, in order */
   names: string[];
 }
@@ -51,6 +74,7 @@ export function checkRelayPolicy(tx: Transaction, relayer: PublicKey, programId:
   for (const ix of tx.instructions) for (const k of ix.keys) if (k.isSigner && !k.pubkey.equals(relayer)) signers.add(k.pubkey.toBase58());
 
   const ataCreates: PolicyOk["ataCreates"] = [];
+  const rentCreates: PolicyOk["rentCreates"] = [];
   const names: string[] = [];
   let cuPrice = 0;
   let cuLimit = 0;
@@ -92,9 +116,22 @@ export function checkRelayPolicy(tx: Transaction, relayer: PublicKey, programId:
     }
 
     if (prog.equals(programId)) {
-      if (relayerAt >= 0) return bad("The relayer pays fees only; it cannot be an account in an If Only instruction.");
       const name = DISC.get(Buffer.from(ix.data.subarray(0, 8)).toString("hex"));
       if (!name) return bad("The relayer pays only for trading actions: split, merge, swap, trade, landing and the vault.");
+      const createdAt = RENT_PAYER_IX[name];
+      if (createdAt !== undefined) {
+        // v3: the relayer may be the rent payer (index 1, signer, writable) and nothing else in this instruction.
+        const at = ix.keys.map((k, i) => (k.pubkey.equals(relayer) ? i : -1)).filter((i) => i >= 0);
+        if (at.some((i) => i !== 1)) return bad("The relayer can only be the rent payer of this account.");
+        const owner = ix.keys[0];
+        if (!owner?.isSigner || owner.pubkey.equals(relayer)) return bad("The wallet that owns the account must sign.");
+        if (name === "land_v2" && !(ix.keys[5] && owner.pubkey.equals(ix.keys[5].pubkey))) return bad("Land your own account: the cranker must be the owner.");
+        if (at.length === 1 && ix.keys[createdAt]) rentCreates.push({ owner: owner.pubkey.toBase58(), account: ix.keys[createdAt].pubkey.toBase58(), ix: name });
+        names.push(name);
+        programIxs++;
+        continue;
+      }
+      if (relayerAt >= 0) return bad("The relayer pays fees only; it cannot be an account in an If Only instruction.");
       // land: the owner cranks their own landing (cranker = owner); close_account: the owner signs
       if (name === "land" && !(ix.keys[0]?.isSigner && ix.keys[4] && ix.keys[0].pubkey.equals(ix.keys[4].pubkey)))
         return bad("Land your own account: the cranker must be the owner.");
@@ -109,5 +146,9 @@ export function checkRelayPolicy(tx: Transaction, relayer: PublicKey, programId:
   if (programIxs === 0) return bad("The transaction has no If Only action.");
   if (signers.size === 0 && !names.every((n) => PERMISSIONLESS.has(n))) return bad("The transaction must be signed by the wallet that owns the accounts.");
   if (new Set(ataCreates.map((a) => a.ata)).size !== ataCreates.length) return bad("Create each account once.");
-  return { ok: true, owners: [...signers], ataCreates, names };
+  if (new Set(rentCreates.map((a) => a.account)).size !== rentCreates.length) return bad("Create each account once.");
+  // Rent is sponsored for at most two accounts per transaction, and at most two wallets sign besides the relayer.
+  if (rentCreates.length > 2) return bad("The relayer sponsors at most two new accounts per transaction.");
+  if (signers.size > 2) return bad("At most two wallets can sign a relayed transaction.");
+  return { ok: true, owners: [...signers], ataCreates, rentCreates, names };
 }

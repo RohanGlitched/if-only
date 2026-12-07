@@ -1,5 +1,7 @@
 // Devnet smoke test of the deployed (SBPF v3) binary: a fresh trader splits, swaps, trades and merges,
 // then tries the R1 exploits (u64 wrap swap, 2^63 split/merge), which must fail.
+// v3: a wallet with no SOL opens accounts with the admin as rent payer, trades with trade_v2 (worst price) and
+// closes an account, with the rent refunded to the payer.
 //   bash scripts/run.sh scripts/smoke.ts
 import * as fs from "fs";
 import * as os from "os";
@@ -8,6 +10,7 @@ import { ComputeBudgetProgram, Connection, Keypair, LAMPORTS_PER_SOL, PublicKey,
 import { TOKEN_2022_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createMintToInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import * as anchor from "@coral-xyz/anchor";
 import { IfOnlyClient, decodeText } from "../sdk/src/client";
+import { quoteFill, worstPrice } from "../sdk/src/perp";
 import { poolPrice, swapCutoff } from "../sdk/src/pmamm";
 
 const ROOT = path.resolve(__dirname, "..");
@@ -72,7 +75,8 @@ async function main() {
   // An open event with swaps still running (EVENT_ID overrides).
   const now = Math.floor(Date.now() / 1000);
   const all = (await sdk.allEvents()).map((x) => x.account).filter((e) => e.status === 0 && Number(e.id) !== 0);
-  const live = all.filter((e) => swapCutoff(e as any) > now + 120).sort((a, b) => Number(a.resolveTs) - Number(b.resolveTs));
+  const minLead = Number((await sdk.config(true) as any).swapCutoffMin ?? 0);
+  const live = all.filter((e) => swapCutoff(e as any, minLead) > now + 120).sort((a, b) => Number(a.resolveTs) - Number(b.resolveTs));
   const e = process.env.EVENT_ID ? await sdk.event(Number(process.env.EVENT_ID)) : live[0];
   if (!e) throw new Error("no open event");
   const id = Number(e.id);
@@ -113,6 +117,39 @@ async function main() {
     "quote_swap 2^64 - 1e12",
     "SwapTooLarge",
   );
+
+  // v3: sponsored rent and trade_v2 from a wallet that never holds SOL (the admin stands in for the relayer).
+  const fresh = Keypair.generate();
+  const fAta = getAssociatedTokenAddressSync(mint, fresh.publicKey, true, TOKEN_2022_PROGRAM_ID);
+  await send(
+    [
+      createAssociatedTokenAccountIdempotentInstruction(admin.publicKey, fAta, fresh.publicKey, mint, TOKEN_2022_PROGRAM_ID),
+      createMintToInstruction(mint, fAta, faucet.publicKey, 500n * USD, [], TOKEN_2022_PROGRAM_ID),
+    ],
+    [admin, faucet],
+    "mint 500 to a 0-SOL wallet",
+  );
+  await send([await sdk.openAccountV2Ix(fresh.publicKey, admin.publicKey, id), await sdk.splitIx(fresh.publicKey, id, 300n * USD, fAta)], [admin, fresh], `v3 open_account_v2 (payer = admin) + split 300 on event ${id}`);
+  const wa = await sdk.worldAccount(id, fresh.publicKey);
+  console.log(`  rent payer ${(wa as any).rentPayer.toBase58()} (admin ${admin.publicKey.toBase58()})`);
+  const cfg = await sdk.config(true);
+  const e3 = await sdk.event(id);
+  const oracle = await sdk.program.account.oracle.fetch(sdk.oraclePda(e3.markets[0].assetId));
+  const S = BigInt(oracle.price.toString());
+  const size = (100n * USD * 1_000_000n) / S;
+  const q = quoteFill(e3 as any, 0, 0, size, S, cfg as any);
+  await send([await sdk.tradeV2Ix(fresh.publicKey, id, { world: 0, marketIdx: 0, sizeDelta: size, worstPrice: worstPrice(q.fill, size, 100) }, e3)], [admin, fresh], "v3 trade_v2 long $100 (worst +1%)");
+  // A worst price below the quote must be rejected.
+  await mustFail([await sdk.tradeV2Ix(fresh.publicKey, id, { world: 0, marketIdx: 0, sizeDelta: size, worstPrice: (q.fill * 99n) / 100n }, e3)], admin, "trade_v2 with a worst price under the fill", "WorstPriceExceeded");
+  const qc = quoteFill((await sdk.event(id)) as any, 0, 0, -size, S, cfg as any);
+  await send([await sdk.tradeV2Ix(fresh.publicKey, id, { world: 0, marketIdx: 0, sizeDelta: -size, worstPrice: worstPrice(qc.fill, -size, 100) }, e3)], [admin, fresh], "v3 trade_v2 close");
+  // An empty account (no split) closes, and only the payer gets its rent.
+  const idle = Keypair.generate();
+  await send([await sdk.openAccountV2Ix(idle.publicKey, admin.publicKey, id)], [admin, idle], "v3 open_account_v2 (idle)");
+  await mustFail([await sdk.closeAccountIx(idle.publicKey, id, idle.publicKey)], admin, "close_account refunding the owner", "RentPayerMismatch");
+  const b0 = await conn.getBalance(admin.publicKey);
+  await send([await sdk.closeAccountIx(idle.publicKey, id)], [admin, idle], "v3 close_account (rent to the payer)");
+  console.log(`  admin +${(await conn.getBalance(admin.publicKey)) - b0} lamports; 0-SOL wallets hold ${await conn.getBalance(fresh.publicKey)} / ${await conn.getBalance(idle.publicKey)}`);
   console.log("smoke ok");
 }
 
