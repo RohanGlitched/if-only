@@ -75,7 +75,7 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
   const p = !swapsOpen && pModel !== null ? pModel : v.pAmm;
   return (
     <li className="border-t border-line">
-      <div className="relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-3 py-4 md:-mx-3 md:rounded-[8px] md:px-3 md:transition-colors md:hover:bg-raised/50">
+      <div className="relative grid grid-cols-1 gap-x-6 gap-y-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] md:-mx-3 md:rounded-[8px] md:px-3 md:transition-colors md:hover:bg-raised/50">
         <div className="min-w-0">
           <Link href={`/trade/${v.event.id}`} className="text-sm text-ink after:absolute after:inset-0 after:content-['']">
             {v.event.question}
@@ -90,7 +90,7 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
             )}
           </div>
         </div>
-        <div className="w-[148px] sm:w-[220px]">
+        <div className="w-full sm:w-[220px]">
           <SplitBar
             p={p}
             height={34}
@@ -106,7 +106,7 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
             </div>
           )}
         </div>
-        <div className="col-span-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-ink-3">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-ink-3 sm:col-span-2">
           {closedNote && <span className="text-ink-2">{closedNote}</span>}
           {verdict ? (
             <span title={verdict.long}>
