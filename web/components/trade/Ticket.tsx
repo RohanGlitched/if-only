@@ -456,7 +456,7 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
               Margin needed
             </Term>
           }
-          value={post ? <span className={post.free < 0 && !reduces ? "text-down" : ""}>{usd(Math.max(0, post.needed), 2)}</span> : "—"}
+          value={post ? <span className={acct && post.free < 0 && !reduces ? "text-down" : ""}>{usd(Math.max(0, post.needed), 2)}</span> : "—"}
         />
         <Row
           label={<Term tip={isReality ? "If the price reaches this level, the position is closed to protect the vault. Margin is shared across your Reality positions." : `If ${mv?.symbol ?? "the price"} in the ${WNAME[w]} world reaches this level, the position is closed. Margin is shared across your positions in this world (cross-margined over your ${WNAME[w]}$ balance), so this can differ from what the leverage alone suggests.`}>Liquidation price</Term>}
