@@ -42,6 +42,9 @@ Each document holds the response JSON as a string in a `json` field, plus `n` (t
 | `iff_event_stats/all` | `{ rows }` | `event-stats` |
 | `iff_leaderboard/all` | `{ rows }`, top 200 by volume | `leaderboard` |
 | `iff_bots/all` | `{ rows }` | `bots` |
+| `iff_stats/summary` | `{ uniqueWallets, uniqueBots, uniquePeople, activeWallets24h, activePeople24h }` (also as plain fields) | merged into `stats` |
+| `iff_model/{eventId}` | one event's fair-value model (below); plain fields `kind`, `pFair`, `updatedAt` | `model?event=` |
+| `iff_model/all` | `{ rows }`, a summary row per open event | `model` with no `event` |
 | `iff_meta/indexer` | (plain fields) `updatedAt`, `processed`, `lastSig`, `lastSlot`, `lastSlotAt`, `events`, `activity`. Written at least once a minute. `lastSlot` is the newest program slot seen, keeper samples included. | `/api/health`: reachable, `updatedAt` within 5 min, `lastSlot` within ~750 slots of the RPC |
 
 The per-row `iff_*/{…}_{t}` collections named under each endpoint below were the original plan. They are **not** written; the documents in this table replace them.
@@ -142,6 +145,16 @@ Protocol-wide revenue and volume per bucket, for `/stats` and the landing page.
 | `trades` | count of `Traded` plus `Swapped` |
 | `wallets` | distinct `owner`s with any activity in the bucket |
 
+The response also carries lifetime totals from `iff_stats/summary`, each wallet counted once across all events and buckets:
+
+```json
+{ "points": [ … ], "uniqueWallets": 19, "uniqueBots": 8, "uniquePeople": 11, "activeWallets24h": 14, "activePeople24h": 6 }
+```
+
+- `uniqueWallets` = distinct owners that ever split, merged, swapped, traded, were liquidated or landed. `uniqueBots` are the ones in `iff_bots`; `uniquePeople = uniqueWallets − uniqueBots`.
+- **Never sum `wallets` across buckets, or `n_accounts` across events**: the same wallet appears in many. Use `uniqueWallets` for "traders". A per-event account count is "event accounts", not wallets.
+- The fields are absent (not 0) until the indexer has written the summary once.
+
 Fees are the full fee (before the 70/20/10 vault/protocol/creator split). The web computes the split and the expected revenue `p·feesYes + (1 − p)·feesNo` itself.
 
 - **Firestore:** `iff_stats_hourly/{t}` and `iff_stats_daily/{t}` (UTC buckets). Update on every indexed program event.
@@ -176,6 +189,57 @@ Wallet leaderboard, lifetime. `limit` defaults to 100, max 200. Sorted by volume
 ```json
 { "rows": [ { "address": "7eXp…", "name": "Atlas MM bot", "style": "mm", "blurb": "Market maker: small two-sided swaps and branch quotes.", "bot": true } ] }
 ```
+
+### `GET /model?event={id}` (added)
+
+The fair-value model the market-making bots quote toward (`keeper/src/model`, written by `ifonly-bots` about once a minute per open event). Use it to show **where each number comes from**. Without `event`, returns `{ rows }` with one summary row per open event (`eventId`, `question`, `kind`, `model`, `pFair`, `pAmm`, `gapPts`, `pPerp`, `headline`, `updatedAt`). With `event`, returns `{ "model": <doc> | null }` (`null` for Reality, delisted or closed events and before the first write).
+
+```json
+{
+  "model": {
+    "eventId": 13, "question": "Will ETH be at or above $1,489 at 08:00 UTC?", "kind": "oracle",
+    "model": "lognormal digital + bivariate lognormal conditional expectations (zero drift)",
+    "status": "open", "updatedAt": 1796630000,
+    "inputs": {
+      "spot": { "ETH": 1492.31, "SOL": 61.95 }, "spotSource": "Pyth price feeds as stored in the program's Oracle accounts …",
+      "timeLeftS": 1383, "resolveTs": 1796630400,
+      "condition": { "asset": "ETH", "cmp": ">=", "threshold": 1489, "d2": 0.349, "sigmaSqrtT": 0.0063 },
+      "vol": { "window": "last 6 hours of 1-minute bars", "interval": "1m", "lookbackH": 6, "n": 359,
+               "annualised": { "SOL": 1.0075, "BTC": 0.9545, "ETH": 0.9526 },
+               "corr": { "SOL-BTC": 0.836, "SOL-ETH": 0.863, "BTC-ETH": 0.894 },
+               "source": "https://api.binance.com/api/v3/klines?symbol={SOLUSDT,BTCUSDT,ETHUSDT}&interval=1m&limit=361", "fetchedAt": 1796629990 }
+    },
+    "outputs": {
+      "pFair": 0.6365,
+      "markets": [ { "m": 0, "asset": "ETH", "spot": 1492.31, "cYes": 1497.86, "cNo": 1482.60, "impactUsd": 15.26, "impactPct": 1.022,
+                     "piYes": 0.00372, "piNo": -0.00651, "rho": 1, "vol": 0.9526,
+                     "targetSkew": [62868, -110019], "targetPremium": [0.00372, -0.00651],
+                     "premium": [0.01525, -0.01828], "skewUsd": [3854.1, 4619.5], "pPerp": 0.5452 } ],
+      "headline": { "asset": "ETH", "impactUsd": 15.26, "impactPct": 1.022 }
+    },
+    "target": { "pPool": 0.6365, "note": "…" },
+    "live": { "pAmm": 0.5639, "gapPts": -7.26, "pPerp": 0.5452, "pPerpNote": "…" }
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `kind` | `oracle` (price-threshold event) or `macro` (Fed, CPI) |
+| `inputs.spot` | the program's Pyth oracle prices used, per asset |
+| `inputs.condition` | oracle events: condition asset, comparison, threshold, `d2 = (ln(S/K) − σ²τ/2)/(σ√τ)` and `σ√τ` |
+| `inputs.vol` | oracle events: realised vol (annualised) and correlations, the kline window, sample size, the exact Binance URL and fetch time |
+| `inputs.reference` | macro events: `pYes`, `sides` (e.g. `hike`/`hold`/`cut`), `match` (how the venue question maps to ours), `method`, and `venues[]` with `venue`, `api` (the URL fetched), `page` (human page), `question`, `pYes`, `buckets[]` (`id`, `title`, `bid`, `ask`, `mid`, `side`) and `fetchedAt` |
+| `inputs.historical` | macro events: the reactions dataset (`keeper/src/model/data/macro-reactions.json`), window (announcement → +2 h), prior sd of the shrinkage, sources, the YES/NO outcome split, and per asset id `buckets` (`n`, `mean`, `sd`, `se`, `shrunk`, `dates`) and `mYes`, `mNo`, `delta` |
+| `outputs.pFair` | model probability of YES. Oracle: lognormal digital `Φ(d2)`. Macro: the reference odds |
+| `outputs.markets[].cYes` / `cNo` | model branch prices. Oracle: `E[X_T | cond]`, `E[X_T | not cond]` (bivariate lognormal, realised ρ and σ). Macro: `S·(1 + (1−p)·Δ)` and `S·(1 − p·Δ)`, `Δ = mYes − mNo` from history |
+| `impactUsd` / `impactPct` | `cYes − cNo`, in dollars and percent of spot |
+| `piYes` / `piNo` | model premia `C/S − 1`; `targetPremium` is the same after the program's premium cap; `targetSkew` is the skew (asset units ×1e6) the bots aim for |
+| `premium`, `skewUsd`, `pPerp` | the live branch book: current premia per world, skew notional per world, and perp-implied odds. **`pPerp` is null when either world has under $250 of skew, the premia share a sign, or they differ by under 0.15%** (show "Not priced yet") |
+| `target.pPool` | pool odds the bots trade toward: `pFair` inside the program's 1%–99% band |
+| `live.pAmm`, `live.gapPts` | current pool odds and `(pAmm − pFair)·100` |
+
+**What to show (suggested):** on each event page a "Model" panel: model odds next to pool odds, the inputs that produced them (spot vs threshold, σ, time left, ρ for oracle events; venue odds with links and fetch time for macro events; `n` and dates per outcome for the historical moves), and `cYes`/`cNo`/impact per market labelled "model". Label bot-made activity as such; the bots trade toward this model.
 
 ## Which program events feed what
 

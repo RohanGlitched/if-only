@@ -1,5 +1,5 @@
 /**
- * Browser-facing indexer (/api/indexer/premium, /activity, /candles, /stats, /event-stats, /leaderboard, /bots).
+ * Browser-facing indexer (/api/indexer/premium, /activity, /candles, /stats, /event-stats, /leaderboard, /bots, /model).
  * Live: forwards to IFONLY_INDEXER_URL when set; otherwise reads the keeper's pre-aggregated Firestore
  * documents (lib/data/indexerFirestore.ts). Preview mode: answers from the preview simulator and says so
  * in the x-ifonly-data header.
@@ -13,7 +13,7 @@ import { allow } from "@/lib/server/rateLimit";
 
 export const dynamic = "force-dynamic";
 
-const ROUTES = new Set(["premium", "activity", "candles", "stats", "event-stats", "leaderboard", "bots"]);
+const ROUTES = new Set(["premium", "activity", "candles", "stats", "event-stats", "leaderboard", "bots", "model"]);
 const MAX_SPAN = 31 * 86400;
 
 function int(v: string | null, d: number): number {
@@ -24,7 +24,7 @@ function int(v: string | null, d: number): number {
 export async function GET(req: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
   const route = (path ?? []).join("/");
-  if (!ROUTES.has(route)) return json({ error: "Unknown indexer route. Use premium, activity, candles, stats, event-stats, leaderboard or bots." }, 404);
+  if (!ROUTES.has(route)) return json({ error: "Unknown indexer route. Use premium, activity, candles, stats, event-stats, leaderboard, bots or model." }, 404);
   if (!allow(`idx:${clientIp(req)}`, 60, 4)) return json({ error: "Too many requests. Wait a few seconds." }, 429);
   const url = new URL(req.url);
   const q = url.searchParams;
@@ -57,7 +57,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
   if (dataMode() === "chain" && !base) {
     // No history service configured: answer with empty series so pages show their empty states, never preview numbers.
     const empty =
-      route === "premium" || route === "stats" ? { points: [] } : route === "candles" ? { candles: [] } : { rows: [] };
+      route === "premium" || route === "stats"
+        ? { points: [] }
+        : route === "candles"
+          ? { candles: [] }
+          : route === "model" && url.searchParams.get("event")
+            ? { model: null }
+            : { rows: [] };
     return json(empty, 200, { "cache-control": "no-store", "x-ifonly-data": "live", "x-ifonly-indexer": "unconfigured" });
   }
 
@@ -87,6 +93,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
       case "leaderboard":
       case "bots":
         return json({ rows: [] }, 200, H);
+      case "model":
+        return json(q.get("event") ? { model: null } : { rows: [] }, 200, H);
       default:
         return json({ rows: mockEventStats(now) }, 200, H);
     }
