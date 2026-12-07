@@ -12,6 +12,8 @@ import { rulesFor } from "@/lib/rules";
 import { PredictOdds, PredictOddsLine } from "./PredictOdds";
 import { ResolvingPanel, WhenSec, elapsed, useFirstPriceAfter } from "./Resolving";
 import { resolvingState } from "@/lib/data/trading";
+import { macroVerdict } from "@/lib/modelView";
+import { resolutionPathLine } from "@/lib/copy";
 import { PHOENIX_TIP, SpreadText, realityVsPhoenix, usePhoenixMark } from "./phoenix";
 import {
   When,
@@ -171,7 +173,7 @@ function OpenFacts({ view, model, marketIdx }: { view: EventView; model: ModelDo
             }
           />
         )}
-        <ImpactFact imp={imp} />
+        <ImpactFact imp={imp} model={model} />
         <BranchPhoenix symbol={view.markets[marketIdx]?.symbol ?? view.m0?.symbol} spot={view.markets[marketIdx]?.spot ?? view.m0?.spot ?? 0} />
       </dl>
       {r.frozen && r.model !== null ? (
@@ -188,7 +190,16 @@ function OpenFacts({ view, model, marketIdx }: { view: EventView; model: ModelDo
 }
 
 /** Event impact: the traded number when the book agrees with the model; both, labelled, while it is still converging. */
-function ImpactFact({ imp }: { imp: ImpactReading }) {
+function ImpactFact({ imp, model }: { imp: ImpactReading; model?: ModelDoc | null }) {
+  // macro events: the event study's verdict instead of "not priced"
+  const verdict = macroVerdict(model, imp.symbol);
+  const unpriced = verdict ? (
+    <Term tip={[verdict.long, verdict.basis].filter(Boolean).join(" ")}>
+      <span className="font-normal text-ink-2">Model: {verdict.short}</span>
+    </Term>
+  ) : (
+    <span className="font-normal text-ink-3">Not priced yet</span>
+  );
   const fmt = (x: { usd: number; pct: number }) => (
     <>
       {signedUsd(x.usd, Math.abs(x.usd) >= 1000 ? 0 : 2)} <span className="font-normal text-ink-2">({signedPct(x.pct, 2)})</span>
@@ -208,7 +219,7 @@ function ImpactFact({ imp }: { imp: ImpactReading }) {
             <span className="font-normal text-ink-2">Model</span> {fmt(imp.model)}
           </span>
           <span className="text-ink-2">
-            <span className="font-normal text-ink-3">Traded</span> {imp.traded ? fmt(imp.traded) : "not priced yet"}
+            <span className="font-normal text-ink-3">Traded</span> {imp.traded ? fmt(imp.traded) : verdict ? "both worlds at spot" : "not priced yet"}
           </span>
         </dd>
       </div>
@@ -223,7 +234,7 @@ function ImpactFact({ imp }: { imp: ImpactReading }) {
             {imp.symbol} {fmt(imp.traded)}
           </span>
         ) : (
-          <span className="font-normal text-ink-3">Not priced yet</span>
+          unpriced
         )
       }
     />
@@ -328,8 +339,11 @@ function ResolvedFacts({ view }: { view: EventView }) {
   }, [res?.sig]);
   const w = ev.outcome ?? 0;
   const price = res?.price ?? null;
+  const PATH_KEY = ["pyth_update", "stored_update", "sample", "manual"] as const;
+  const pathLine = path !== null ? resolutionPathLine({ path: PATH_KEY[path] ?? null, publish_time: null, resolved_price: price ?? ev.resolvedPrice ?? null }) : null;
   const sym = ev.cond ? SYM[ev.cond.assetId] : null;
   return (
+    <>
     <dl className="num mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:flex sm:flex-wrap sm:gap-x-8">
       <Fact label="Outcome" value={<span className={w === 0 ? "text-yes" : "text-no-ink"}>{w === 0 ? "YES" : "NO"} happened</span>} />
       {ev.kind === "oracle" && (
@@ -355,6 +369,8 @@ function ResolvedFacts({ view }: { view: EventView }) {
         }
       />
     </dl>
+    {pathLine && <p className="num mt-2 text-xs text-ink-2">{pathLine}</p>}
+    </>
   );
 }
 
@@ -419,7 +435,9 @@ export function WhyPrice({ model, world, mIdx = 0, impact }: { model: ModelDoc |
   if (i.reference?.venues?.length) for (const v of i.reference.venues.slice(0, 2)) lines.push([`${v.venue} reference`, pct(v.pYes, 1)]);
   if (mk?.expectedMove) lines.push([`${mk.asset} move if YES vs NO`, `${signedPct(mk.expectedMove.delta, 2)}`]);
   if (impact?.model) lines.push([`Model impact on ${impact.symbol}`, `${signedUsd(impact.model.usd, 2)} (${signedPct(impact.model.pct, 2)})`]);
-  if (impact) lines.push([`Traded impact on ${impact.symbol}`, impact.traded ? `${signedUsd(impact.traded.usd, 2)} (${signedPct(impact.traded.pct, 2)})` : "Not priced yet"]);
+  const mv = macroVerdict(model, impact?.symbol);
+  if (mv) lines.push([`Event study on ${impact?.symbol ?? mk?.asset ?? ""}`.trim(), mv.value]);
+  if (impact) lines.push([`Traded impact on ${impact.symbol}`, impact.traded ? `${signedUsd(impact.traded.usd, 2)} (${signedPct(impact.traded.pct, 2)})` : mv ? "Both worlds at spot" : "Not priced yet"]);
   if (i.timeLeftS > 0) lines.push(["Time to resolution", countdown(i.timeLeftS)]);
   return (
     <Term

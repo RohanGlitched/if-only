@@ -6,6 +6,7 @@
 import type { AccountView, EventView, MarketView } from "@/lib/data/derive";
 import type { EventAccount, World, WorldAccount } from "@/lib/data/types";
 import { exitPrice, TAKER_FEE_BPS } from "@/lib/math/perp";
+import { worldsTraded } from "@/lib/copy";
 
 export type Phase = "open" | "closed" | "resolved";
 
@@ -115,7 +116,8 @@ export interface ImpactReading {
 export function impactReading(view: EventView, model: ModelDoc | null, mIdx = 0): ImpactReading {
   const m = view.markets[mIdx] ?? view.m0;
   const symbol = m?.symbol ?? "";
-  const traded = m && Math.abs(m.impactPct) >= 0.0005 ? { usd: m.impact, pct: m.impactPct } : null;
+  // no traded impact while either world is untraded (it would compare a traded world with spot)
+  const traded = m && Math.abs(m.impactPct) >= 0.0005 && worldsTraded(m) ? { usd: m.impact, pct: m.impactPct } : null;
   const mk = model?.outputs.markets.find((x) => x.m === mIdx);
   const modelImp = mk && mk.spot > 0 ? { usd: mk.impactUsd, pct: mk.impactUsd / mk.spot } : null;
   let agree = true;
