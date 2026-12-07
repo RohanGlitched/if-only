@@ -97,6 +97,19 @@ Program v2 is a hardening pass, with a regression test for each item in `tests/s
 
 On devnet, liquidity comes from house market makers run by the team. They quote every market toward a published fair-value model: reference odds from Kalshi and Polymarket plus historical announcement-day moves for the macro events, and a lognormal model on Binance volatility for price events. The model for any event is at `/api/indexer/model?event=ID`, the site shows it under "Why this price", and their wallets are labelled on `/stats` with a **Hide bots** switch. Volume, odds and impact on the site include their trades.
 
+## PREDICT pm-AMM
+
+If Only's odds pool runs the same Paradigm pm-AMM (dynamic form, `L_eff = L₀·√(T − t)`) as PREDICT's deployed program `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`. Each flagship event has a twin market on PREDICT's program on devnet, created with `@pm-amm/sdk`: the same question, an end time equal to the event's trading close, a seed price equal to the model's fair odds, and liquidity from PREDICT's mock-USDC faucet. The trade page shows the twin as a third odds reading ("PREDICT pm-AMM: X%"). The `ifonly-predict` service (`keeper/src/predict.ts`) publishes each twin every 90 s at `/api/indexer/predict?event=ID`, makes small swaps toward the model when the twin is more than PREDICT's 2% fee away, and works as an oracle adapter: when If Only resolves an event (Pyth sample for price events, the named resolver for macro events), it resolves the twin with the same outcome and claims the LP residuals and winnings.
+
+| If Only event | Twin market (PREDICT, devnet) | Market id |
+|---|---|---|
+| 17, BTC at or above $48,080 at 00:00 UTC Dec 14 | `2P3VUJAAFRCSMeJFYbvewHbdS9Ro8tUktr2U1ybGxiFf` | 7700000000017 |
+| 18, ETH at or above $1,496 at 00:00 UTC Dec 14 | `5ZQDgfVuyvKSbssNKKyBJDk3Dhdquoj5QEqXYZSFxQux` | 7700000000018 |
+| 8, Fed raises rates at its Dec 8–9 meeting | `9tA3BeybkTnvjeKdSwjxQF6gCsJ2fijjas3UZLcJdpNq` | 7700000000008 |
+| 9, US CPI up 0.3% or more in November | `HReJxyJwaibnkuPgdVxsQGfQ8Y3SWWNDEcRfvxBBxKax` | 7700000000009 |
+
+Twin authority (resolves the twins): `7YBN98kmge7mSf6uBhZUDP5WfSA6ASZLbUmgKYswh9KZ`. Mints and creation transactions are under `predictTwins` in `deployments/devnet.json`; the docs section is at https://ifonlymarkets.xyz/docs#predict.
+
 ## Links
 
 - Live app: https://ifonlymarkets.xyz
