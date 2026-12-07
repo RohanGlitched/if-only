@@ -942,15 +942,17 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(
         // the readout goes where it covers neither branch nor the lens: try the top and bottom of the future region,
         // left, centred on the lens and right, and next to the lens; keep the spot with the most room
         const clampX = (v: number) => Math.max(g.x0 + 4, Math.min(g.x1 - tw - 4, v));
-        const xs = [clampX(cx - tw / 2), clampX(g.xNow + 8), clampX(g.x1 - tw - 4)];
+        const xs = [clampX(cx - tw / 2), clampX(g.xNow + 8), clampX(g.x1 - tw - 4), clampX(g.xNow - tw / 2), clampX(g.xNow - tw - 12)];
         const ys = [g.y0 + 4, g.y1 - ph - 4, cy + R + 6, cy - R - ph - 6].filter((t) => t >= g.y0 + 2 && t + ph <= g.y1 - 2);
         // score: how many points along the box a branch crosses it (fewer is better), then the room left
         const room = (bx0: number, by0: number) => {
           let hits = 0;
           let gap = Infinity;
           for (let k = 0; k <= 10; k++) {
-            const sx = Math.max(g.xNow, Math.min(g.x1, bx0 + (tw * k) / 10));
-            for (const yy of [branchYAt(g, 0, sx), branchYAt(g, 1, sx)]) {
+            const sx = Math.max(g.x0, Math.min(g.x1, bx0 + (tw * k) / 10));
+            // left of "Now" there is one line, the spot history; right of it, the two branches
+            const lines = sx < g.xNow ? [g.yOf(valueAt(g.hist, g.tOfX(sx)))] : [branchYAt(g, 0, sx), branchYAt(g, 1, sx)];
+            for (const yy of lines) {
               const d = yy < by0 - 4 ? by0 - yy : yy > by0 + ph + 4 ? yy - (by0 + ph) : -1;
               if (d < 0) hits++;
               else gap = Math.min(gap, d);
@@ -961,7 +963,8 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(
           const dy = Math.max(by0 - cy, 0, cy - (by0 + ph));
           const lensGap = Math.hypot(dx, dy) - R;
           if (lensGap < 0) hits += 6;
-          return -hits * 1000 + Math.min(gap, 200, Math.max(0, lensGap));
+          // among equally clear spots, the one nearest the lens
+          return -hits * 1000 + Math.min(gap, 24) - Math.hypot(dx, dy) / 20;
         };
         let bx = xs[0];
         let by = ys[0] ?? g.y0 + 4;
