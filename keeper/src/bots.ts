@@ -333,7 +333,7 @@ function swapTo(e: EventAccount, target: number, t: number): { dir: 0 | 1; amoun
 }
 
 /** The fair keeper: one exact swap to p_fair on the pool that needs it most, by a participating bot. */
-async function fairKeeperAct(live: Ev[]): Promise<{ b: Bot; act: Act; e: Ev } | null> {
+async function fairKeeperAct(live: Ev[], extra?: Bot): Promise<{ b: Bot; act: Act; e: Ev } | null> {
   const t = nowS();
   const cands: { e: Ev; gap: number; score: number }[] = [];
   for (const e of live) {
@@ -361,7 +361,9 @@ async function fairKeeperAct(live: Ev[]): Promise<{ b: Bot; act: Act; e: Ev } | 
     if (q.out <= 0n) continue;
     const inW = plan.dir === 0 ? 1 : 0;
     // prefer the arbitrageur, then the market maker, then anyone in the event with an account and SOL
-    const ps = participants(e).sort((a, b) => (a.p.style === "arb" ? -2 : a.p.style === "mm" ? -1 : 0) - (b.p.style === "arb" ? -2 : b.p.style === "mm" ? -1 : 0));
+    const ps0 = participants(e);
+    if (extra && !ps0.includes(extra)) ps0.push(extra);
+    const ps = ps0.sort((a, b) => (a.p.style === "arb" ? -2 : a.p.style === "mm" ? -1 : 0) - (b.p.style === "arb" ? -2 : b.p.style === "mm" ? -1 : 0));
     for (const b of ps) {
       if ((await conn.getBalance(b.kp.publicKey)) < MIN_SOL) continue;
       const a = await acct(e.id, b.kp.publicKey);
@@ -1020,7 +1022,18 @@ async function flashTick() {
       return;
     }
     acctCache.clear();
-    const fk = await fairKeeperAct(open);
+    // the market maker joins every flash event at once (rent comes back on close), so a pool is never left unkept
+    const mm = bots.find((b) => b.p.style === "mm");
+    if (mm) {
+      for (const e of open) {
+        if (await acct(e.id, mm.kp.publicKey)) continue;
+        if ((await conn.getBalance(mm.kp.publicKey)) < MIN_SOL + 3_000_000) break;
+        await run(mm, await joinEvent(mm, e), e);
+        acctCache.clear();
+        break;
+      }
+    }
+    const fk = await fairKeeperAct(open, mm);
     if (fk) await run(fk.b, fk.act, fk.e);
   } catch (err) {
     log("flash", errMsg(err));

@@ -86,7 +86,10 @@ function pythPublishTs(data: Buffer): { price: bigint; ts: number; prev: number 
 function bursts(t: number): Map<number, { ts: number; ids: bigint[] }> {
   const m = new Map<number, { ts: number; ids: bigint[] }>();
   for (const w of watch) {
-    if (Math.abs(t - w.ts) > BURST_S) continue;
+    // ±BURST_S around resolve_ts, and after it until the feed's first update at or after resolve_ts is seen
+    // (devnet push feeds can go a minute without an update), up to the 300 s fallback
+    const waiting = t > w.ts && t < w.ts + RESOLVE_FALLBACK_DELAY && !(burstSeen.get(String(w.id)) ?? []).some((x) => x.ts >= w.ts);
+    if (Math.abs(t - w.ts) > BURST_S && !waiting) continue;
     const cur = m.get(w.asset);
     if (cur && cur.ts === w.ts) cur.ids.push(w.id);
     else if (!cur || Math.abs(t - w.ts) < Math.abs(t - cur.ts)) m.set(w.asset, { ts: w.ts, ids: [w.id] });
@@ -155,7 +158,7 @@ async function sampleLoop() {
     await sampleTick().catch((e) => log("sample tick", errMsg(e)));
     // every second from BURST_S before a resolve_ts to BURST_S after it
     const t = nowS();
-    const soon = watch.some((w) => w.ts - t <= BURST_S + SAMPLE_MS / 1000 && t - w.ts <= BURST_S);
+    const soon = watch.some((w) => w.ts - t <= BURST_S + SAMPLE_MS / 1000 && t - w.ts <= BURST_S) || bursts(t).size > 0;
     await sleep(soon ? Math.max(200, 1000 - (Date.now() - t0)) : Math.max(1000, SAMPLE_MS - (Date.now() - t0)));
   }
 }
@@ -208,7 +211,8 @@ async function resolveOne(e: Ev) {
   } catch (err) {
     const m = errMsg(err);
     // before the fallback opens, retry every 2 s for a canonical sample (v4), then wait for resolve_ts + 300 s
-    const early = /FallbackTooEarly|only 300 s after|No oracle sample in the resolution window/i.test(m);
+    // (a bare "Simulation failed." carries no program log: inside the fallback delay it is the same wait)
+    const early = /FallbackTooEarly|only 300 s after|No oracle sample in the resolution window/i.test(m) || (/^Simulation failed/i.test(m) && t < rts + RESOLVE_FALLBACK_DELAY);
     resolveNext.set(k, early ? (t - rts < 60 ? t + 2 : Math.min(t + 15, rts + RESOLVE_FALLBACK_DELAY + 1)) : t + 15);
     if (!early && (!resolveFailLogged.has(k) || t % 600 < 30)) log(`resolve ${e.id} failed`, m);
     if (!early) resolveFailLogged.add(k);
@@ -276,7 +280,7 @@ async function recordResolution(e: Ev, sig: string) {
     firstPythUpdateAfter: firstAfter && { ts: firstAfter.ts, prevPublishTs: firstAfter.prev, price: firstAfter.price, lagS: firstAfter.ts - rts },
     pythUpdatesSeen: seen.slice(0, 40),
     burstS: BURST_S,
-    note: "The keeper reads the condition feed every second from 20 s before to 20 s after the resolve time and stores each new Pyth update in the oracle history.",
+    note: "The keeper reads the condition feed every second from 20 s before the resolve time until 20 s after it, and on until the feed's first update at or after the resolve time, and stores each new Pyth update in the oracle history. The lag after the resolve time is the devnet feed's own update gap (sponsored push feeds update every few seconds to about a minute).",
   };
   burstSeen.delete(String(e.id));
   const id = String(e.id);
@@ -661,7 +665,7 @@ async function relayerRunway() {
   if (first && t - first.t >= 1800) burn = Math.max(0, ((first.sol - sol) / (t - first.t)) * 3600);
   const gross = first && t - first.t >= 1800 ? Math.max(0, ((first.sol - sol + (reclaimedSol - first.reclaimedSol)) / (t - first.t)) * 3600) : null;
   const runwayH = burn === null ? null : burn <= 1e-9 ? null : Math.max(0, (sol - RELAYER_RESERVE_SOL) / burn);
-  const status = sol <= RELAYER_RESERVE_SOL ? "paused" : runwayH !== null && runwayH < 6 ? "low" : runwayH !== null && runwayH < 24 ? "warn" : "ok";
+  const status = sol <= RELAYER_RESERVE_SOL ? "paused" : runwayH !== null && runwayH < 6 ? "low" : runwayH !== null && runwayH < 24 ? "warn" : burn === null ? "measuring" : "ok";
   const body = {
     address: relayer.publicKey.toBase58(),
     sol: Math.round(sol * 1e6) / 1e6,
@@ -670,13 +674,13 @@ async function relayerRunway() {
     grossBurnSolPerHour: gross === null ? null : Math.round(gross * 1e6) / 1e6,
     runwayHours: runwayH === null ? null : Math.round(runwayH * 10) / 10,
     status,
-    alert: status === "ok" ? null : status === "paused" ? "Relayer at its reserve: sponsored transactions are paused." : `Relayer has about ${runwayH!.toFixed(1)} h of SOL left at the current burn.`,
+    alert: status === "ok" || status === "measuring" ? null : status === "paused" ? "Relayer at its reserve: sponsored transactions are paused." : `Relayer has about ${runwayH!.toFixed(1)} h of SOL left at the current burn.`,
     reclaimed: { sol: Math.round(reclaimedSol * 1e6) / 1e6, accounts: reclaimedAccounts, method: "reclaim_rent signed by the relayer as rent payer, every 10 minutes" },
     method: "burn = drop in the relayer's balance over the last 3 hours (net of rent taken back); runway = (balance − reserve) / burn. Devnet airdrops are closed, so reclaimed rent is the only refill.",
     history: relayerHist.filter((_, i, a) => i % Math.max(1, Math.floor(a.length / 150)) === 0 || i === a.length - 1),
     updatedAt: t,
   };
-  if (status !== "ok") log(`relayer ${status}: ${body.alert}`);
+  if (body.alert) log(`relayer ${status}: ${body.alert}`);
   await commit([{ col: "iff_meta", id: "relayer", data: { json: JSON.stringify(body), sol: body.sol, burnSolPerHour: body.burnSolPerHour, runwayHours: body.runwayHours, status, updatedAt: t } }]);
 }
 
