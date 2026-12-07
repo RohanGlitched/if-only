@@ -81,6 +81,38 @@ const n = (v: unknown) => (v === null || v === undefined ? 0 : typeof v === "num
 const PATH_NAMES: Record<number, Resolution["path"]> = { 0: "pyth_update", 1: "canonical_sample", 2: "sample", 3: "manual" };
 /** Anchor discriminator of resolve_oracle */
 const RESOLVE_ORACLE_DISC = Buffer.from([88, 89, 32, 52, 205, 171, 184, 249]);
+/** Anchor event discriminator of Resolved */
+const RESOLVED_DISC = Buffer.from([148, 46, 187, 66, 35, 1, 255, 147]);
+
+/**
+ * Resolved { event_id u64, outcome u8, kind u8, resolved_price u64, sample_ts i64, pool_to_vault u64, by pubkey,
+ * ts i64, path u8 (v4) } from the transaction's "Program data:" logs; fields an older program did not log are null.
+ */
+function decodeResolved(logs: string[]): { price: number; sampleTs: number; poolToVault: number | null; ts: number; path: number | null } | null {
+  for (const l of logs) {
+    const m = l.match(/^Program data: (.+)$/);
+    if (!m) continue;
+    let b: Buffer;
+    try {
+      b = Buffer.from(m[1], "base64");
+    } catch {
+      continue;
+    }
+    if (b.length < 8 + 8 + 1 + 1 + 8 || !b.subarray(0, 8).equals(RESOLVED_DISC)) continue;
+    let o = 8 + 8 + 1 + 1;
+    const price = Number(b.readBigUInt64LE(o)) / 1e6;
+    o += 8;
+    const sampleTs = b.length >= o + 8 ? Number(b.readBigInt64LE(o)) : 0;
+    o += 8;
+    const poolToVault = b.length >= o + 8 ? Number(b.readBigUInt64LE(o)) / 1e6 : null;
+    o += 8 + 32;
+    const ts = b.length >= o + 8 ? Number(b.readBigInt64LE(o)) : 0;
+    o += 8;
+    const path = b.length >= o + 1 ? b[o] : null;
+    return { price, sampleTs, poolToVault, ts, path };
+  }
+  return null;
+}
 
 async function findResolution(ev: EventAccount): Promise<void> {
   const conn = connection();
@@ -103,9 +135,28 @@ async function findResolution(ev: EventAccount): Promise<void> {
     try {
       const tx = await conn.getTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
       const logs = tx?.meta?.logMessages ?? [];
-      const p = await eventParser();
+      // the program's own Resolved log, decoded by hand: events resolved before v4 logged it without the trailing
+      // `path` byte, which the v4 IDL decoder refuses
+      const rd = decodeResolved(logs);
+      if (rd) {
+        if (rd.price > 0) out.price = rd.price;
+        if (rd.sampleTs > 0) out.publishTime = rd.sampleTs;
+        if (rd.poolToVault !== null) out.poolToVault = rd.poolToVault;
+        out.resolvedTs = rd.ts || out.resolvedTs;
+        if (rd.path !== null) {
+          out.pathCode = rd.path;
+          out.path = PATH_NAMES[rd.path] ?? out.path;
+        }
+      }
+      const p = rd ? null : await eventParser();
       if (p) {
-        for (const e of p.parseLogs(logs)) {
+        for (const e of (() => {
+          try {
+            return [...p.parseLogs(logs)];
+          } catch {
+            return [];
+          }
+        })()) {
           if (e.name !== "Resolved" && e.name !== "resolved") continue;
           const d = e.data as Record<string, unknown>;
           const price = n(d.resolved_price ?? d.resolvedPrice) / 1e6;
