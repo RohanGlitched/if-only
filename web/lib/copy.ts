@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import type { EventAccount, Config } from "@/lib/data/types";
 import type { MarketView } from "@/lib/data/derive";
 import { SITE_URL } from "@/lib/site";
@@ -60,12 +60,9 @@ export function stalenessText(c: Config | undefined | null): { risk: string | nu
 }
 
 /** The page's own origin for code samples, so copy-paste works on whichever host serves the site. */
+const noop = () => () => {};
 export function useOrigin(): string {
-  const [o, setO] = useState(SITE_URL);
-  useEffect(() => {
-    setO(window.location.origin);
-  }, []);
-  return o;
+  return useSyncExternalStore(noop, () => window.location.origin, () => SITE_URL);
 }
 
 export interface WorldPhrases {

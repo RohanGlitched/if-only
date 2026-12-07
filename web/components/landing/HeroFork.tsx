@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ForkChart } from "@/components/fork/ForkChart";
 import { LiveFork } from "@/components/fork/LiveFork";
@@ -25,16 +25,14 @@ const OPEN = { kind: "open" } as const;
 
 const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 
+const MQ = "(prefers-reduced-motion: reduce)";
+function subscribeMotion(cb: () => void) {
+  const mq = window.matchMedia(MQ);
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
 function useReducedMotion(): boolean {
-  const [r, setR] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setR(mq.matches);
-    const on = () => setR(mq.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return r;
+  return useSyncExternalStore(subscribeMotion, () => window.matchMedia(MQ).matches, () => false);
 }
 
 /**
@@ -94,8 +92,11 @@ export function HeroFork({ view, marketIdx, href }: { view: EventView; marketIdx
   const pLive = view.pAmm ?? 0.5;
   const winner: 0 | 1 = pLive >= 0.5 ? 0 : 1;
   const winnerRef = useRef<0 | 1>(winner);
-  winnerRef.current = winner;
-  const pEnd = winner === 0 ? 0.76 : 0.24;
+  useEffect(() => {
+    winnerRef.current = winner;
+  }, [winner]);
+  // glide to the live odds (kept inside 10–90% so both worlds stay visible), or to 76/24 when the pool is near even
+  const pEnd = Math.abs(pLive - 0.5) > 0.1 ? Math.min(0.9, Math.max(0.1, pLive)) : winner === 0 ? 0.76 : 0.24;
 
   const step = (x: number) => (reduced ? (x >= 1 ? 1 : 0) : ease(x));
   const kFork = step((t - T.reveal) / (T.forkEnd - T.reveal));

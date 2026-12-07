@@ -7,18 +7,23 @@ import { LiveFork } from "@/components/fork/LiveFork";
 import { ButtonLink, EmptyState, OddsBar, Term } from "@/components/ui/primitives";
 import { CATEGORIES, categoryName } from "@/lib/data/types";
 import type { EventView } from "@/lib/data/derive";
-import { compactUsd, countdown, odds, pp, shortCountdown, signedPct, signedUsd, usd } from "@/lib/format";
+import { compactUsd, countdown, odds, pp, shortCountdown, usd } from "@/lib/format";
 import { PageHeader, PageShell, PreviewNote, Section, TableSkeleton } from "../common";
 import { bestMarketIdx, marketsLabel, worldConditions } from "@/lib/eventText";
 import { CreateEvent } from "./CreateEvent";
+import { headlineMarket } from "@/components/landing/LiveMarkets";
+import { WhyPrice } from "@/components/landing/WhyPrice";
+import { impactText } from "@/lib/copy";
+import { HOUSE_MM } from "@/lib/site";
+import { shortAddr } from "@/lib/format";
 import { ResolutionSteps } from "./ResolutionSteps";
 
 type StatusFilter = "all" | "open" | "resolved";
 
 export const TIPS = {
   pool: "The probability of YES priced by the odds pool, where YES dollars trade against NO dollars.",
-  perps: "The probability of YES implied by where the two worlds' perps trade compared with today's price.",
-  gap: "Perps-implied odds minus pool odds. A wide gap means one side looks cheap, which traders can close for profit.",
+  perps: "A second reading of the odds, from where the two worlds' perps trade compared with today's price. It shows thin until both worlds are priced.",
+  gap: "Odds from perps minus the headline odds. A wide gap means one side looks cheap, which traders can close for profit.",
   impact: "How much the event is worth to the asset: the YES-world price minus the NO-world price.",
   volume: "Dollar value traded in both worlds' perps plus the odds pool since the event opened.",
 };
@@ -63,10 +68,10 @@ export function EventsPage() {
     <PageShell>
       <PageHeader
         title="Events"
-        lede="Every event splits a market into a YES world and a NO world. Pick the world you expect, trade inside it, or list an event of your own."
+        lede="Every event splits a market into a YES world and a NO world. Pick the world you expect and trade inside it, or propose an event of your own."
         aside={
-          <ButtonLink href="#create" variant="secondary">
-            Create an event
+          <ButtonLink href="#propose" variant="secondary">
+            Propose an event
           </ButtonLink>
         }
       />
@@ -116,7 +121,7 @@ export function EventsPage() {
           <span>Event</span>
           <span>Odds of YES</span>
           <span>
-            <Term tip={TIPS.perps}>Perps imply</Term>
+            <Term tip={TIPS.perps}>Odds from perps</Term>
           </span>
           <span>
             <Term tip={TIPS.impact}>Impact</Term>
@@ -156,11 +161,18 @@ export function EventsPage() {
         )}
       </div>
       <PreviewNote />
+      <p className="mt-4 text-xs text-ink-3">
+        {HOUSE_MM}{" "}
+        <Link href="/stats#bots" className="link text-ink-2">
+          Meet them
+        </Link>
+        .
+      </p>
 
       <Section
-        id="create"
-        title="Create an event"
-        lede="Anyone can list an event. You post a bond, pick how it resolves, and earn a tenth of every fee the event books."
+        id="propose"
+        title="Propose an event"
+        lede="Write the question and how it resolves, and see the market it would open. Listings are curated for now: a proposal is reviewed before it goes live."
       >
         <CreateEvent />
       </Section>
@@ -192,9 +204,11 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
 }
 
 function Featured({ v, now }: { v: EventView; now: number }) {
-  const mi = bestMarketIdx(v);
+  const hm = headlineMarket(v);
+  const mi = hm ? Math.max(0, v.markets.indexOf(hm)) : bestMarketIdx(v);
   const m = v.markets[mi] ?? v.m0;
   const cond = worldConditions(v.event);
+  const resolver = v.event.kind === "manual" ? v.event.resolver : null;
   return (
     <div className="grid grid-cols-1 overflow-hidden rounded-[14px] border border-line bg-surface lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <div className="flex min-w-0 flex-col justify-between gap-8 p-6 md:p-8">
@@ -202,13 +216,27 @@ function Featured({ v, now }: { v: EventView; now: number }) {
           <Link href={`/trade/${v.event.id}`} className="block text-lg leading-[28px] font-medium text-ink hover:underline hover:decoration-[color:var(--line-2)] hover:underline-offset-4 md:text-xl md:leading-[30px]">
             {v.event.question}
           </Link>
-          <div className="mt-2 text-xs text-ink-3">
-            {categoryName(v.event.category)}
-            <span className="mx-1.5" aria-hidden="true">/</span>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-3">
+            <span className="rounded-full border border-line px-2 py-0.5 text-ink-2">{categoryName(v.event.category)}</span>
             The most traded open event right now
           </div>
           <p className="mt-3 text-sm text-ink-2">
             {marketsLabel(v)}.{cond ? ` YES if ${cond.yes}.` : ""}
+            {resolver ? (
+              <>
+                {" "}Resolved by the If Only admin key{" "}
+                <a href={`https://explorer.solana.com/address/${resolver}?cluster=devnet`} target="_blank" rel="noreferrer" className="link font-mono text-xs">
+                  {shortAddr(resolver, 4)}
+                </a>{" "}
+                from{" "}
+                <a href={v.event.sourceUrl} target="_blank" rel="noreferrer" className="link">
+                  the public source
+                </a>
+                .
+              </>
+            ) : v.event.kind === "oracle" ? (
+              " Resolves from the Pyth price, with no resolver."
+            ) : null}
           </p>
           <div className="mt-6">
             <div className="num mb-2 flex items-center justify-between text-sm">
@@ -229,15 +257,21 @@ function Featured({ v, now }: { v: EventView; now: number }) {
             <dt className="text-xs text-ink-2">
               <Term tip={TIPS.impact}>Impact on {m?.symbol ?? "spot"}</Term>
             </dt>
-            <dd className="num mt-1 text-base font-semibold text-ink">
-              {m ? signedUsd(m.impact) : "—"} <span className="text-sm font-normal text-ink-2">{m ? signedPct(m.impactPct, 2) : ""}</span>
-            </dd>
+            <dd className="num mt-1 text-base font-semibold text-ink">{impactText(m)?.replace(/^\S+ /, "") ?? <span className="font-normal text-ink-3">Not priced yet</span>}</dd>
           </div>
           <div>
             <dt className="text-xs text-ink-2">
-              <Term tip={TIPS.gap}>Odds gap</Term>
+              <Term tip={TIPS.perps}>Odds from perps</Term>
             </dt>
-            <dd className="num mt-1 text-base font-semibold text-ink">{pp(v.gap)}</dd>
+            <dd className="num mt-1 text-base font-semibold text-ink">
+              {m?.pPerp != null ? (
+                <>
+                  {odds(m.pPerp)} <span className="text-sm font-normal text-ink-2">gap {pp(v.pAmm != null ? m.pPerp - v.pAmm : null, 0)}</span>
+                </>
+              ) : (
+                <span className="font-normal text-ink-3">Thin</span>
+              )}
+            </dd>
           </div>
           <div>
             <dt className="text-xs text-ink-2">
@@ -250,8 +284,9 @@ function Featured({ v, now }: { v: EventView; now: number }) {
             <dd className="num mt-1 text-base font-semibold text-ink">{countdown(v.event.resolveTs - now)}</dd>
           </div>
         </dl>
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap items-center gap-4">
           <ButtonLink href={`/trade/${v.event.id}`}>Open in the terminal</ButtonLink>
+          <WhyPrice eventId={v.event.id} />
         </div>
       </div>
       <div className="min-h-[260px] min-w-0 border-t border-line lg:border-t-0 lg:border-l">
@@ -289,7 +324,7 @@ function RealityRow({ v }: { v: EventView }) {
 function EventRow({ v, now }: { v: EventView; now: number }) {
   const e = v.event;
   const open = e.status === "open";
-  const m = v.m0;
+  const m = headlineMarket(v);
   const resolvedLabel = e.outcome === 0 ? "Resolved YES" : "Resolved NO";
   return (
     <li className="border-b border-line last:border-b-0">
@@ -299,16 +334,9 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
       >
         <div className="min-w-0">
           <div className="text-sm leading-[22px] text-ink lg:line-clamp-2">{e.question}</div>
-          <div className="mt-1 text-xs text-ink-3">
-            {marketsLabel(v)}
-            <span className="mx-1.5" aria-hidden="true">
-              /
-            </span>
-            {categoryName(e.category)}
-            <span className="mx-1.5" aria-hidden="true">
-              /
-            </span>
-            {e.kind === "oracle" ? "Resolves from the Pyth price" : "Resolved by a named resolver"}
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
+            <span className="rounded-full border border-line px-2 py-px text-ink-2">{categoryName(e.category)}</span>
+            <span>{e.kind === "oracle" ? `${marketsLabel(v)}, resolves from Pyth` : `${marketsLabel(v)}, resolved by the If Only admin`}</span>
           </div>
         </div>
 
@@ -332,20 +360,22 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
         {/* mobile: compact figures row */}
         <div className="num grid grid-cols-3 gap-3 text-xs lg:contents">
           <div className="min-w-0">
-            <div className="text-ink-3 lg:hidden">Perps imply</div>
+            <div className="text-ink-3 lg:hidden">Odds from perps</div>
             {open ? (
-              <div className="text-sm text-ink">
-                {odds(m?.pPerp ?? null)} <span className="text-xs text-ink-3">{pp(v.gap)}</span>
-              </div>
+              m?.pPerp != null ? (
+                <div className="text-sm text-ink">
+                  {odds(m.pPerp)} <span className="text-xs text-ink-3">{pp(v.pAmm != null ? m.pPerp - v.pAmm : null, 0)}</span>
+                </div>
+              ) : (
+                <div className="text-sm text-ink-3">Thin</div>
+              )
             ) : (
               <div className="text-sm text-ink-3">Closed</div>
             )}
           </div>
           <div className="min-w-0">
             <div className="text-ink-3 lg:hidden">Impact</div>
-            <div className="text-sm text-ink">
-              {m ? signedUsd(m.impact) : "—"} <span className="text-xs text-ink-3">{m ? signedPct(m.impactPct, 1) : ""}</span>
-            </div>
+            <div className="truncate text-sm text-ink">{impactText(m) ?? <span className="text-ink-3">Not priced yet</span>}</div>
           </div>
           <div className="min-w-0 lg:text-right">
             <div className="text-ink-3 lg:hidden">Volume</div>
