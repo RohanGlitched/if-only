@@ -9,8 +9,9 @@ import { useBots } from "@/components/data/Bots";
 export const TESTS = [
   { name: "Branch perps", n: 10, what: "skew pricing, the 70/20/10 fee split, P&L round trips, flips, slippage and margin rejects, the premium cap, liquidation, the vault guard, stale prices" },
   { name: "pm-AMM", n: 8, what: "seeding at p0, swap quotes against the TypeScript math, invariant after swaps, time decay, min_out, 1/p margin, close time" },
-  { name: "Resolution, landing, hostile accounts", n: 16, what: "oracle sample window, resolver rights, the void world, landing at entry price, land_vault conservation, fee claims, bonds, LP withdrawals, wrong mints, mismatched PDAs, bad price accounts" },
+  { name: "Resolution, landing, hostile accounts", n: 17, what: "the canonical Pyth update first and the sample fallback only after resolve_ts + 300 s, resolver rights, the void world, landing at entry price, land_vault conservation, fee claims, bonds, LP withdrawals, wrong mints, mismatched PDAs, bad price accounts" },
   { name: "Security regressions", n: 22, what: "the u64 swap exploit, swap caps, public-event limits, slashable bonds, margin at exit price, liquidation hunting, 120-second staleness and confidence checks, debt carried at landing, LP lock, fills clamped to the world's side of the threshold" },
+  { name: "Program v3", n: 10, what: "relayer-sponsored rent and its refund, rent reclaim, land_v2, minority close at the premium cap, same-slot liquidation guards, worst-price limit, fresh prices for every touched market, straddle into Reality, the vault free-USDC floor, the swap fee ramp and cut-off" },
   { name: "Conservation fuzz", n: 1, what: "240 random steps across events and worlds, checking every ledger against its escrow after each step" },
 ];
 export const TEST_COUNT = TESTS.reduce((s, t) => s + t.n, 0);
