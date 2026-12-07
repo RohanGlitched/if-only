@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Wordmark } from "./Logo";
 import { DataBadge } from "./TopBar";
 import { ThemeToggle } from "./ThemeToggle";
@@ -54,6 +55,9 @@ const COLS: { title: string; links: { href: string; label: string }[] }[] = [
 
 export function Footer() {
   const { snapshot, mode } = useData();
+  const path = usePathname();
+  // The terminal is an app surface: it has its own status bar instead of the site footer.
+  if (path?.startsWith("/trade")) return null;
   const programId = process.env.NEXT_PUBLIC_IFONLY_PROGRAM_ID || (mode === "chain" ? snapshot?.programId : undefined);
   const sha = process.env.NEXT_PUBLIC_BUILD_SHA;
   const repo = REPO_URL;

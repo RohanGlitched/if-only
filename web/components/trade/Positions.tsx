@@ -14,6 +14,17 @@ import { ago, qty, signedUsd, usd, shortAddr } from "@/lib/format";
 import { explorerTx } from "@/components/ui/Toast";
 import { HideBotsToggle, useBots, useHideBots, Who } from "@/components/data/Bots";
 import { activityLabel } from "@/lib/eventText";
+import type { ProgramEvent } from "@/lib/tx/events";
+import { phaseOf } from "./common";
+
+/** "Realized P&L +$0.26, fee $0.15, net +$0.11" from the close's Traded event. */
+export function closeSummary(evs: ProgramEvent[]): string | null {
+  const t = evs.find((e) => e.name === "Traded");
+  if (!t) return null;
+  const pnl = Number(String(t.data.realizedPnl ?? 0)) / 1e6;
+  const fee = Number(String(t.data.fee ?? 0)) / 1e6;
+  return `Realized P&L ${signedUsd(pnl, 2)}, fee ${usd(fee, 2)}, net ${signedUsd(pnl - fee, 2)}.`;
+}
 
 type Tab = "yes" | "no" | "landed" | "activity";
 
@@ -50,7 +61,7 @@ function rowsFor(acct: WorldAccount | null, view: EventView | null, w: World, mm
 }
 
 export function Positions({ view }: { view: EventView }) {
-  const { views, mode } = useData();
+  const { views, mode, now } = useData();
   const { accounts } = useUserState();
   const { run, busy, account } = useTrader();
   const ev = view.event;
@@ -95,8 +106,9 @@ export function Positions({ view }: { view: EventView }) {
   const close = (r: Row, evId: number) =>
     run(
       { kind: "trade", eventId: evId, world: r.world, marketIdx: r.marketIdx, size: -r.size, maxSlippageBps: 100 },
-      { pending: `Closing ${r.symbol} ${r.size > 0 ? "long" : "short"}…`, done: `Closed ${r.symbol} ${r.size > 0 ? "long" : "short"}` },
+      { pending: `Closing ${r.symbol} ${r.size > 0 ? "long" : "short"}…`, done: `Closed ${r.symbol} ${r.size > 0 ? "long" : "short"}`, describe: closeSummary },
     );
+  const canClose = tab === "landed" || phaseOf(ev, now) === "open";
 
   const rows = tab === "yes" ? yes : tab === "no" ? no : tab === "landed" ? landed : [];
   const rowEvent = tab === "landed" ? 0 : ev.id;
@@ -148,7 +160,45 @@ export function Positions({ view }: { view: EventView }) {
           }
         />
       ) : (
-        <div className="overflow-x-auto">
+        <>
+        <ul className="num divide-y divide-[color:var(--line)] sm:hidden">
+          {rows.map((r) => (
+            <li key={r.key} className={`px-4 py-3 ${fresh.includes(r.key) ? "land-in" : ""}`}>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-sm text-ink">
+                  <span className={r.size > 0 ? "text-up" : "text-down"}>{r.size > 0 ? "Long" : "Short"}</span> {qty(Math.abs(r.size), 4)} {r.symbol}
+                  {tab !== "landed" && <span className="ml-1.5 text-xs text-ink-3">{r.world === 0 ? "if YES" : "if NO"}</span>}
+                </span>
+                <span className={`text-sm font-medium ${r.pnl >= 0 ? "text-up" : "text-down"}`}>{signedUsd(r.pnl, 2)}</span>
+              </div>
+              <div className="mt-1.5 grid grid-cols-3 gap-2 text-xs">
+                <span className="min-w-0">
+                  <span className="block text-ink-3">Entry</span>
+                  <span className="block truncate text-ink">{usd(r.entry)}</span>
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-ink-3">Mark</span>
+                  <span className="block truncate text-ink">{usd(r.mark)}</span>
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-ink-3">Liq. price</span>
+                  <span className="block truncate text-ink-2">{r.liq ? usd(r.liq) : "—"}</span>
+                </span>
+              </div>
+              {canClose && (
+                <button
+                  type="button"
+                  disabled={busy === "trade"}
+                  onClick={() => close(r, rowEvent)}
+                  className="mt-2.5 h-10 w-full rounded-[10px] border border-line text-sm text-ink hover:border-line-2 disabled:opacity-50"
+                >
+                  Close {r.size > 0 ? "long" : "short"}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="overflow-x-auto max-sm:hidden">
           <table className="w-full min-w-[640px] text-sm">
             <thead>
               <tr className="text-left text-xs text-ink-2">
@@ -176,7 +226,7 @@ export function Positions({ view }: { view: EventView }) {
                   <td className={`px-4 py-3 text-right ${r.pnl >= 0 ? "text-up" : "text-down"}`}>{signedUsd(r.pnl, 2)}</td>
                   <td className="px-4 py-3 text-right text-ink-2">{r.liq ? usd(r.liq) : "—"}</td>
                   <td className="px-4 py-3 text-right">
-                    {(tab === "landed" || ev.status === "open") && (
+                    {canClose && (
                       <button
                         type="button"
                         disabled={busy === "trade"}
@@ -192,6 +242,7 @@ export function Positions({ view }: { view: EventView }) {
             </tbody>
           </table>
         </div>
+        </>
       )}
       {tab === "landed" && !isReality && landed.length > 0 && (
         <div className="border-t border-line px-4 py-2.5 text-xs text-ink-3">
@@ -204,6 +255,8 @@ export function Positions({ view }: { view: EventView }) {
 
 function Activity({ eventId, mode }: { eventId: number; mode: "mock" | "chain" }) {
   const { now } = useData();
+  const { account } = useTrader();
+  const owner = account.address;
   const bots = useBots();
   const [hide, setHide] = useHideBots();
   const [rows, setRows] = useState<ActivityRow[] | null>(null);
@@ -211,12 +264,19 @@ function Activity({ eventId, mode }: { eventId: number; mode: "mock" | "chain" }
   useEffect(() => {
     let stop = false;
     // fetch more than we show, so hiding bots still leaves a full list
-    const load = mode === "mock" ? Promise.resolve(mockActivity({ eventId, limit: 12 })) : httpIndexer.activity({ eventId, limit: 60 });
+    const load =
+      mode === "mock"
+        ? Promise.resolve(mockActivity({ eventId, limit: 12 }))
+        : Promise.all([
+            httpIndexer.activity({ eventId, limit: 60 }).catch(() => [] as ActivityRow[]),
+            // the wallet's own recent transactions from RPC, for anything the indexer has not caught up on
+            owner ? import("@/lib/tx/events").then(({ walletActivity }) => walletActivity(owner, { eventId, limit: 20 })).catch(() => [] as ActivityRow[]) : Promise.resolve([] as ActivityRow[]),
+          ]).then(([idx, mine]) => mergeRows(idx, mine));
     load.then((r) => !stop && setRows(r)).catch(() => !stop && setRows([]));
     return () => {
       stop = true;
     };
-  }, [eventId, mode, minute]);
+  }, [eventId, mode, minute, owner]);
   const shown = useMemo(() => (rows ?? []).filter((r) => !hide || !bots.has(r.owner)).slice(0, 12), [rows, hide, bots]);
   const botCount = useMemo(() => (rows ?? []).filter((r) => bots.has(r.owner)).length, [rows, bots]);
   const bar = (
@@ -272,4 +332,11 @@ function Activity({ eventId, mode }: { eventId: number; mode: "mock" | "chain" }
       )}
     </div>
   );
+}
+
+/** Indexer rows plus the wallet's own rows the indexer does not have yet, newest first. */
+export function mergeRows(idx: ActivityRow[], mine: ActivityRow[]): ActivityRow[] {
+  const seen = new Set(idx.map((r) => `${r.sig}:${r.kind}:${r.world}:${r.marketIdx}`));
+  const extra = mine.filter((r) => !seen.has(`${r.sig}:${r.kind}:${r.world}:${r.marketIdx}`) && !idx.some((x) => x.sig === r.sig));
+  return [...idx, ...extra].sort((a, b) => b.t - a.t);
 }

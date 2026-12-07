@@ -53,6 +53,12 @@ export interface ForkChartProps {
   impactCaption?: string;
   /** duration of the first-paint draw-in, ms (default 900) */
   revealMs?: number;
+  /** label under the fork point (default "Now"); e.g. "Resolved 07:15" for a resolved event */
+  nowLabel?: string;
+  /** label at the right end of the time axis (default: the resolution date and time) */
+  endLabel?: string;
+  /** a short note on the clock used by the axis, drawn with the spot label (e.g. "local time") */
+  timeNote?: string;
   /** called when the resolve animation finishes */
   onResolved?: (winner: 0 | 1) => void;
 }

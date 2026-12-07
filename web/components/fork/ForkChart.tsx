@@ -397,7 +397,8 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
       ctx.clip();
     }
 
-    // ---------- condition line ----------
+    // ---------- condition line (its label is drawn later, on a chip above the price line) ----------
+    let condLabelY: number | null = null;
     if (p.threshold) {
       const y = Math.round(yOf(p.threshold)) + 0.5;
       if (y > y0 && y < y1) {
@@ -409,13 +410,7 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
         ctx.lineTo(x1, y);
         ctx.stroke();
         ctx.restore();
-        if (!compact && !p.quiet) {
-          ctx.font = font(11, 500);
-          ctx.fillStyle = c.ink2;
-          ctx.textAlign = "left";
-          ctx.textBaseline = "bottom";
-          ctx.fillText(p.thresholdLabel ?? `Condition ${fmtPrice(p.threshold)}`, x0 + 6, y - 4);
-        }
+        if (!compact && !p.quiet) condLabelY = y;
       }
     }
 
@@ -764,6 +759,24 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
       }
     }
 
+    // ---------- condition label: on a surface chip so the price line never runs through it ----------
+    if (condLabelY !== null && p.threshold) {
+      const text = p.thresholdLabel ?? `Condition ${fmtPrice(p.threshold)}`;
+      ctx.font = font(12, 500);
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      const tw = ctx.measureText(text).width;
+      const bx = x0 + 6;
+      const by = condLabelY - 13;
+      ctx.fillStyle = rgba(c.surface, 0.92);
+      ctx.beginPath();
+      ctx.roundRect(bx - 6, by - 9, tw + 12, 18, 6);
+      ctx.fill();
+      ctx.fillStyle = c.ink2;
+      ctx.fillText(text, bx, by + 0.5);
+      ctx.textBaseline = "alphabetic";
+    }
+
     // ---------- top labels: countdown ----------
     ctx.textBaseline = "alphabetic";
     {
@@ -782,7 +795,7 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
       ctx.textAlign = "left";
       ctx.font = font(compact ? 11 : 12, 500);
       ctx.fillStyle = c.ink3;
-      if (!p.quiet && (!compact || w > 380)) ctx.fillText(p.symbol ? `${p.symbol} spot` : "Spot", x0 + 2, y0 - (compact ? 12 : 16));
+      if (!p.quiet && (!compact || w > 380)) ctx.fillText(`${p.symbol ? `${p.symbol} spot` : "Spot"}${p.timeNote && !compact ? `, ${p.timeNote}` : ""}`, x0 + 2, y0 - (compact ? 12 : 16));
     }
 
     // ---------- time axis ----------
@@ -802,11 +815,11 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
       }
       ctx.fillStyle = c.ink2;
       ctx.font = font(compact ? 10 : 11, 600);
-      ctx.fillText("Now", xNow, ay);
+      ctx.fillText(p.nowLabel ?? "Now", xNow, ay);
       ctx.textAlign = "right";
       ctx.fillStyle = c.ink3;
       ctx.font = font(compact ? 10 : 11, 500);
-      ctx.fillText(dateLabel(p.resolveTs), x1 + (compact ? 0 : 2), ay);
+      ctx.fillText(p.endLabel ?? dateLabel(p.resolveTs), x1 + (compact ? 0 : 2), ay);
     }
 
     ctx.globalAlpha = 1;

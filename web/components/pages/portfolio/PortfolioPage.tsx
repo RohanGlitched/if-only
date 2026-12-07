@@ -11,6 +11,7 @@ import { Button, ButtonLink, EmptyState, OddsBar, Term } from "@/components/ui/p
 import { explorerTx } from "@/components/ui/Toast";
 import { ago, odds, qty, shortAddr, shortCountdown, signedUsd, usd } from "@/lib/format";
 import { Figures, PageHeader, PageShell, PnlText, PreviewNote, Section, SideTag, TableSkeleton, useIndexed } from "../common";
+import { mergeRows } from "@/components/trade/Positions";
 
 const MM = 0.05;
 
@@ -365,7 +366,18 @@ const KIND_LABEL: Record<string, string> = {
 
 function Activity({ owner, mode }: { owner: string; mode: string }) {
   const { views } = useData();
-  const { data, error } = useIndexed((ix) => ix.activity({ owner, limit: 40 }), [owner]);
+  // The indexer's rows, plus the wallet's own recent transactions read from RPC for anything it has not caught up on.
+  const { data, error } = useIndexed(
+    (ix) =>
+      Promise.all([
+        ix.activity({ owner, limit: 40 }).catch(() => null),
+        mode === "chain" ? import("@/lib/tx/events").then(({ walletActivity }) => walletActivity(owner, { limit: 20 })).catch(() => []) : Promise.resolve([]),
+      ]).then(([idx, mine]) => {
+        if (idx === null && mine.length === 0) throw new Error("unavailable");
+        return mergeRows(idx ?? [], mine);
+      }),
+    [owner, mode],
+  );
   const rows = (data ?? []).filter((r) => r.owner === owner);
   if (!data && !error)
     return (
@@ -393,7 +405,7 @@ function Activity({ owner, mode }: { owner: string; mode: string }) {
       {rows.map((r) => {
         const q = views.find((v) => v.event.id === r.eventId)?.event.question ?? `Event ${r.eventId}`;
         return (
-          <li key={r.sig} className="grid grid-cols-[1fr_auto] gap-4 border-b border-line px-5 py-3.5 last:border-b-0 md:px-6">
+          <li key={`${r.sig}:${r.kind}:${r.world}:${r.marketIdx}`} className="grid grid-cols-[1fr_auto] gap-4 border-b border-line px-5 py-3.5 last:border-b-0 md:px-6">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-sm text-ink">
                 {r.world !== null && <span className={`h-2 w-2 rounded-full ${r.world === 0 ? "bg-yes" : "bg-no"}`} aria-hidden="true" />}

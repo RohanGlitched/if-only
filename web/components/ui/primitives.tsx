@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 type Variant = "primary" | "secondary" | "ghost" | "yes" | "no" | "danger";
 type Size = "sm" | "md" | "lg";
@@ -79,37 +79,77 @@ export function Term({ children, tip, className = "" }: { children: ReactNode; t
   const [open, setOpen] = useState(false);
   const id = useId();
   const ref = useRef<HTMLSpanElement>(null);
+  const tipRef = useRef<HTMLSpanElement>(null);
+  const touch = useRef(false);
   const [below, setBelow] = useState(false);
+  const [shift, setShift] = useState(0);
+  const place = () => {
+    const r = ref.current?.getBoundingClientRect();
+    setBelow(!!r && r.top < 140);
+    setShift(0);
+  };
+  // keep the tooltip inside the viewport (8 px margin)
+  useLayoutEffect(() => {
+    if (!open || !tipRef.current) return;
+    const r = tipRef.current.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth;
+    const dx = r.left < 8 ? 8 - r.left : r.right > vw - 8 ? vw - 8 - r.right : 0;
+    if (Math.abs(dx) > 0.5) setShift((s) => s + dx);
+  }, [open, below]);
+  // a tap elsewhere closes a tooltip opened by touch
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", off);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", off);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
   return (
     <span
       ref={ref}
       className={`relative inline-flex ${className}`}
-      onMouseEnter={() => {
-        const r = ref.current?.getBoundingClientRect();
-        setBelow(!!r && r.top < 140);
+      onPointerEnter={(e) => {
+        if (e.pointerType !== "mouse") return;
+        place();
         setOpen(true);
       }}
-      onMouseLeave={() => setOpen(false)}
+      onPointerLeave={(e) => e.pointerType === "mouse" && setOpen(false)}
     >
       <button
         type="button"
         aria-describedby={open ? id : undefined}
+        aria-expanded={open}
+        onPointerDown={(e) => {
+          touch.current = e.pointerType !== "mouse";
+        }}
         onFocus={() => {
-          const r = ref.current?.getBoundingClientRect();
-          setBelow(!!r && r.top < 140);
+          if (touch.current) return;
+          place();
           setOpen(true);
         }}
         onBlur={() => setOpen(false)}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (!touch.current) return;
+          place();
+          setOpen((o) => !o);
+        }}
         className="cursor-help text-left underline decoration-dotted decoration-[color:var(--line-2)] underline-offset-[3px] hover:decoration-[color:var(--ink-3)]"
       >
         {children}
       </button>
       {open && (
         <span
+          ref={tipRef}
           role="tooltip"
           id={id}
-          className={`pointer-events-none absolute left-1/2 z-50 w-max max-w-[280px] -translate-x-1/2 rounded-[8px] border border-line bg-surface px-3 py-2 text-left text-xs font-normal leading-[18px] text-ink-2 shadow-[var(--popover-shadow)] ${below ? "top-full mt-2" : "bottom-full mb-2"}`}
+          style={{ transform: `translateX(calc(-50% + ${shift}px))` }}
+          className={`pointer-events-none absolute left-1/2 z-50 w-max max-w-[min(280px,calc(100vw-16px))] rounded-[8px] border border-line bg-surface px-3 py-2 text-left text-xs font-normal leading-[18px] text-ink-2 shadow-[var(--popover-shadow)] ${below ? "top-full mt-2" : "bottom-full mb-2"}`}
         >
           {tip}
         </span>
@@ -212,9 +252,9 @@ export function Segmented<T extends string | number>({
             : o.tone === "no"
               ? "bg-no text-[color:var(--on-no)]"
               : o.tone === "up"
-                ? "bg-up text-white"
+                ? "bg-up text-[color:var(--on-yes)]" /* --on-yes is dark ink in dark mode and white in light, which passes on both greens */
                 : o.tone === "down"
-                  ? "bg-down text-white"
+                  ? "bg-down text-[color:var(--on-yes)]"
                   : "bg-surface text-ink shadow-[0_0_0_1px_var(--line)]";
         return (
           <button

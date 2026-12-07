@@ -9,8 +9,9 @@ import { useActiveAccount } from "@/components/wallet/WalletProviders";
 import { Button, Num, Segmented, Term, Kbd } from "@/components/ui/primitives";
 import { fillPrice, previewTrade, TAKER_FEE_BPS, MAX_PREMIUM_BPS } from "@/lib/math/perp";
 import { quoteSwap } from "@/lib/math/pmamm";
-import { odds, pct, qty, signedUsd, usd } from "@/lib/format";
+import { countdown, odds, pct, qty, signedUsd, usd } from "@/lib/format";
 import { flySplit } from "./fly";
+import { When, phaseOf, swapCutoff } from "./common";
 
 export type TicketTab = "trade" | "split" | "odds";
 export type Side = "long" | "short";
@@ -36,7 +37,10 @@ export function Ticket(props: TicketProps) {
   const { view, world, onWorld, tab, onTab } = props;
   const ev = view.event;
   const isReality = ev.kind === "reality";
+  const { now } = useData();
+  const phase = phaseOf(ev, now);
   const open = ev.status === "open";
+  const tradable = phase === "open";
   const tone = world === 0 ? "yes" : "no";
   const p = view.pAmm ?? 0.5;
 
@@ -85,7 +89,7 @@ export function Ticket(props: TicketProps) {
 
         <Balances {...props} />
 
-        {!isReality && open && (
+        {!isReality && tradable && (
           <Segmented<TicketTab>
             label="Ticket"
             className="mt-4"
@@ -114,10 +118,20 @@ export function Ticket(props: TicketProps) {
         )}
 
         <div className="mt-4">
-          {tab === "trade" && (open || isReality) && <TradeForm {...props} tone={tone} />}
-          {tab === "split" && <SplitForm {...props} />}
-          {tab === "odds" && open && !isReality && <OddsForm {...props} />}
-          {!open && !isReality && <ResolvedNote {...props} />}
+          {tradable && tab === "trade" && <TradeForm {...props} tone={tone} />}
+          {tradable && tab === "split" && <SplitForm {...props} />}
+          {tradable && tab === "odds" && !isReality && <OddsForm {...props} />}
+          {phase === "closed" && <ClosedNote view={view} />}
+          {!open && !isReality && (
+            <>
+              <ResolvedNote {...props} />
+              {props.acct && !props.acct.landed && props.acct.bal[(ev.outcome ?? 0) as World] > 0.005 && (
+                <div className="mt-5 border-t border-line pt-4">
+                  <SplitForm {...props} />
+                </div>
+              )}
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -125,55 +139,78 @@ export function Ticket(props: TicketProps) {
 }
 
 function Balances({ view, acct, av, world }: TicketProps) {
-  const { usdc } = useUserState();
+  const { usdc, loading } = useUserState();
   const ev = view.event;
   const isReality = ev.kind === "reality";
   const { run, busy } = useTrader();
   const account = useActiveAccount();
+  const resolved = ev.status !== "open";
+  const cell = (label: React.ReactNode, value: React.ReactNode, sub?: React.ReactNode, key?: number) => (
+    <div key={key} className="min-w-0" data-balance={key}>
+      <div className="text-ink-2">{label}</div>
+      <div className="num mt-0.5 truncate rounded-[4px] text-sm font-medium text-ink" data-fly-target={key}>
+        {value}
+      </div>
+      {sub && <div className="num mt-0.5 truncate text-[12px] leading-4 text-ink-3">{sub}</div>}
+    </div>
+  );
+  const money = (v: number | undefined) => (account.address ? (loading ? <span className="skeleton inline-block h-4 w-12 align-middle" /> : usd(v ?? 0, 2)) : "—");
   return (
     <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
-      <div className="min-w-0">
-        <div className="text-ink-2">USDC</div>
-        <div className="num mt-0.5 truncate text-sm font-medium text-ink">{account.address ? usd(usdc, 2) : "—"}</div>
-      </div>
+      {cell("USDC", money(usdc))}
       {isReality ? (
         <>
-          <div className="min-w-0">
-            <div className="text-ink-2">Margin</div>
-            <div className="num mt-0.5 truncate text-sm font-medium text-ink">{acct ? usd(acct.bal[0], 2) : "—"}</div>
-          </div>
-          <div className="min-w-0">
-            <div className="text-ink-2">Equity</div>
-            <div className="num mt-0.5 truncate text-sm font-medium text-ink">{av ? usd(av.equity[0], 2) : "—"}</div>
-          </div>
+          {cell("Margin", acct ? usd(acct.bal[0], 2) : "—", av && av.im[0] > 0 ? `In use ${usd(av.im[0], 2)}` : undefined)}
+          {cell("Equity", av ? usd(av.equity[0], 2) : "—", av ? `Free ${usd(Math.max(0, av.free[0]), 2)}` : undefined)}
         </>
       ) : (
-        ([0, 1] as World[]).map((w) => (
-          <div key={w} className="min-w-0" data-balance={w}>
-            <div className={w === world ? (w === 0 ? "text-yes" : "text-no") : "text-ink-2"}>
-              <Term tip={w === 0 ? "YES dollars: worth $1 if YES happens, $0 if not. They are your margin in the YES world." : "NO dollars: worth $1 if NO happens, $0 if not. They are your margin in the NO world."}>
+        ([0, 1] as World[]).map((w) =>
+          cell(
+            <span className={w === world ? (w === 0 ? "text-yes" : "text-no-ink") : ""}>
+              <Term tip={w === 0 ? "YES dollars: worth $1 if YES happens, $0 if not. They are your margin in the YES world. Balance, then the part your positions use, then what is free." : "NO dollars: worth $1 if NO happens, $0 if not. They are your margin in the NO world. Balance, then the part your positions use, then what is free."}>
                 {WNAME[w]}$
               </Term>
-            </div>
-            <div className="num mt-0.5 truncate rounded-[4px] text-sm font-medium text-ink" data-fly-target={w}>
-              {acct ? usd(acct.bal[w], 2) : "—"}
-            </div>
-          </div>
-        ))
+            </span>,
+            acct ? usd(acct.bal[w], 2) : "—",
+            acct && av && !(resolved && ev.outcome !== w) ? (
+              <>
+                <span className="block truncate">In use {usd(av.im[w], 2)}</span>
+                <span className="block truncate">Free {usd(Math.max(0, av.free[w]), 2)}</span>
+              </>
+            ) : resolved && ev.outcome !== w ? (
+              "Void"
+            ) : undefined,
+            w,
+          ),
+        )
       )}
-      {account.address && usdc < 1 && (
+      {account.address && !loading && usdc < 1 && !(acct && (acct.bal[0] > 0 || acct.bal[1] > 0)) && (
         <div className="col-span-3 mt-1 flex items-center justify-between rounded-[8px] bg-raised px-3 py-2 text-xs text-ink-2">
           <span>You have no practice USDC yet.</span>
           <button
             type="button"
-            className="font-medium text-ink hover:underline"
+            className="inline-flex items-center gap-1.5 font-medium text-ink hover:underline disabled:opacity-60"
             disabled={busy === "faucet"}
             onClick={() => run({ kind: "faucet" }, { pending: "Sending 1,000 practice USDC…", done: "Added 1,000 practice USDC" })}
           >
-            Get 1,000
+            {busy === "faucet" ? "Sending…" : "Get 1,000"}
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+function ClosedNote({ view }: { view: EventView }) {
+  const { now } = useData();
+  const ev = view.event;
+  return (
+    <div className="flex flex-col gap-2 rounded-[10px] border border-line bg-raised px-3.5 py-3 text-sm" role="status">
+      <div className="font-medium text-ink">Trading closed</div>
+      <p className="text-ink-2">
+        The worlds stopped trading at <When ts={ev.closeTs} withDate={false} />. This event resolves in <span className="num text-ink">{countdown(ev.resolveTs - now)}</span>, then
+        the world that happened lands in Reality.
+      </p>
     </div>
   );
 }
@@ -267,7 +304,9 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
       ? "Enter the margin to use."
       : preview?.capBreak
         ? "That size would push this world's price more than 15% from spot. Lower the size or leverage."
-        : null;
+        : notional > 0 && notional < 1
+          ? "The smallest trade is $1 of notional. Raise the margin or leverage."
+          : null;
 
   const submit = () => {
     if (!preview || disabledReason || needSplit) return;
@@ -286,22 +325,33 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
   return (
     <div className="flex flex-col gap-4">
       {ev.markets.length > 1 && (
-        <div role="radiogroup" aria-label="Market" className="flex flex-wrap gap-1.5">
-          {view.markets.map((mm, i) => (
-            <button
-              key={mm.symbol}
-              type="button"
-              role="radio"
-              aria-checked={i === marketIdx}
-              onClick={() => onMarket(i)}
-              className={`num flex h-8 items-center gap-2 rounded-full border px-3 text-xs transition-colors ${
-                i === marketIdx ? "border-line-2 bg-raised text-ink" : "border-line text-ink-2 hover:text-ink"
-              }`}
-            >
-              <span className="font-medium">{mm.symbol}</span>
-              <span className="text-ink-2">{usd(mm.worlds[w].mark)}</span>
-            </button>
-          ))}
+        <div>
+          <div
+            role="radiogroup"
+            aria-label="Market"
+            className="grid gap-1 rounded-[10px] border border-line bg-raised p-1"
+            style={{ gridTemplateColumns: `repeat(${view.markets.length}, minmax(0, 1fr))` }}
+          >
+            {view.markets.map((mm, i) => {
+              const on = i === marketIdx;
+              return (
+                <button
+                  key={mm.symbol}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => onMarket(i)}
+                  className={`num flex h-11 min-w-0 flex-col items-center justify-center rounded-[7px] transition-colors ${
+                    on ? "bg-surface text-ink shadow-[0_0_0_1px_var(--line-2)]" : "text-ink-2 hover:text-ink"
+                  }`}
+                >
+                  <span className="text-sm leading-4 font-medium">{mm.symbol}</span>
+                  <span className={`mt-0.5 max-w-full truncate text-xs leading-4 ${on ? "text-ink-2" : "text-ink-3"}`}>{usd(mm.worlds[w].mark)}</span>
+                </button>
+              );
+            })}
+          </div>
+          {!isReality && <p className="mt-1.5 text-xs text-ink-3">Prices in the {WNAME[w]} world</p>}
         </div>
       )}
 
@@ -366,12 +416,12 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
 
       <div className="border-t border-line pt-3">
         <Row label="Size" value={`${qty(Math.abs(size), 4)} ${mv?.symbol ?? ""}`} strong />
-        <Row label="Notional" value={usd(notional, 2)} />
+        <Row label={<Term tip="The full size of the position in dollars: size times entry price. Margin times leverage.">Notional</Term>} value={usd(notional, 2)} />
         <Row label={<Term tip="The average price you get. Larger trades move this world's price more.">Entry price</Term>} value={preview ? usd(preview.fill) : "—"} />
-        <Row label="Price impact" value={preview ? pct(Math.abs(preview.impact), 3) : "—"} />
+        <Row label={<Term tip="How far your entry price is from this world's current price, because your trade moves it.">Price impact</Term>} value={preview ? pct(Math.abs(preview.impact), 3) : "—"} />
         <Row label={`Fee (${TAKER_FEE_BPS / 100}%)`} value={preview ? usd(preview.fee, 2) : "—"} />
         <Row
-          label={<Term tip="If this world's price reaches this level, the position is closed to protect the vault. It uses your whole balance in this world.">Liquidation price</Term>}
+          label={<Term tip={isReality ? "If the price reaches this level, the position is closed to protect the vault. Margin is shared across your Reality positions." : `If ${mv?.symbol ?? "the price"} in the ${WNAME[w]} world reaches this level, the position is closed. Margin is shared across your positions in this world (cross-margined over your ${WNAME[w]}$ balance), so this can differ from what the leverage alone suggests.`}>Liquidation price</Term>}
           value={preview?.liqPrice ? <span className="text-down">{usd(preview.liqPrice)}</span> : "—"}
         />
       </div>
@@ -420,7 +470,7 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
           {disabledReason && <p className="text-xs text-ink-2">{disabledReason}</p>}
         </>
       )}
-      <p className="hidden text-xs text-ink-3 lg:flex lg:flex-wrap lg:items-center lg:gap-1.5">
+      <p className="hidden text-xs text-ink-3 2xl:flex 2xl:flex-wrap 2xl:items-center 2xl:gap-1.5">
         {!isReality && (
           <>
             <Kbd>Y</Kbd>
@@ -428,7 +478,7 @@ function TradeForm({ view, world, marketIdx, onMarket, side, onSide, acct, av, s
           </>
         )}
         <Kbd>L</Kbd>
-        <Kbd>S</Kbd> side, <Kbd>M</Kbd> margin, <Kbd>Enter</Kbd> to open
+        <Kbd>S</Kbd> side, <Kbd>Enter</Kbd> open
       </p>
     </div>
   );
@@ -520,13 +570,38 @@ function SplitForm({ view, acct, av }: TicketProps) {
   const { run, busy, account } = useTrader();
   const { usdc } = useUserState();
   const ev = view.event;
-  const isReality = ev.kind === "reality" || ev.status !== "open";
-  const [mode, setMode] = useState<"split" | "merge">("split");
+  const resolvedEv = ev.kind !== "reality" && ev.status !== "open";
+  const isReality = ev.kind === "reality" || resolvedEv;
+  const [mode, setMode] = useState<"split" | "merge">(resolvedEv ? "merge" : "split");
   const [amt, setAmt] = useState("100");
+  const touched = useRef(false);
   const src = useRef<HTMLDivElement>(null);
   const v = Number(amt) || 0;
-  const maxMerge = av ? Math.max(0, isReality ? av.free[(ev.outcome ?? 0) as World] : Math.min(av.free[0], av.free[1])) : 0;
+  const winner = (ev.kind === "reality" ? 0 : (ev.outcome ?? 0)) as World;
+  // What can be merged (or withdrawn): limited by each world's balance and by the margin open positions use.
+  const worldsUsed: World[] = isReality ? [winner] : [0, 1];
+  const limits = worldsUsed.map((w) => ({ w, bal: Math.max(0, acct?.bal[w] ?? 0), free: Math.max(0, av?.free[w] ?? 0), im: av?.im[w] ?? 0 }));
+  const maxMerge = acct ? Math.floor(Math.min(...limits.map((l) => Math.min(l.bal, l.free))) * 100) / 100 : 0;
   const over = mode === "split" ? v > usdc + 1e-9 : v > maxMerge + 1e-9;
+
+  // Merge and withdraw start at the most you can take out.
+  useEffect(() => {
+    if (touched.current) return;
+    setAmt(mode === "merge" ? (maxMerge > 0 ? String(maxMerge) : "0") : "100");
+  }, [mode, maxMerge]);
+
+  const mergeWhy = (() => {
+    if (mode !== "merge" || !over) return null;
+    if (!acct) return isReality ? "You have nothing to withdraw here yet." : "You have no YES$ and NO$ in this event yet. Split dollars first.";
+    const byBal = [...limits].sort((a, b) => a.bal - b.bal)[0];
+    const byFree = [...limits].sort((a, b) => a.free - b.free)[0];
+    if (byBal.bal <= byFree.free + 1e-9) {
+      return isReality
+        ? `You have ${usd(byBal.bal, 2)} to withdraw.`
+        : `You have only ${usd(byBal.bal, 2)} ${WNAME[byBal.w]}$ to pair. Each merged dollar takes one YES$ and one NO$.`;
+    }
+    return `Open positions use ${usd(byFree.im, 2)} of your ${isReality ? "margin" : `${WNAME[byFree.w]}$`}, so ${usd(Math.max(0, byFree.free), 2)} is free to ${isReality ? "withdraw" : "merge"}. Close positions to free more.`;
+  })();
 
   const go = async () => {
     if (!v || over) return;
@@ -541,6 +616,7 @@ function SplitForm({ view, acct, av }: TicketProps) {
           ? { pending: `Splitting ${label}…`, done: `Split ${label} into YES$ and NO$` }
           : { pending: `Merging ${label}…`, done: `Merged ${label} back into USDC` },
     );
+    if (sig) touched.current = false;
     if (sig && !isReality) {
       flySplit(
         src.current,
@@ -554,21 +630,51 @@ function SplitForm({ view, acct, av }: TicketProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      <Segmented<"split" | "merge">
-        label="Split or merge"
-        size="sm"
-        value={mode}
-        onChange={setMode}
-        options={isReality ? [{ value: "split", label: "Deposit" }, { value: "merge", label: "Withdraw" }] : [{ value: "split", label: "Split" }, { value: "merge", label: "Merge" }]}
-      />
+      {!resolvedEv ? (
+        <Segmented<"split" | "merge">
+          label="Split or merge"
+          size="sm"
+          value={mode}
+          onChange={(m) => {
+            touched.current = false;
+            setMode(m);
+          }}
+          options={isReality ? [{ value: "split", label: "Deposit" }, { value: "merge", label: "Withdraw" }] : [{ value: "split", label: "Split" }, { value: "merge", label: "Merge" }]}
+        />
+      ) : (
+        <div className="text-sm font-medium text-ink">Withdraw {WNAME[winner]}$ as USDC</div>
+      )}
       <div ref={src}>
         <div className="mb-1.5 flex items-baseline justify-between text-xs">
           <label htmlFor="split-amt" className="text-ink-2">
             Amount
           </label>
-          <span className="num text-ink-3">{mode === "split" ? `USDC ${usd(usdc, 2)}` : `Can ${isReality ? "withdraw" : "merge"} ${usd(maxMerge, 2)}`}</span>
+          {mode === "split" ? (
+            <span className="num text-ink-3">USDC {usd(usdc, 2)}</span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                touched.current = true;
+                setAmt(String(maxMerge));
+              }}
+              className="num text-ink-2 underline decoration-[color:var(--line-2)] underline-offset-[3px] hover:text-ink"
+            >
+              Max {usd(maxMerge, 2)}
+            </button>
+          )}
         </div>
-        <NumberInput id="split-amt" value={amt} onChange={setAmt} suffix={mode === "split" ? "USDC" : isReality ? "USDC" : "pairs"} label="Amount" onEnter={go} />
+        <NumberInput
+          id="split-amt"
+          value={amt}
+          onChange={(x) => {
+            touched.current = true;
+            setAmt(x);
+          }}
+          suffix={mode === "split" ? "USDC" : isReality ? "USDC" : "pairs"}
+          label="Amount"
+          onEnter={go}
+        />
       </div>
       {!isReality && (
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs">
@@ -578,17 +684,19 @@ function SplitForm({ view, acct, av }: TicketProps) {
           </div>
           <span className="text-ink-3">and</span>
           <div className="rounded-[8px] bg-no-tint px-3 py-2">
-            <div className="text-no">{mode === "split" ? "You get" : "You give"}</div>
+            <div className="text-no-ink">{mode === "split" ? "You get" : "You give"}</div>
             <div className="num mt-0.5 text-sm font-medium text-ink">{usd(v, 2)} NO$</div>
           </div>
         </div>
       )}
       <p className="text-xs leading-[18px] text-ink-2">
-        {isReality
-          ? "Margin for plain perps. Withdraw what your positions do not use at any time."
-          : mode === "split"
-            ? "Each dollar becomes one YES$ and one NO$. Only one world will happen, so the same dollar is margin in both worlds at once."
-            : "One YES$ plus one NO$ always make one dollar. Merge them back into USDC at any time, free."}
+        {resolvedEv
+          ? `${WNAME[winner]} happened, so each ${WNAME[winner]}$ is worth one dollar. Withdraw them as USDC, or let them land in Reality.`
+          : isReality
+            ? "Margin for plain perps. Withdraw what your positions do not use at any time."
+            : mode === "split"
+              ? "Each dollar becomes one YES$ and one NO$. Only one world will happen, so the same dollar is margin in both worlds at once."
+              : "One YES$ plus one NO$ always make one dollar. Merge them back into USDC at any time, free."}
       </p>
       {!account.address ? (
         <Button size="lg" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>
@@ -599,16 +707,8 @@ function SplitForm({ view, acct, av }: TicketProps) {
           {isReality ? (mode === "split" ? "Deposit" : "Withdraw") : mode === "split" ? "Split" : "Merge"} ${v.toLocaleString("en-US")}
         </Button>
       )}
-      {over && v > 0 && (
-        <p className="text-xs text-ink-2">
-          {mode === "split" ? "That is more USDC than you hold. Get practice USDC from the wallet menu." : "That is more than you can free up. Positions keep their margin."}
-        </p>
-      )}
-      {acct && !isReality && (
-        <p className="num text-xs text-ink-3">
-          Total split in this event: {usd(ev.totalSplit, 0)}
-        </p>
-      )}
+      {over && v > 0 && <p className="text-xs text-ink-2">{mode === "split" ? "That is more USDC than you hold. Get practice USDC from the wallet menu." : mergeWhy}</p>}
+      {acct && !isReality && <p className="num text-xs text-ink-3">Total split in this event: {usd(ev.totalSplit, 0)}</p>}
     </div>
   );
 }
@@ -628,7 +728,8 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
   }, [pool, view.L, v, dir, snapshot?.config.swapFeeBps]);
   const have = acct?.bal[payW] ?? 0;
   const over = v > have + 1e-9;
-  const closed = (snapshot?.now ?? 0) >= ev.closeTs;
+  const cutoff = swapCutoff(ev);
+  const closed = (snapshot?.now ?? 0) >= cutoff;
 
   return (
     <div className="flex flex-col gap-4">
@@ -671,8 +772,26 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
           }
         />
       </div>
+      {q && (
+        <div className="rounded-[10px] border border-line text-xs" aria-label="What you get">
+          <div className="border-b border-line px-3 py-2 text-ink-2">What you get</div>
+          <div className={`flex items-baseline justify-between gap-3 px-3 py-2 ${world === 0 ? "bg-yes-tint" : "bg-no-tint"}`}>
+            <span className={world === 0 ? "font-medium text-yes" : "font-medium text-no-ink"}>If {WNAME[world]} happens</span>
+            <span className="num text-ink">
+              you get <span className="font-medium">{usd(q.out, 2)}</span>
+            </span>
+          </div>
+          <div className="flex items-baseline justify-between gap-3 border-t border-line px-3 py-2">
+            <span className="font-medium text-ink-2">If {WNAME[payW]} happens</span>
+            <span className="num text-ink-2">
+              $0, and the {usd(v, 2)} {WNAME[payW]}$ you paid is gone
+            </span>
+          </div>
+        </div>
+      )}
       <p className="text-xs leading-[18px] text-ink-2">
-        Selling {WNAME[payW]}$ for {WNAME[world]}$ is a bet on {WNAME[world]}. The {WNAME[world]}$ you receive is also margin in the {WNAME[world]} world, so one dollar buys about {view.pAmm ? (1 / (world === 0 ? view.pAmm : 1 - view.pAmm)).toFixed(2) : "—"} dollars of margin there.
+        You trade {WNAME[payW]}$ for {WNAME[world]}$, so this is a bet on {WNAME[world]}. The {WNAME[world]}$ you receive is also margin in the {WNAME[world]} world: each $1 you put in becomes about{" "}
+        {q && v > 0 ? `$${(q.out / v).toFixed(2)}` : view.pAmm ? `$${(1 / (world === 0 ? view.pAmm : 1 - view.pAmm)).toFixed(2)}` : "—"} you can trade with there.
       </p>
       {!account.address ? (
         <Button size="lg" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>
@@ -696,7 +815,16 @@ function OddsForm({ view, acct, world, onWorld }: TicketProps) {
         </Button>
       )}
       {over && v > 0 && <p className="text-xs text-ink-2">You hold {usd(have, 2)} {WNAME[payW]}$. Split dollars first to get more.</p>}
-      {closed && <p className="text-xs text-ink-2">Odds trading closed 15 minutes before resolution.</p>}
+      {closed ? (
+        <p className="text-xs text-ink-2">
+          Odds trading stopped at <When ts={cutoff} withDate={false} />
+          {ev.kind === "oracle" ? ", in the last stretch before resolution, when the pool lags the price feed the most." : "."}
+        </p>
+      ) : cutoff < ev.closeTs ? (
+        <p className="text-xs text-ink-3">
+          Odds trading stops at <When ts={cutoff} withDate={false} />, before the worlds close.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -709,7 +837,7 @@ function ResolvedNote({ view, acct }: TicketProps) {
   return (
     <div className="flex flex-col gap-3 text-sm">
       <p className="text-ink-2">
-        This event resolved <span className={w === 0 ? "text-yes" : "text-no"}>{WNAME[w]}</span>. The {WNAME[w === 0 ? 1 : 0]} world is void; {WNAME[w]}$ redeem 1:1 and {WNAME[w]}-world positions land in Reality at their entry prices.
+        This event resolved <span className={w === 0 ? "text-yes" : "text-no-ink"}>{WNAME[w]}</span>. The {WNAME[w === 0 ? 1 : 0]} world is void; {WNAME[w]}$ redeem 1:1 and {WNAME[w]}-world positions land in Reality at their entry prices.
       </p>
       {has ? (
         <Button

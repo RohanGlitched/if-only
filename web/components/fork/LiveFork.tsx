@@ -5,7 +5,7 @@ import { ForkChart } from "./ForkChart";
 import { useForkSeries } from "./useForkSeries";
 import type { ForkChartHandle, ForkChartProps } from "./types";
 import type { EventView } from "@/lib/data/derive";
-import { usd, odds } from "@/lib/format";
+import { clock, usd, odds } from "@/lib/format";
 
 /** The Fork chart wired to an event's live data. */
 export const LiveFork = forwardRef<
@@ -31,8 +31,8 @@ export const LiveFork = forwardRef<
   // the indexer's world-price history is for the first market
   const useBranches = (view.markets[marketIdx] ? marketIdx : 0) === 0;
   const resolved = ev.status !== "open";
-  // a resolved event keeps the fork where trading stopped
-  const until = resolved ? ev.closeTs - 1800 : undefined;
+  // a resolved event draws its history up to the resolution time, which is where the fork resolved
+  const until = resolved ? ev.resolveTs : undefined;
   const series = useForkSeries(ev.id, (m0?.assetId ?? 0) as 0 | 1 | 2, windowSec, until);
   const last = series.history[series.history.length - 1];
   const now = last?.t ?? 0;
@@ -58,7 +58,10 @@ export const LiveFork = forwardRef<
       status={resolved ? { kind: "resolved", winner: (ev.outcome ?? 0) as 0 | 1 } : { kind: "open" }}
       symbol={m0.symbol}
       threshold={ev.cond && ev.cond.assetId === m0.assetId ? ev.cond.threshold : undefined}
-      thresholdLabel={ev.cond ? `Condition: ${m0.symbol} ${ev.cond.cmp === "gte" ? "at or above" : "below"} ${usd(ev.cond.threshold)}` : undefined}
+      thresholdLabel={ev.cond ? `Condition: ${m0.symbol} ${ev.cond.cmp === "gte" ? "at or above" : "below"} ${usd(ev.cond.threshold, ev.cond.threshold >= 1000 ? 0 : 2)}` : undefined}
+      nowLabel={resolved ? `Resolved ${clock(ev.resolveTs)}` : undefined}
+      endLabel={resolved ? (ev.status === "landed" ? "Landed" : " ") : undefined}
+      timeNote={compact || quiet ? undefined : "local time"}
       compact={compact}
       quiet={quiet}
       myPosition={myPosition}
