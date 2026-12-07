@@ -142,7 +142,7 @@ export interface LpPosition {
   shares: number;
 }
 
-export const CATEGORIES = ["Crypto", "Macro", "Markets", "Sports", "Politics", "Tech", "Other"] as const;
+export const CATEGORIES = ["Crypto", "Macro", "Sports", "Politics", "Other"] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 export function categoryName(c: number): Category {

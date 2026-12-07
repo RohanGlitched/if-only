@@ -37,8 +37,12 @@ export function impliedFromPremiums(piYes: number, piNo: number): number | null 
 }
 
 /** Same thing written with marks: p = (S - C_no) / (C_yes - C_no). */
+/** Below this spread between the world prices (as a fraction of spot), perp odds are not meaningful. */
+export const MIN_IMPLIED_SPREAD = 0.0005;
+
 export function impliedFromMarks(spot: number, cYes: number, cNo: number): number | null {
-  if (cYes === cNo) return null;
+  if (cYes === cNo || spot <= 0) return null;
+  if (Math.abs(cYes - cNo) / spot < MIN_IMPLIED_SPREAD) return null;
   const p = (spot - cNo) / (cYes - cNo);
   return p >= 0 && p <= 1 ? p : null;
 }

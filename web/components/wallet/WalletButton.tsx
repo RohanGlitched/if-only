@@ -20,7 +20,17 @@ export function WalletButton({ compact = false }: { compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
   const acct = useActiveAccount();
-  const { usdc } = useUserState();
+  const { usdc, loading } = useUserState();
+  const { run } = useTrader();
+
+  // Fund the first screen: a wallet that arrives empty gets practice USDC once per session.
+  useEffect(() => {
+    if (!acct.address || loading || usdc > 0) return;
+    const key = `ifonly.funded.${acct.address}`;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, "1");
+    run({ kind: "faucet" }, { pending: "Sending 1,000 practice USDC…", done: "Your wallet has 1,000 practice USDC" });
+  }, [acct.address, loading, usdc, run]);
 
   useEffect(() => {
     const o = () => setOpen(true);
@@ -185,7 +195,6 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
   const [pending, setPending] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const { run } = useTrader();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -235,10 +244,6 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
     if (isNew) practice.create();
     else setActivePreference("practice");
     onClose();
-    if (isNew) {
-      // fund the first screen
-      setTimeout(() => run({ kind: "faucet" }, { pending: "Sending 1,000 practice USDC…", done: "Your practice wallet has 1,000 USDC" }), 50);
-    }
   };
 
   return (

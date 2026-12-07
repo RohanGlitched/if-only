@@ -3,13 +3,16 @@
 import { forwardRef } from "react";
 import { ForkChart } from "./ForkChart";
 import { useForkSeries } from "./useForkSeries";
-import type { ForkChartHandle } from "./types";
+import type { ForkChartHandle, ForkChartProps } from "./types";
 import type { EventView } from "@/lib/data/derive";
 import { usd, odds } from "@/lib/format";
 
 /** The Fork chart wired to an event's live data. */
-export const LiveFork = forwardRef<ForkChartHandle, { view: EventView; windowSec?: number; compact?: boolean; className?: string }>(function LiveFork(
-  { view, windowSec = 6 * 3600, compact, className },
+export const LiveFork = forwardRef<
+  ForkChartHandle,
+  { view: EventView; windowSec?: number; compact?: boolean; quiet?: boolean; className?: string; myPosition?: ForkChartProps["myPosition"] }
+>(function LiveFork(
+  { view, windowSec = 6 * 3600, compact, quiet, className, myPosition },
   ref,
 ) {
   const ev = view.event;
@@ -43,6 +46,8 @@ export const LiveFork = forwardRef<ForkChartHandle, { view: EventView; windowSec
       threshold={ev.cond && ev.cond.assetId === m0.assetId ? ev.cond.threshold : undefined}
       thresholdLabel={ev.cond ? `Condition: ${m0.symbol} ${ev.cond.cmp === "gte" ? "at or above" : "below"} ${usd(ev.cond.threshold, 0)}` : undefined}
       compact={compact}
+      quiet={quiet}
+      myPosition={myPosition}
       ariaLabel={label}
     />
   );

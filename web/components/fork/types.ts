@@ -41,6 +41,12 @@ export interface ForkChartProps {
   /** accessible summary for screen readers */
   ariaLabel?: string;
   className?: string;
+  /** lighter chrome for embeds like the landing hero: no in-canvas captions, softer grid */
+  quiet?: boolean;
+  /** draw the faint branch-mark history before "now" (off by default: one clean spot line) */
+  showWorldHistory?: boolean;
+  /** the viewer's position in the headline market per world, for P&L in the hover readout */
+  myPosition?: { yes?: { size: number; entry: number }; no?: { size: number; entry: number } };
   /** called when the resolve animation finishes */
   onResolved?: (winner: 0 | 1) => void;
 }

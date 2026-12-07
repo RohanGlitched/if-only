@@ -361,11 +361,11 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
     const resolvedish = winner !== null;
 
     // ---------- future region ----------
-    ctx.fillStyle = rgba(c.raised, compact ? 0.35 : 0.42);
+    ctx.fillStyle = rgba(c.raised, p.quiet ? 0.22 : compact ? 0.35 : 0.42);
     ctx.fillRect(xNow, y0 - 8, x1 - xNow, y1 - y0 + 16);
 
     // ---------- grid + price axis ----------
-    const ticks = niceTicks(lo, hi, compact ? 4 : 6);
+    const ticks = niceTicks(lo, hi, compact || p.quiet ? 4 : 6);
     const pillYs = [yYesEnd, yNoEnd];
     ctx.font = font(compact ? 11 : 12);
     ctx.textBaseline = "middle";
@@ -373,7 +373,7 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
     for (const tv of ticks) {
       const y = Math.round(yOf(tv)) + 0.5;
       if (y < y0 - 4 || y > y1 + 4) continue;
-      ctx.strokeStyle = rgba(c.line, 0.75);
+      ctx.strokeStyle = rgba(c.line, p.quiet ? 0.45 : 0.75);
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x0, y);
@@ -408,7 +408,7 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
         ctx.lineTo(x1, y);
         ctx.stroke();
         ctx.restore();
-        if (!compact) {
+        if (!compact && !p.quiet) {
           ctx.font = font(11, 500);
           ctx.fillStyle = c.ink2;
           ctx.textAlign = "left";
@@ -419,7 +419,7 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
     }
 
     // ---------- branch premium history (the two worlds, already priced) ----------
-    if (br.length > 1) {
+    if (br.length > 1 && p.showWorldHistory) {
       const fade = resolvedish ? 1 - 0.6 * rt : 1;
       // band
       ctx.beginPath();
@@ -655,7 +655,7 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
 
     // ---------- impact label ----------
     const impact = p.cYes - p.cNo;
-    if (!compact && winner === null) {
+    if (!compact && winner === null && Math.abs(impact / spotNow) >= 0.0005) {
       const ux = solveBezierX(yesCurve, xNow + fw * 0.78);
       const [lx, ly1] = bezier(yesCurve, ux);
       const [, ly2] = bezier(noCurve, ux);
@@ -762,7 +762,7 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
       ctx.textAlign = "left";
       ctx.font = font(compact ? 11 : 12, 500);
       ctx.fillStyle = c.ink3;
-      if (!compact || w > 380) ctx.fillText(p.symbol ? `${p.symbol} spot` : "Spot", x0 + 2, y0 - (compact ? 12 : 16));
+      if (!p.quiet && (!compact || w > 380)) ctx.fillText(p.symbol ? `${p.symbol} spot` : "Spot", x0 + 2, y0 - (compact ? 12 : 16));
     }
 
     // ---------- time axis ----------
@@ -814,12 +814,15 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
           rows.push({ label: "Spot", value: fmtPrice(sp.p) });
         }
         if (bp && Math.abs(bp.t - t) < (tNow - tMin) / 20) {
-          const bx = xOfT(bp.t);
-          if (!resolvedish || winner === 0) dot(ctx, bx, yOf(bp.cYes), c.yes, c.surface);
-          if (!resolvedish || winner === 1) dot(ctx, bx, yOf(bp.cNo), c.no, c.surface);
+          if (p.showWorldHistory) {
+            const bx = xOfT(bp.t);
+            if (!resolvedish || winner === 0) dot(ctx, bx, yOf(bp.cYes), c.yes, c.surface);
+            if (!resolvedish || winner === 1) dot(ctx, bx, yOf(bp.cNo), c.no, c.surface);
+          }
           rows.push({ label: "YES world", value: fmtPrice(bp.cYes), color: c.yes });
           rows.push({ label: "NO world", value: fmtPrice(bp.cNo), color: c.no });
           rows.push({ label: "Impact", value: fmtSigned(bp.cYes - bp.cNo) });
+          pnlRows(rows, bp.cYes, bp.cNo);
         }
       } else {
         const u = solveBezierX(yesCurve, hv.x);
@@ -833,8 +836,16 @@ export const ForkChart = forwardRef<ForkChartHandle, ForkChartProps>(function Fo
         if (winner === null || winner === 0) rows.push({ label: "If YES", value: fmtPrice(vOfY(byY)), color: c.yes });
         if (winner === null || winner === 1) rows.push({ label: "If NO", value: fmtPrice(vOfY(byN)), color: c.no });
         if (winner === null) rows.push({ label: "Odds of YES", value: `${(pYes * 100).toFixed(1)}%` });
+        pnlRows(rows, winner === 1 ? null : vOfY(byY), winner === 0 ? null : vOfY(byN));
       }
       if (title && rows.length) tooltip(ctx, c, font, hv.x, hv.y, title, rows, w, h);
+    }
+
+    function pnlRows(rows: { label: string; value: string; color?: string }[], pY: number | null, pN: number | null) {
+      const mp = p.myPosition;
+      if (!mp || !c) return;
+      if (mp.yes && mp.yes.size !== 0 && pY !== null) rows.push({ label: "Your P&L if YES", value: fmtSigned(mp.yes.size * (pY - mp.yes.entry)), color: c.yes });
+      if (mp.no && mp.no.size !== 0 && pN !== null) rows.push({ label: "Your P&L if NO", value: fmtSigned(mp.no.size * (pN - mp.no.entry)), color: c.no });
     }
   }
 

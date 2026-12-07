@@ -79,8 +79,30 @@ async function readSnapshot(): Promise<Snapshot> {
     conn.getSlot("confirmed"),
   ]);
   if (!cfgInfo) throw new Error("The program has no config account on this cluster yet.");
-  const [oracles, events] = await Promise.all([all(c, "oracle"), all(c, "event")]);
-  const evs: EventAccount[] = events.map((e) => decodeEvent(e.address, e.data)).sort((a, b) => a.id - b.id);
+  // Known PDAs through getMultipleAccounts: far cheaper than getProgramAccounts on public RPCs.
+  const cfgRaw = c.coder.decode(c.names.config, cfgInfo.data) as Record<string, unknown>;
+  const nextId = Number(String(cfgRaw.next_event_id ?? cfgRaw.nextEventId ?? "0")) || 0;
+  const u64 = (v: number) => {
+    const b = Buffer.alloc(8);
+    b.writeBigUInt64LE(BigInt(v));
+    return b;
+  };
+  const oracleKeys = [0, 1, 2].map((a) => pda([Buffer.from("oracle"), Buffer.from([a])], c.pid));
+  const eventKeys = Array.from({ length: Math.max(1, nextId) }, (_, i) => pda([Buffer.from("event"), u64(i)], c.pid));
+  const fetchMany = async (keys: PublicKey[]) => {
+    const out: (Awaited<ReturnType<typeof conn.getAccountInfo>>)[] = [];
+    for (let i = 0; i < keys.length; i += 100) out.push(...(await conn.getMultipleAccountsInfo(keys.slice(i, i + 100), "confirmed")));
+    return out;
+  };
+  const [oracleInfos, eventInfos] = await Promise.all([fetchMany(oracleKeys), fetchMany(eventKeys)]);
+  const oracles = oracleInfos
+    .map((info, i) => (info ? { address: oracleKeys[i].toBase58(), data: c.coder.decode(c.names.oracle, info.data) } : null))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    .filter((x): x is { address: string; data: any } => !!x);
+  const evs: EventAccount[] = eventInfos
+    .map((info, i) => (info ? decodeEvent(eventKeys[i].toBase58(), c.coder.decode(c.names.event, info.data)) : null))
+    .filter((e): e is EventAccount => !!e)
+    .sort((a, b) => a.id - b.id);
   return {
     mode: "chain",
     now: Math.floor(Date.now() / 1000),
@@ -97,16 +119,26 @@ async function readSnapshot(): Promise<Snapshot> {
 
 /** Snapshot with a 1.5 s shared cache and request coalescing, so many browsers cost one RPC round. */
 export async function chainSnapshot(): Promise<Snapshot> {
-  if (snapCache && Date.now() - snapCache.at < 1500) return { ...snapCache.snap, now: Math.floor(Date.now() / 1000) };
+  if (snapCache && Date.now() - snapCache.at < 2000) return { ...snapCache.snap, now: Math.floor(Date.now() / 1000) };
   if (!inflight) {
     inflight = readSnapshot()
       .then((s) => {
         snapCache = { at: Date.now(), snap: s };
         return s;
       })
+      .catch((e) => {
+        // An RPC hiccup serves the last good snapshot (up to 5 minutes old) instead of an error page.
+        if (snapCache && Date.now() - snapCache.at < 300_000) return { ...snapCache.snap, now: Math.floor(Date.now() / 1000) };
+        throw e;
+      })
       .finally(() => {
         inflight = null;
       });
+  }
+  // Stale-while-revalidate: a slow RPC round never blocks a page that already has recent data.
+  if (snapCache && Date.now() - snapCache.at < 60_000) {
+    inflight.catch(() => {});
+    return { ...snapCache.snap, now: Math.floor(Date.now() / 1000) };
   }
   return inflight;
 }

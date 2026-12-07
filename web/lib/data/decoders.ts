@@ -39,10 +39,16 @@ export function num(v: any): number {
 
 const usd = (v: any) => num(v) / E6;
 
-/** First defined field among candidate names. */
+const snake = (n: string) => n.replace(/[A-Z]/g, (c) => "_" + c.toLowerCase());
+
+/** First defined field among candidate names, camelCase or the IDL's snake_case. */
 function g(o: Raw | undefined, ...names: string[]): any {
   if (!o) return undefined;
-  for (const n of names) if (o[n] !== undefined) return o[n];
+  for (const n of names) {
+    if (o[n] !== undefined) return o[n];
+    const s = snake(n);
+    if (o[s] !== undefined) return o[s];
+  }
   return undefined;
 }
 
@@ -63,6 +69,7 @@ export function decodeText(bytes: any): string {
 /** f64 stored as u64 bits. */
 export function f64FromBits(v: any): number {
   if (typeof v === "number") return v;
+  if (v === null || v === undefined) return 0;
   try {
     const big = BigInt(v.toString());
     const dv = new DataView(new ArrayBuffer(8));
@@ -93,7 +100,7 @@ export function decodeConfig(c: Raw): Config {
   return {
     admin: key(c.admin),
     keeper: key(c.keeper),
-    usdcMint: key(c.usdcMint),
+    usdcMint: key(g(c, "usdcMint")),
     protocol: key(c.protocol),
     takerFeeBps: num(g(c, "takerFeeBps")),
     swapFeeBps: num(g(c, "swapFeeBps")),
@@ -179,7 +186,7 @@ export function decodeEvent(address: string, e: Raw): EventAccount {
     const l0Raw = f64FromBits(g(e, "poolL0"));
     // L is stored in the same 6dp units as the reserves; accept a dollar-unit L too
     const l0 = l0Raw * 1000 < x + y ? l0Raw : l0Raw / E6;
-    const lastRaw = g(e, "poolL", "poolLLast", "poolLastL", "poolLOld");
+    const lastRaw = g(e, "poolLLast", "poolL", "poolLastL", "poolLOld");
     const last = lastRaw !== undefined ? f64FromBits(lastRaw) : undefined;
     const feesPair = g(e, "poolFees");
     pool = {

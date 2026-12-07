@@ -34,5 +34,5 @@ export function dataMode(): DataMode {
   return v === "mock" ? "mock" : v === "chain" ? "chain" : DEFAULT_MODE;
 }
 
-/** Flip to "chain" once the SDK and IDL are wired. */
-export const DEFAULT_MODE: DataMode = "mock";
+/** Live devnet by default; set NEXT_PUBLIC_IFONLY_DATA=mock for the dev-only preview simulator. */
+export const DEFAULT_MODE: DataMode = "chain";

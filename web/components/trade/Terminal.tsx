@@ -108,7 +108,21 @@ export function Terminal({ eventId }: { eventId: number }) {
 
               <div className="rounded-[14px] border border-line bg-surface">
                 <div className="aspect-[16/10] w-full p-1 sm:aspect-[16/8] md:p-2 lg:aspect-auto lg:h-[440px]">
-                  {isReality ? <RealityChart marketIdx={marketIdx} /> : <LiveFork view={view} />}
+                  {isReality ? (
+                    <RealityChart marketIdx={marketIdx} />
+                  ) : (
+                    <LiveFork
+                      view={view}
+                      myPosition={
+                        acct
+                          ? {
+                              yes: acct.pos[0]?.[0] && acct.pos[0][0].size !== 0 ? acct.pos[0][0] : undefined,
+                              no: acct.pos[1]?.[0] && acct.pos[1][0].size !== 0 ? acct.pos[1][0] : undefined,
+                            }
+                          : undefined
+                      }
+                    />
+                  )}
                 </div>
               </div>
 

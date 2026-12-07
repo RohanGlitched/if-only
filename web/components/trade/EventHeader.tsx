@@ -70,7 +70,13 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
           />
           <Fact
             label={<Term tip="The probability implied by the two world prices and spot: (spot − NO price) ÷ (YES price − NO price).">Perp odds</Term>}
-            value={<span className="text-ink">YES {pct(view.m0?.pPerp)}</span>}
+            value={
+              view.m0?.pPerp != null ? (
+                <span className="text-ink">YES {pct(view.m0.pPerp)}</span>
+              ) : (
+                <span className="font-normal text-ink-3">Not priced yet</span>
+              )
+            }
           />
           <Fact
             label={<Term tip="Perp odds minus pool odds. A gap means one of the two prices is off, which traders can arbitrage.">Gap</Term>}

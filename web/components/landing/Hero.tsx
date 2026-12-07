@@ -9,8 +9,12 @@ import Link from "next/link";
 /** The flagship event: the open event with the most activity. */
 export function useFlagship() {
   const { views } = useData();
-  const open = views.filter((v) => v.event.status === "open" && v.event.id !== 0 && v.tradable);
-  return open.sort((a, b) => b.volume - a.volume)[0] ?? null;
+  const now = views[0]?.event ? Math.floor(Date.now() / 1000) : 0;
+  const open = views.filter((v) => v.event.status === "open" && v.event.id !== 0 && v.tradable && v.event.resolveTs - now > 1800);
+  const pool = open.length ? open : views.filter((v) => v.event.status === "open" && v.event.id !== 0);
+  // Prefer events whose worlds already price a visible difference, then the busiest.
+  const score = (v: (typeof views)[number]) => (Math.abs(v.m0?.impactPct ?? 0) >= 0.001 ? 1e12 : 0) + v.volume;
+  return [...pool].sort((a, b) => score(b) - score(a))[0] ?? null;
 }
 
 export function Hero() {
@@ -49,9 +53,18 @@ export function Hero() {
               </div>
             </div>
             <div className="aspect-[16/11] w-full px-1 pb-2 sm:aspect-[16/10] md:px-2">
-              {flag ? <LiveFork view={flag} /> : <div className="skeleton m-4 h-[calc(100%-2rem)]" />}
+              {flag ? <LiveFork view={flag} quiet /> : <div className="skeleton m-4 h-[calc(100%-2rem)]" />}
             </div>
           </div>
+          {flag?.m0 && (
+            <p className="mt-3 px-1 text-xs text-ink-3">
+              {flag.m0.symbol} spot over the last six hours, then its price in each world until the event resolves
+              {flag.event.cond && flag.event.cond.assetId === flag.m0.assetId
+                ? `. The dashed line is the condition at $${flag.event.cond.threshold.toLocaleString("en-US")}`
+                : ""}
+              .
+            </p>
+          )}
           <div className="mt-6 flex flex-col gap-3 sm:flex-row lg:hidden">
             <ButtonLink href={flag ? `/trade/${flag.event.id}` : "/trade/1"} size="lg">
               Open the terminal

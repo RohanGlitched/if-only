@@ -44,7 +44,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
     }
   }
   if (dataMode() === "chain" && !base) {
-    return json({ error: "The indexer is not configured on this server yet." }, 503);
+    // No history service yet: answer with empty series so pages show their empty states, never preview numbers.
+    const empty =
+      route === "premium" || route === "stats" ? { points: [] } : route === "candles" ? { candles: [] } : { rows: [] };
+    return json(empty, 200, { "cache-control": "no-store", "x-ifonly-data": "live", "x-ifonly-indexer": "unconfigured" });
   }
 
   // preview simulator
