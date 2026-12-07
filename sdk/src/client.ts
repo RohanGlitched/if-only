@@ -1,6 +1,6 @@
 import * as anchor from "@coral-xyz/anchor";
 import { BN, Program, IdlAccounts, IdlTypes } from "@coral-xyz/anchor";
-import { AccountMeta, Connection, Keypair, PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { AccountMeta, ComputeBudgetProgram, Connection, Keypair, PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import idl from "../idl/if_only.json";
 import type { IfOnly } from "../idl/if_only";
@@ -70,6 +70,30 @@ export class IfOnlyClient {
 
   get programId() {
     return this.program.programId;
+  }
+
+  // ---------------------------------------------------------------- decoders
+
+  /** Decodes raw account data, e.g. from a websocket subscription. name: "config" | "vault" | "oracle" | "event" | "worldAccount" | "lpPosition". */
+  decodeAccount<N extends "config" | "vault" | "oracle" | "event" | "worldAccount" | "lpPosition">(name: N, data: Buffer): IdlAccounts<IfOnly>[N] {
+    return this.program.coder.accounts.decode(name, data);
+  }
+
+  /**
+   * Program events from transaction logs, with camelCase field names.
+   * Names: Traded, Swapped, Split, Merged, Liquidated, Resolved, Landed, VaultLanded, EventCreated,
+   * AccountOpened, PricePosted, VaultDeposited, VaultWithdrawn, VaultAllocated, FeesClaimed, BondClaimed,
+   * ConfigUpdated, OracleUpdated.
+   */
+  parseEvents(logs: string[]): { name: string; data: Record<string, any> }[] {
+    const parser = new anchor.EventParser(this.programId, new anchor.BorshCoder(this.program.idl as any));
+    const out: { name: string; data: Record<string, any> }[] = [];
+    for (const e of parser.parseLogs(logs)) {
+      const data: Record<string, any> = {};
+      for (const [k, v] of Object.entries(e.data)) data[k.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase())] = v;
+      out.push({ name: e.name, data });
+    }
+    return out;
   }
 
   // ---------------------------------------------------------------- PDAs
@@ -535,6 +559,15 @@ export class IfOnlyClient {
       })
       .instruction();
   }
+}
+
+/**
+ * Compute budget to prepend to transactions. The default 200k CU per instruction is enough for
+ * trades, splits, merges and lands, but a swap (f64 pm-AMM math) can use ~280k CU on devnet's SBPF v3:
+ * use computeBudgetIx(400_000) before swapIx.
+ */
+export function computeBudgetIx(units = 400_000): TransactionInstruction {
+  return ComputeBudgetProgram.setComputeUnitLimit({ units });
 }
 
 /** ParamsArgs from a decoded config, to edit and pass to setParamsIx. */
