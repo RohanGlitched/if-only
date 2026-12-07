@@ -297,10 +297,19 @@ function ConditionLine({
   );
 }
 
+/** Resolved.path (program v4): how the outcome was decided. */
+const PATH_LABEL: Record<number, { label: string; tip: string }> = {
+  0: { label: "Pyth price update", tip: "The first Pyth price update published at or after the resolution time, passed to the program and verified on chain." },
+  1: { label: "Stored first sample", tip: "The program's stored oracle sample that straddles the resolution time: the first Pyth price at or after it, saved as it landed." },
+  2: { label: "Fallback from history", tip: "No price straddling the time was stored, so 5 minutes after the time the program resolved from its sampled price history." },
+  3: { label: "Resolver", tip: "A manual event: the approved resolver posted the outcome." },
+};
+
 function ResolvedFacts({ view }: { view: EventView }) {
   const ev = view.event;
   const res = useResolution(ev);
   const [sample, setSample] = useState<number | null>(null);
+  const [path, setPath] = useState<number | null>(null);
   useEffect(() => {
     if (!res?.sig) return;
     let stop = false;
@@ -310,6 +319,7 @@ function ResolvedFacts({ view }: { view: EventView }) {
         const r = evs.find((e) => e.name === "Resolved");
         const ts = r ? Number(String(r.data.sampleTs ?? 0)) : 0;
         if (!stop && ts > 0) setSample(ts);
+        if (!stop && r && r.data.path !== undefined && r.data.path !== null) setPath(Number(String(r.data.path)));
       })
       .catch(() => {});
     return () => {
@@ -329,6 +339,9 @@ function ResolvedFacts({ view }: { view: EventView }) {
         label={ev.kind === "oracle" ? "Price time" : "Resolution time"}
         value={sample ? <When ts={sample} className="text-ink" /> : <When ts={ev.resolveTs} className="text-ink" />}
       />
+      {path !== null && PATH_LABEL[path] && (
+        <Fact label={<Term tip={PATH_LABEL[path].tip}>Resolved from</Term>} value={<span className="text-ink">{PATH_LABEL[path].label}</span>} />
+      )}
       <Fact
         label="Resolution transaction"
         value={
