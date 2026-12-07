@@ -59,7 +59,7 @@ function walletValue(w: Wallets): ReactNode {
   return (
     <>
       {s.outside.toLocaleString("en-US")}
-      {s.outsideVolume !== null && <span className="text-sm font-normal text-ink-2"> · {compactUsd(s.outsideVolume)} volume</span>}
+      {s.outsideVolume !== null && <span className="text-sm font-normal text-ink-2">{" · "}{compactUsd(s.outsideVolume)} volume</span>}
     </>
   );
 }

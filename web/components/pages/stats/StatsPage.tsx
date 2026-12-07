@@ -94,7 +94,7 @@ export function StatsPage() {
                     value: (
                       <>
                         {proof.wallets.split.outside.toLocaleString("en-US")}
-                        {proof.wallets.split.outsideVolume !== null && <span className="text-[0.55em] text-ink-2"> · {compactUsd(proof.wallets.split.outsideVolume)} volume</span>}
+                        {proof.wallets.split.outsideVolume !== null && <span className="text-[0.55em] text-ink-2">{" · "}{compactUsd(proof.wallets.split.outsideVolume)} volume</span>}
                       </>
                     ),
                     sub: `Beside them: ${proof.wallets.split.bots ?? proof.wallets.bots} house bots${proof.wallets.split.team !== null ? ` and ${proof.wallets.split.team} team test wallets` : ""}, of ${proof.wallets.total} wallets`,
