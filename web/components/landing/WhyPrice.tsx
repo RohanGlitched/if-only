@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { macroVerdict } from "@/lib/modelView";
 
 /**
  * "Why this price": the house market makers' fair-value model for one event, from /api/indexer/model?event=ID
@@ -46,6 +47,8 @@ const pc = (v: unknown, dp = 0) => (typeof v === "number" && Number.isFinite(v) 
 const money = (v: unknown) =>
   typeof v === "number" && Number.isFinite(v) ? `$${v.toLocaleString("en-US", { maximumFractionDigits: v >= 1000 ? 0 : 2, minimumFractionDigits: v >= 1000 ? 0 : 2 })}` : null;
 const signedMoney = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? `${v >= 0 ? "+" : "−"}${money(Math.abs(v))}` : null);
+/** "1h" → "1-hour", "1m" → "1-minute"; the model doc says which bars its vol window uses. */
+const barWords = (iv: unknown) => (iv === "1h" ? "1-hour" : iv === "1m" ? "1-minute" : iv === "5m" ? "5-minute" : typeof iv === "string" ? iv : "1-hour");
 const mins = (s: unknown) => (typeof s === "number" && s > 0 ? (s >= 5400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 60)} min`) : null);
 
 function Row({ k, v }: { k: string; v: ReactNode }) {
@@ -79,6 +82,7 @@ function Body({ m }: { m: Model }) {
   const hist = i.historical;
   const venues: any[] = Array.isArray(ref?.venues) ? ref.venues : [];
   const condAsset = cond?.asset as string | undefined;
+  const verdict = macroVerdict(m, head.asset);
   return (
     <>
       <Group title="Inputs">
@@ -112,13 +116,20 @@ function Body({ m }: { m: Model }) {
         <Row k="Pool odds now" v={pc(live.pAmm, 1)} />
         {typeof live.gapPts === "number" && <Row k="Pool minus fair" v={`${live.gapPts >= 0 ? "+" : "−"}${Math.abs(live.gapPts).toFixed(1)} pts`} />}
       </Group>
+      {verdict && (
+        <Group title="Event study">
+          <p className="text-xs leading-[18px] text-ink-2">
+            <span className="text-ink">{verdict.short}.</span> {verdict.long}
+          </p>
+        </Group>
+      )}
       {vol?.source && (
         <p className="mt-3 text-xs leading-[18px] text-ink-3">
           Vol from{" "}
           <a href={vol.source.replace(/\{[^}]*\}/, "SOLUSDT")} target="_blank" rel="noreferrer" className="link">
-            Binance 1-minute bars
+            Binance {barWords(vol.interval)} bars
           </a>
-          .
+          {vol.blended ? `, ${String(vol.blended).replace(/ \(see components\)$/, "")}` : ""}.
         </p>
       )}
     </>

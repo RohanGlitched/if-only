@@ -120,7 +120,7 @@ export function CreateEvent() {
 
   const ruleText =
     kind === "oracle"
-      ? `Resolves YES if ${SYMBOLS[asset]} is ${cmp === "gte" ? "at or above" : "below"} ${th > 0 ? usd(th) : "the threshold"} at ${utc(resolveTs)}, read from the canonical Pyth update. If nobody resolves it within an hour, the admin may resolve it by hand.`
+      ? `Resolves YES if ${SYMBOLS[asset]} is ${cmp === "gte" ? "at or above" : "below"} ${th > 0 ? usd(th) : "the threshold"} at ${utc(resolveTs)}, read from Pyth (on devnet today, from the program's stored samples about 5 minutes after that time). If nobody resolves it within an hour, the admin may resolve it by hand.`
       : "Resolved from the source you link. During the beta, curated events like this are resolved by the If Only admin key, which is named on the event page.";
 
   const submit = async (e: React.FormEvent) => {
@@ -387,7 +387,7 @@ export function CreateEvent() {
           </p>
           <div className="mt-5 text-sm font-medium text-ink">What a creator earns</div>
           <p className="mt-2 text-sm leading-[22px] text-ink-2">
-            {Math.round(FEE_SPLIT.creator * 100)}% of every fee the event books: {TAKER_FEE_BPS} basis points on each branch trade and {SWAP_FEE_BPS} on each odds trade. Only the world that happens pays out.
+            {Math.round(FEE_SPLIT.creator * 100)}% of every fee the event books: {TAKER_FEE_BPS} basis points on each branch trade and {SWAP_FEE_BPS} on each odds trade at pool open, rising to 90 at resolution. Only the world that happens pays out.
           </p>
           <label htmlFor="ce-vol" className="mt-4 block text-xs text-ink-2">
             Try a branch trading volume

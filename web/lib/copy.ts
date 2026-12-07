@@ -30,9 +30,18 @@ export function closeLeadRange(events: Pick<EventAccount, "closeTs" | "resolveTs
   return `${span(lo)} to ${span(hi)}`;
 }
 
-/** Impact of one market in consistent units: "SOL −$0.94 (−1.52%)". Null when the worlds price it the same. */
-export function impactText(m: Pick<MarketView, "symbol" | "impact" | "impactPct"> | null | undefined): string | null {
-  if (!m || Math.abs(m.impactPct) < 0.0005) return null;
+/**
+ * Both worlds carry a traded price of their own. The public API's rule: a world nobody has traded sits at spot, so an
+ * impact against it is one world's premium, not the event's. Markets without world detail count as traded.
+ */
+export function worldsTraded(m: Partial<Pick<MarketView, "worlds">> | null | undefined): boolean {
+  if (!m?.worlds) return true;
+  return m.worlds[0].premium !== 0 && m.worlds[1].premium !== 0;
+}
+
+/** Impact of one market in consistent units: "SOL −$0.94 (−1.52%)". Null when the worlds price it the same or either world is untraded. */
+export function impactText(m: (Pick<MarketView, "symbol" | "impact" | "impactPct"> & Partial<Pick<MarketView, "worlds">>) | null | undefined): string | null {
+  if (!m || Math.abs(m.impactPct) < 0.0005 || !worldsTraded(m)) return null;
   const a = Math.abs(m.impact);
   const usd = a < 0.01 ? "<$0.01" : `$${a.toLocaleString("en-US", { minimumFractionDigits: a >= 1000 ? 0 : 2, maximumFractionDigits: a >= 1000 ? 0 : 2 })}`;
   const sign = m.impact > 0 ? "+" : "−";
@@ -162,6 +171,39 @@ export function heroWorldsLine(
 export const RESOLUTION_RULE =
   "A price event resolves from the canonical Pyth update: the one whose previous publish time is before the resolve time and whose publish time is at or after it. If nobody submits that update, then from 5 minutes after the resolve time the earliest price sample the program stored at or after the resolve time is used.";
 
+/**
+ * What actually happens on devnet today (every price event so far has path "sample" in /api/v1/events). Shown next to
+ * the rule until program v4 resolves at the deadline itself.
+ */
+export const RESOLUTION_PATH_NOTE =
+  "On devnet today the keeper resolves price events from the program's stored Pyth samples, about 5 minutes after the resolve time, using the first sample at or after it. Program v4 is set to resolve at the deadline itself.";
+
+/** The same, short, for a card that already states the rule. */
+export const RESOLUTION_PATH_SHORT = "On devnet today it resolves from the program's stored Pyth samples, about 5 minutes after that time.";
+
+/** One resolved event's path, from /api/v1/events resolution fields: "Resolved from the stored sample at 11:15:04 UTC, $62.05". */
+export function resolutionPathLine(r: { path?: string | null; publish_time?: number | null; resolved_price?: number | null } | null | undefined): string | null {
+  if (!r || !r.path) return null;
+  const at = r.publish_time ? ` at ${new Date(r.publish_time * 1000).toISOString().slice(11, 19)} UTC` : "";
+  const px = typeof r.resolved_price === "number" ? `, ${money(r.resolved_price)}` : "";
+  if (r.path === "sample") return `Resolved from the program's stored Pyth sample${at}${px}.`;
+  if (r.path === "pyth_update") return `Resolved from the canonical Pyth update${at}${px}.`;
+  return `Resolved by the admin from the Pyth record${at}${px}.`;
+}
+
+/** The swap fee on program v3: Config swap_fee_bps 30 rising by swap_fee_ramp_pct 200 to swap_fee_max_bps 90 at resolution. */
+export function swapFeeLine(cfg?: { swapFeeBps?: number; swapFeeRampPct?: number; swapFeeMaxBps?: number } | null): string {
+  const base = cfg?.swapFeeBps ?? 30;
+  const max = cfg?.swapFeeMaxBps ?? 90;
+  const ramp = cfg?.swapFeeRampPct ?? 200;
+  if (!ramp || !max || max <= base) return `${base} bps per odds swap`;
+  return `${base} bps per odds swap when a pool opens, rising steadily to ${max} bps at resolution`;
+}
+export const SWAP_FEE_SHORT = "0.30% on odds swaps when a pool opens, rising steadily to 0.90% at resolution";
+
+/** Click to confirmed on devnet, as measured end to end (wallet tests: 2.2–3.6 s per step through the relayer). */
+export const CONFIRM_LINE = "a trade confirms about 2.5 seconds after the click";
+
 /** The admin's fallback on price events. Disclose it wherever price events are said to need no resolver. */
 export const ADMIN_FALLBACK = "If nobody has resolved a price event an hour after its resolve time, the admin key may resolve it by hand.";
 
@@ -198,9 +240,13 @@ export const WALLETS_NOTE = "Wallets other than our market-making bots. Many are
 export const ECOSYSTEM_HEADING = "Built for the Solana ecosystem";
 export const ECOSYSTEM_LINES = [
   "Solflare (integrated): an Open in Solflare link opens If Only in Solflare's in-app browser on phones.",
-  "Planned: SDK integration with perp venues such as Phoenix, and a World Vault that hedges its net exposure there.",
+  "Phoenix (live): the trade pages show Phoenix's mainnet mark next to each world's price.",
+  "Solana Actions (live): every event has a Blink at ifonlymarkets.xyz/blink/<id> that any wallet can sign, with no SOL needed.",
+  "PREDICT (twins created): events 17, 18 and the macro events 8, 9 and 24 have twin markets on PREDICT's pm-AMM, awaiting liquidity from its devnet faucet (about 20 mUSDC a day).",
+  "Planned: SDK integration inside perp venues, and a World Vault that hedges its net exposure on Phoenix.",
 ];
-export const PHOENIX_PLANNED = "Planned: SDK integration with perp venues such as Phoenix.";
+/** Kept for callers that cite Phoenix in one line. */
+export const PHOENIX_PLANNED = "Phoenix's mainnet mark is live on the trade pages; SDK integration inside perp venues such as Phoenix is next.";
 
 /** Event Impact API pricing. No prices are set. */
 export const IMPACT_API_PRICING = "Free and keyless for public data today. Paid tiers for history, streaming and SLAs are planned; no prices are set.";
@@ -239,6 +285,10 @@ export const PERP_ODDS_HIDDEN = "Odds from perps are hidden while they sit more 
 
 /** Head-to-head answers. */
 export const COMPARE_FAQ: { q: string; a: string }[] = [
+  {
+    q: "How is this different from vaults that only activate at resolution?",
+    a: "Some designs take one deposit now and only turn it into a long or a short after the event. Here both worlds are live markets before the event: you can trade, take profit or close in either world any time, and each world's price is public. When the event resolves, the winning world's positions land in the real market at their entry price and keep running.",
+  },
   {
     q: "Why not a prediction-market YES plus a perp on Phoenix?",
     a: "Two venues need two deposits: $100 for the YES shares and $100 of margin for the perp, and if NO happens the perp is still open. Here one dollar backs both worlds, so $100 margins a trade in each, and the world that doesn't happen is void and its stake comes back. Swap the NO dollars for YES dollars and each dollar becomes about 1/p dollars of margin in the YES world (p is the odds of YES), because that margin is only needed if YES happens.",

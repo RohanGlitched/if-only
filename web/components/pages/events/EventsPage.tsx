@@ -4,18 +4,18 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useData } from "@/components/data/DataProvider";
 import { LiveFork } from "@/components/fork/LiveFork";
-import { ButtonLink, EmptyState, OddsBar, Term } from "@/components/ui/primitives";
+import { ButtonLink, EmptyState, Term } from "@/components/ui/primitives";
 import { SplitBar } from "@/components/ui/SplitBar";
 import { CATEGORIES, categoryName } from "@/lib/data/types";
 import type { EventView } from "@/lib/data/derive";
-import { compactUsd, countdown, odds, pp, shortCountdown, usd } from "@/lib/format";
+import { compactUsd, countdown, odds, pp, shortCountdown, signedPct, usd } from "@/lib/format";
 import { PageHeader, PageShell, PreviewNote, Section, TableSkeleton } from "../common";
 import { bestMarketIdx, marketsLabel, worldConditions } from "@/lib/eventText";
 import { CreateEvent } from "./CreateEvent";
 import { headlineMarket } from "@/components/landing/LiveMarkets";
 import { WhyPrice, useModel } from "@/components/landing/WhyPrice";
-import { impactText, PERP_ODDS_HIDDEN } from "@/lib/copy";
-import { asModel, showPerpOdds } from "@/lib/modelView";
+import { impactText, PERP_ODDS_HIDDEN, RESOLUTION_PATH_NOTE, RESOLUTION_PATH_SHORT } from "@/lib/copy";
+import { asModel, macroVerdict, showPerpOdds } from "@/lib/modelView";
 import { swapCloseTs, closedOddsNote } from "@/lib/apiOdds";
 import { HOUSE_MM } from "@/lib/site";
 import { shortAddr } from "@/lib/format";
@@ -28,8 +28,40 @@ export const TIPS = {
   perps: "A second reading of the odds, from where the two worlds' perps trade compared with today's price. It shows thin until both worlds are priced, and off model while it sits more than 15 points from the pool.",
   gap: "Odds from perps minus the headline odds. A wide gap means one side looks cheap, which traders can close for profit.",
   impact: "How much the event is worth to the asset: the YES-world price minus the NO-world price.",
-  volume: "Dollar value traded in both worlds' perps plus the odds pool since the event opened.",
+  volume:
+    "Odds-weighted volume: each world's perp volume times the odds of that world, plus the odds pool. Only the world that happens settles. It includes the house market makers, which trade most of today's volume on devnet.",
 };
+
+/**
+ * Volume that counts: each world's perp volume weighted by the odds that world happens (after resolution, the world
+ * that happened), plus the odds pool. House market makers are included; the label says so.
+ */
+export function weightedVolume(v: EventView): number {
+  const pool = v.event.pool?.volume ?? v.event.stats.poolVolume ?? 0;
+  const e = v.event;
+  const p = e.status !== "open" && e.outcome !== null ? (e.outcome === 0 ? 1 : 0) : (v.pAmm ?? 0.5);
+  const perps = e.markets.reduce((s, m) => s + p * m.worlds[0].volumeUsd + (1 - p) * m.worlds[1].volumeUsd, 0);
+  return perps + pool;
+}
+
+/**
+ * The featured event: a two-sided flagship (odds between 20% and 80%) with a believable world gap, most traded
+ * first. Falls back to any two-sided open event, then to the most traded one.
+ */
+function pickFeatured(events: EventView[], flagship: number[]): EventView | null {
+  const open = events.filter((v) => v.event.status === "open" && v.tradable);
+  const two = (v: EventView) => v.pAmm != null && v.pAmm >= 0.2 && v.pAmm <= 0.8;
+  const byVol = (a: EventView, b: EventView) => b.volume - a.volume;
+  const flag = open.filter((v) => flagship.includes(v.event.id) && two(v)).sort(byVol);
+  if (flag[0]) return flag[0];
+  const any = open.filter(two).sort((a, b) => Number(b.event.kind === "oracle") - Number(a.event.kind === "oracle") || byVol(a, b));
+  return any[0] ?? open.sort(byVol)[0] ?? null;
+}
+
+/** The Fed decision: it resolves and lands during judging, so it gets its own line under the featured event. */
+function pickFed(events: EventView[]): EventView | null {
+  return events.find((v) => v.event.status === "open" && v.event.kind === "manual" && /\b(Fed|FOMC)\b/i.test(v.event.question)) ?? null;
+}
 
 export function EventsPage() {
   const { views, now, snapshot } = useData();
@@ -40,10 +72,9 @@ export function EventsPage() {
   const events = useMemo(() => views.filter((v) => v.event.id !== 0), [views]);
   const reality = views.find((v) => v.event.id === 0) ?? null;
 
-  const featured = useMemo(
-    () => [...events].filter((v) => v.event.status === "open" && v.tradable).sort((a, b) => b.volume - a.volume)[0] ?? null,
-    [events],
-  );
+  const flagship = snapshot?.flagship;
+  const featured = useMemo(() => pickFeatured(events, flagship ?? []), [events, flagship]);
+  const fed = useMemo(() => pickFed(events), [events]);
 
   const usedCats = useMemo(() => Array.from(new Set(events.map((v) => v.event.category))).sort((a, b) => a - b), [events]);
 
@@ -82,6 +113,7 @@ export function EventsPage() {
       {/* Featured */}
       <div className="mt-10 md:mt-12">
         {featured ? <Featured v={featured} now={now} /> : <div className="skeleton h-[340px] rounded-[12px]" />}
+        {fed && fed.event.id !== featured?.event.id && <FedLine v={fed} now={now} />}
       </div>
 
       {/* Filters */}
@@ -184,7 +216,7 @@ export function EventsPage() {
       <Section
         id="resolution"
         title="How resolution works"
-        lede="Every event moves through the same three steps, and anyone can run each one once its time comes."
+        lede={`Every event moves through the same three steps, and anyone can run each one once its time comes. ${RESOLUTION_PATH_NOTE}`}
       >
         <ResolutionSteps />
       </Section>
@@ -213,6 +245,10 @@ function Featured({ v, now }: { v: EventView; now: number }) {
   const m = v.markets[mi] ?? v.m0;
   const cond = worldConditions(v.event);
   const resolver = v.event.kind === "manual" ? v.event.resolver : null;
+  const model = useModel(v.event.id);
+  const verdict = v.event.kind === "manual" ? macroVerdict(model, m?.symbol) : null;
+  const modelMk = asModel(model)?.outputs.markets.find((x) => x.m === mi);
+  const modelPct = modelMk && modelMk.spot > 0 ? modelMk.impactUsd / modelMk.spot : null;
   return (
     <div className="relative grid grid-cols-1 overflow-hidden rounded-[12px] border border-line bg-[color:color-mix(in_srgb,var(--surface)_60%,transparent)] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <span aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(50% 90% at 0% 0%, var(--yes-glow), transparent 70%), radial-gradient(50% 90% at 100% 100%, var(--no-glow), transparent 70%)" }} />
@@ -223,7 +259,7 @@ function Featured({ v, now }: { v: EventView; now: number }) {
           </Link>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-3">
             <span className="rounded-full border border-line px-2 py-0.5 text-ink-2">{categoryName(v.event.category)}</span>
-            The most traded open event right now
+            Flagship event: both worlds priced and trading now
           </div>
           <p className="mt-3 text-sm text-ink-2">
             {marketsLabel(v)}.{cond ? ` YES if ${cond.yes}.` : ""}
@@ -240,7 +276,7 @@ function Featured({ v, now }: { v: EventView; now: number }) {
                 .
               </>
             ) : v.event.kind === "oracle" ? (
-              " Resolves from the canonical Pyth update; if nobody has resolved it an hour after the resolve time, the admin may resolve it by hand."
+              ` Resolves from Pyth at the resolve time. ${RESOLUTION_PATH_SHORT} If nobody has resolved it an hour after that, the admin may resolve it by hand.`
             ) : null}
           </p>
           <div className="mt-6">
@@ -268,7 +304,19 @@ function Featured({ v, now }: { v: EventView; now: number }) {
             <dt className="text-xs text-ink-2">
               <Term tip={TIPS.impact}>Impact on {m?.symbol ?? "spot"}</Term>
             </dt>
-            <dd className="num mt-1 text-base font-semibold text-ink">{impactText(m)?.replace(/^\S+ /, "") ?? <span className="font-normal text-ink-3">Not priced yet</span>}</dd>
+            <dd className="num mt-1 text-base font-semibold text-ink">
+              {impactText(m)?.replace(/^\S+ /, "") ??
+                (verdict ? (
+                  <span className="text-sm font-normal text-ink-2" title={verdict.long}>
+                    {verdict.value}
+                  </span>
+                ) : modelPct !== null && Math.abs(modelPct) >= 0.0005 ? (
+                  <span className="text-sm font-normal text-ink-2">Model {signedPct(modelPct, 2)}</span>
+                ) : (
+                  <span className="text-sm font-normal text-ink-2">Both worlds at today&apos;s price</span>
+                ))}
+            </dd>
+            {verdict?.basis && <div className="num mt-0.5 text-xs text-ink-3">{verdict.basis}</div>}
           </div>
           <div>
             <dt className="text-xs text-ink-2">
@@ -277,7 +325,10 @@ function Featured({ v, now }: { v: EventView; now: number }) {
             <dd className="num mt-1 text-base font-semibold text-ink">
               {m?.pPerp != null && showPerpOdds(v.pAmm != null ? m.pPerp - v.pAmm : null) ? (
                 <>
-                  {odds(m.pPerp)} <span className="text-sm font-normal text-ink-2">gap {pp(v.pAmm != null ? m.pPerp - v.pAmm : null, 0)}</span>
+                  {odds(m.pPerp)}{" "}
+                  <span className="text-sm font-normal text-ink-2">
+                    {v.pAmm != null && Math.abs(m.pPerp - v.pAmm) < 0.005 ? "in line with the pool" : `gap ${pp(v.pAmm != null ? m.pPerp - v.pAmm : null, 0)}`}
+                  </span>
                 </>
               ) : (
                 <span className="font-normal text-ink-3" title={m?.pPerp != null ? PERP_ODDS_HIDDEN : undefined}>
@@ -288,9 +339,10 @@ function Featured({ v, now }: { v: EventView; now: number }) {
           </div>
           <div>
             <dt className="text-xs text-ink-2">
-              <Term tip={TIPS.volume}>Volume</Term>
+              <Term tip={TIPS.volume}>Volume, odds-weighted</Term>
             </dt>
-            <dd className="num mt-1 text-base font-semibold text-ink">{compactUsd(v.volume)}</dd>
+            <dd className="num mt-1 text-base font-semibold text-ink">{compactUsd(weightedVolume(v))}</dd>
+            <div className="mt-0.5 text-xs text-ink-3">Incl. house market makers</div>
           </div>
           <div>
             <dt className="text-xs text-ink-2">Resolves in</dt>
@@ -308,6 +360,33 @@ function Featured({ v, now }: { v: EventView; now: number }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** One line for the Fed decision: when it resolves and lands, its odds, and what the event study says about crypto. */
+function FedLine({ v, now }: { v: EventView; now: number }) {
+  const m = headlineMarket(v);
+  const doc = useModel(v.event.id);
+  const verdict = macroVerdict(doc, m?.symbol);
+  const d = new Date(v.event.resolveTs * 1000);
+  const day = d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  const time = d.toISOString().slice(11, 16);
+  return (
+    <Link
+      href={`/trade/${v.event.id}`}
+      className="mt-3 grid gap-x-6 gap-y-2 rounded-[12px] border border-line px-5 py-4 transition-colors hover:border-line-2 md:grid-cols-[auto_minmax(0,1fr)_auto] md:items-center md:px-6"
+    >
+      <span className="flex items-center gap-2 text-sm text-ink">
+        <span className="live-dot" aria-hidden="true" />
+        Resolves and lands {day} during judging
+        <span className="num text-ink-3">{time} UTC</span>
+      </span>
+      <span className="min-w-0 text-sm text-ink-2">
+        {v.event.question} <span className="num text-ink">YES {odds(v.pAmm)}</span>
+        {verdict ? <span className="text-ink-3" title={verdict.long}>. Event study on {m?.symbol}: {verdict.value}</span> : null}
+      </span>
+      <span className="num text-sm text-ink-2 md:text-right">in {shortCountdown(v.event.resolveTs - now)}</span>
+    </Link>
   );
 }
 
@@ -382,12 +461,14 @@ function ResolvedRow({ v, now }: { v: EventView; now: number }) {
             height={22}
             className="max-w-[260px] flex-1"
             label={`${w === 0 ? "YES" : "NO"} happened`}
-            yes={w === 0 ? <span className="text-[11px] font-semibold text-yes-ink">YES happened</span> : <span />}
-            no={w === 1 ? <span className="ml-auto text-[11px] font-semibold text-no-ink">NO happened</span> : <span />}
+            yes={w === 0 ? <span className="text-xs font-semibold text-yes-ink">YES happened</span> : <span />}
+            no={w === 1 ? <span className="ml-auto text-xs font-semibold text-no-ink">NO happened</span> : <span />}
           />
-          <span className="num shrink-0 text-xs text-ink-3">
-            Volume <span className="text-ink-2">{compactUsd(v.volume)}</span>
-          </span>
+          {weightedVolume(v) >= 1 && (
+            <span className="num shrink-0 text-xs text-ink-3">
+              Settled volume <span className="text-ink-2">{compactUsd(weightedVolume(v))}</span>
+            </span>
+          )}
         </span>
         <span className="num text-xs text-ink-3 lg:text-right">{e.status === "landed" ? "Landed" : "Landing"}, {shortCountdown(Math.max(60, now - at))} ago</span>
       </Link>
@@ -400,11 +481,17 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
   const open = e.status === "open";
   const m = headlineMarket(v);
   const swapsOpen = !now || now < swapCloseTs(e);
-  const model = asModel(useModel(open && !swapsOpen ? e.id : -1));
-  const closedNote = open ? closedOddsNote(v.pAmm, model && model.eventId === e.id ? model.outputs.pFair : null, swapsOpen) : null;
+  const doc = useModel(open && (!swapsOpen || e.kind === "manual") ? e.id : -1);
+  const model = asModel(doc);
+  const pModel = model && model.eventId === e.id ? model.outputs.pFair : null;
+  const closedNote = open ? closedOddsNote(v.pAmm, pModel, swapsOpen) : null;
+  // after the swap cut-off the pool's odds are frozen: lead with the model's, as the trade page and the API do
+  const p = open && !swapsOpen && pModel !== null ? pModel : v.pAmm;
+  const verdict = open && e.kind === "manual" ? macroVerdict(doc, m?.symbol) : null;
+  const imp = impactText(m);
   const perpGap = m?.pPerp != null && v.pAmm != null ? m.pPerp - v.pAmm : null;
   const outcome = open ? null : ((e.outcome ?? 0) as 0 | 1);
-  const priced = m && Math.abs(m.impactPct) >= 0.0005;
+  const priced = !!imp;
   const px = (w: 0 | 1) => (m ? usd(w === 0 ? m.cYes : m.cNo) : "—");
   return (
     <li className="border-b border-line last:border-b-0">
@@ -413,7 +500,7 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
         className="group grid gap-3 px-5 py-4 transition-colors hover:bg-[color:color-mix(in_srgb,var(--raised)_55%,transparent)] md:px-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)_96px] lg:items-center lg:gap-8"
       >
         <div className="min-w-0">
-          <div className="text-[15px] leading-[22px] text-ink lg:line-clamp-2">{e.question}</div>
+          <div className="text-base leading-[22px] text-balance text-ink lg:line-clamp-2">{e.question}</div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
             <span className="rounded-full border border-line px-2 py-px text-ink-2">{categoryName(e.category)}</span>
             <span>{e.kind === "oracle" ? `${marketsLabel(v)}, resolves from Pyth` : `${marketsLabel(v)}, resolved by the If Only admin`}</span>
@@ -422,33 +509,33 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
 
         <div className="min-w-0">
           <SplitBar
-            p={v.pAmm}
+            p={p}
             outcome={outcome}
             label={
               open
-                ? `YES ${odds(v.pAmm)}, ${m?.symbol ?? ""} ${px(0)} if YES; NO ${odds(v.pAmm != null ? 1 - v.pAmm : null)}, ${px(1)} if NO`
+                ? `YES ${odds(p)}, ${m?.symbol ?? ""} ${px(0)} if YES; NO ${odds(p != null ? 1 - p : null)}, ${px(1)} if NO`
                 : `${outcome === 0 ? "YES" : "NO"} happened`
             }
             yes={
               outcome === 1 ? (
-                <span className="text-[11px] font-semibold">Void</span>
+                <span className="text-xs font-semibold">Void</span>
               ) : (
                 (n: boolean) => (
                   <>
-                    <span className="num text-[13px] font-semibold text-yes-ink">{outcome === 0 ? "YES happened" : n ? odds(v.pAmm) : `YES ${odds(v.pAmm)}`}</span>
-                    {!n && <span className="num truncate text-[13px] text-ink max-sm:hidden">{priced || outcome === 0 ? `${m?.symbol} ${px(0)}` : ""}</span>}
+                    <span className="num text-xs font-semibold text-yes-ink md:text-sm">{outcome === 0 ? "YES happened" : n ? odds(p) : `YES ${odds(p)}`}</span>
+                    {!n && <span className="num truncate text-sm text-ink max-sm:hidden">{priced || outcome === 0 ? `${m?.symbol} ${px(0)}` : ""}</span>}
                   </>
                 )
               )
             }
             no={
               outcome === 0 ? (
-                <span className="ml-auto text-[11px] font-semibold">Void</span>
+                <span className="ml-auto text-xs font-semibold">Void</span>
               ) : (
                 (n: boolean) => (
                   <>
-                    {!n && <span className="num truncate text-[13px] text-ink max-sm:hidden">{priced || outcome === 1 ? `${m?.symbol} ${px(1)}` : ""}</span>}
-                    <span className="num ml-auto text-[13px] font-semibold text-no-ink">{outcome === 1 ? "NO happened" : n ? odds(v.pAmm != null ? 1 - v.pAmm : null) : `NO ${odds(v.pAmm != null ? 1 - v.pAmm : null)}`}</span>
+                    {!n && <span className="num truncate text-sm text-ink max-sm:hidden">{priced || outcome === 1 ? `${m?.symbol} ${px(1)}` : ""}</span>}
+                    <span className="num ml-auto text-xs font-semibold text-no-ink md:text-sm">{outcome === 1 ? "NO happened" : n ? odds(p != null ? 1 - p : null) : `NO ${odds(p != null ? 1 - p : null)}`}</span>
                   </>
                 )
               )
@@ -461,7 +548,7 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
                   Odds from perps{" "}
                   {m?.pPerp != null && showPerpOdds(perpGap) ? (
                     <span className="text-ink-2">
-                      {odds(m.pPerp)} ({pp(perpGap, 0)})
+                      {odds(m.pPerp)} ({perpGap != null && Math.abs(perpGap) < 0.005 ? "in line" : pp(perpGap, 0)})
                     </span>
                   ) : (
                     <span className="text-ink-2" title={m?.pPerp != null ? PERP_ODDS_HIDDEN : undefined}>
@@ -469,16 +556,24 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
                     </span>
                   )}
                 </span>
-                <span>
-                  Impact <span className="text-ink-2">{impactText(m) ?? "not priced yet"}</span>
-                </span>
+                {imp ? (
+                  <span>
+                    Impact <span className="text-ink-2">{imp}</span>
+                  </span>
+                ) : verdict ? (
+                  <span title={verdict.long}>
+                    Event study <span className="text-ink-2">{verdict.short}</span>
+                  </span>
+                ) : null}
               </>
             ) : (
               <span>{e.status === "landed" ? "All positions landed in Reality" : "Positions landing now"}</span>
             )}
-            <span>
-              Volume <span className="text-ink-2">{compactUsd(v.volume)}</span>
-            </span>
+            {weightedVolume(v) >= 1 && (
+              <span>
+                Volume, odds-weighted <span className="text-ink-2">{compactUsd(weightedVolume(v))}</span>
+              </span>
+            )}
             {closedNote && <span className="text-ink-2">{closedNote}</span>}
           </div>
         </div>

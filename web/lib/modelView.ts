@@ -16,6 +16,7 @@ export interface ModelVenueVolume {
 
 export interface ModelLite {
   eventId: number;
+  question?: string;
   kind: string;
   updatedAt: number;
   inputs: {
@@ -85,8 +86,14 @@ export interface ImpactPair {
 }
 
 /** Model impact next to traded impact for one market, so a page can show both, labelled. */
-export function impactPair(traded: { impact: number; impactPct: number } | null | undefined, m: ModelLite | null, mIdx = 0): ImpactPair {
-  const t = traded && Math.abs(traded.impactPct) >= 0.0005 ? { usd: traded.impact, pct: traded.impactPct } : null;
+export function impactPair(
+  traded: { impact: number; impactPct: number; worlds?: readonly [{ premium: number }, { premium: number }] } | null | undefined,
+  m: ModelLite | null,
+  mIdx = 0,
+): ImpactPair {
+  // the API's rule: no traded impact unless both worlds carry a traded price of their own
+  const both = !traded?.worlds || (traded.worlds[0].premium !== 0 && traded.worlds[1].premium !== 0);
+  const t = traded && both && Math.abs(traded.impactPct) >= 0.0005 ? { usd: traded.impact, pct: traded.impactPct } : null;
   const mk = m?.outputs.markets.find((x) => x.m === mIdx);
   const model = mk && mk.spot > 0 ? { usd: mk.impactUsd, pct: mk.impactUsd / mk.spot } : null;
   let agree = true;
@@ -142,4 +149,63 @@ export function referenceDemand(m: ModelLite | null): VenueDemand[] {
     });
   }
   return [...byVenue.values()].filter((v) => v.page);
+}
+
+/** The macro event study, as the keeper publishes it under inputs.historical. Old and new docs both read here. */
+interface HistoricalLite {
+  verdict?: string;
+  why?: string;
+  label?: "impact" | "weak impact";
+  assets?: Record<
+    string,
+    {
+      asset: string;
+      label?: "impact" | "weak impact";
+      delta?: number;
+      deltaBand?: { lo: number; hi: number; level?: string };
+      slopes?: { window: string; n: number; tRobust: number; significant?: boolean }[];
+    }
+  >;
+}
+
+export interface MacroVerdict {
+  /** for a card value: "SOL +0.12% YES vs NO (95% band −0.3% to +0.5%)" or "No measurable impact" */
+  short: string;
+  /** the same without the asset name, for a cell already labelled with it */
+  value: string;
+  /** one line under it: "70 FOMC days since 2018 · 30-min t −0.35" */
+  basis: string;
+  /** the full sentence for a dialog or tooltip */
+  long: string;
+  /** the model found a statistically reliable impact */
+  reliable: boolean;
+}
+
+const sPct = (f: number, d = 2) => `${f > 0 ? "+" : f < 0 ? "−" : ""}${Math.abs(f * 100).toFixed(d)}%`;
+const tTxt = (t: number) => `${t < 0 ? "−" : ""}${Math.abs(t).toFixed(2)}`;
+
+/**
+ * The published event-study verdict for a macro event, in words, from /api/indexer/model?event=ID. Null for price
+ * events and for docs without the study. Never invents a number: every figure is read from the doc.
+ */
+export function macroVerdict(model: unknown, asset?: string): MacroVerdict | null {
+  const m = asModel(model) as (ModelLite & { inputs: { historical?: HistoricalLite } }) | null;
+  const h = m?.kind === "macro" ? m.inputs.historical : undefined;
+  if (!m || !h) return null;
+  const list = Object.values(h.assets ?? {});
+  const a = (asset ? list.find((x) => x.asset === asset) : undefined) ?? list[0];
+  const fomc = /\bFed\b|FOMC/i.test(m.question ?? "") || /FOMC/.test(h.why ?? "");
+  const days = (h.why ?? "").match(/On (\d+) (scheduled FOMC|CPI) days since (\d{4})/);
+  const s30 = a?.slopes?.find((s) => s.window === "r30m");
+  const s2h = a?.slopes?.find((s) => s.window === "r2h");
+  const n = days ? `${days[1]} ${fomc ? "FOMC" : "CPI"} days since ${days[3]}` : s30 ? `${s30.n} ${fomc ? "FOMC" : "CPI"} days` : "";
+  const ts = s30 ? `30-min t ${tTxt(s30.tRobust)}${a?.deltaBand || !s2h ? "" : `, 2-h t ${tTxt(s2h.tRobust)}`}` : "";
+  const basis = [a?.asset, n, ts].filter(Boolean).join(" · ");
+  const long = h.verdict && h.verdict.startsWith("Model:") ? `${h.verdict}${h.why ? ` ${h.why}` : ""}` : (h.why ?? h.verdict ?? "");
+  if (a && a.deltaBand && typeof a.delta === "number") {
+    const reliable = (a.label ?? h.label) === "impact";
+    const value = `${sPct(a.delta)} YES vs NO (95% band ${sPct(a.deltaBand.lo, 1)} to ${sPct(a.deltaBand.hi, 1)})${reliable ? "" : ", weak"}`;
+    return { short: `${a.asset} ${value}`, value, basis, long, reliable };
+  }
+  return { short: "No measurable impact", value: "No measurable impact", basis, long, reliable: false };
 }

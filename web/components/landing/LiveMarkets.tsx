@@ -4,7 +4,7 @@ import Link from "next/link";
 import { SplitBar } from "@/components/ui/SplitBar";
 import { LandingSection } from "./Section";
 import { useData } from "@/components/data/DataProvider";
-import { Num, OddsBar, Skeleton, Term, EmptyState, ButtonLink } from "@/components/ui/primitives";
+import { Num, Skeleton, Term, EmptyState, ButtonLink } from "@/components/ui/primitives";
 import { compactUsd, odds, pp, shortCountdown, signedPct, usd } from "@/lib/format";
 import { ASSETS } from "@/lib/data/types";
 import type { EventView, MarketView } from "@/lib/data/derive";
@@ -12,7 +12,7 @@ import { closeLead, impactText } from "@/lib/copy";
 import { HOUSE_MM } from "@/lib/site";
 import { Sparkline, useDaySeries } from "./Spark";
 import { WhyPrice, useModel } from "./WhyPrice";
-import { asModel, impactPair, showPerpOdds } from "@/lib/modelView";
+import { asModel, impactPair, macroVerdict, showPerpOdds } from "@/lib/modelView";
 import { swapCloseTs, closedOddsNote } from "@/lib/apiOdds";
 
 const fmtPrice = (v: number) => usd(v);
@@ -69,7 +69,10 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
   const pModel = model && model.eventId === v.event.id ? model.outputs.pFair : null;
   const swapsOpen = !now || now < swapCloseTs(v.event);
   const closedNote = closedOddsNote(v.pAmm, pModel, swapsOpen);
-  const modelImp = pair.model && m ? `${signedPct(pair.model.pct, 2)}` : null;
+  const modelImp = pair.model && m && Math.abs(pair.model.pct) >= 0.0005 ? `${signedPct(pair.model.pct, 2)}` : null;
+  const verdict = v.event.kind === "manual" ? macroVerdict(model, m?.symbol) : null;
+  // after the swap cut-off the pool is frozen: lead with the model's odds, as the trade page and the API do
+  const p = !swapsOpen && pModel !== null ? pModel : v.pAmm;
   return (
     <li className="border-t border-line">
       <div className="relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-3 py-4 md:-mx-3 md:rounded-[8px] md:px-3 md:transition-colors md:hover:bg-raised/50">
@@ -83,14 +86,14 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
         </div>
         <div className="w-[148px] sm:w-[220px]">
           <SplitBar
-            p={v.pAmm}
+            p={p}
             height={34}
-            label={`YES ${odds(v.pAmm)}, NO ${odds(v.pAmm != null ? 1 - v.pAmm : null)}`}
-            yes={(n) => <span className="num text-xs font-semibold text-yes-ink">{n ? odds(v.pAmm) : `YES ${odds(v.pAmm)}`}</span>}
-            no={(n) => <span className="num ml-auto text-xs font-semibold text-no-ink">{n ? odds(v.pAmm != null ? 1 - v.pAmm : null) : `NO ${odds(v.pAmm != null ? 1 - v.pAmm : null)}`}</span>}
+            label={`YES ${odds(p)}, NO ${odds(p != null ? 1 - p : null)}${p !== v.pAmm ? ", model odds after the pool closed" : ""}`}
+            yes={(n) => <span className="num text-xs font-semibold text-yes-ink">{n ? odds(p) : `YES ${odds(p)}`}</span>}
+            no={(n) => <span className="num ml-auto text-xs font-semibold text-no-ink">{n ? odds(p != null ? 1 - p : null) : `NO ${odds(p != null ? 1 - p : null)}`}</span>}
           />
-          {m && Math.abs(m.impactPct) >= 0.0005 && (
-            <div className="num mt-1.5 flex justify-between text-[11px] text-ink-3">
+          {m && imp && (
+            <div className="num mt-1.5 flex justify-between text-xs text-ink-3">
               <span>{usd(m.cYes)}</span>
               <span>{m.symbol} in each world</span>
               <span>{usd(m.cNo)}</span>
@@ -99,19 +102,29 @@ function EventRow({ v, now }: { v: EventView; now: number }) {
         </div>
         <div className="col-span-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-ink-3">
           {closedNote && <span className="text-ink-2">{closedNote}</span>}
-          {modelImp ? (
-            <span>
-              Impact on {m?.symbol}: model <span className="num text-ink-2">{modelImp}</span>, traded{" "}
-              <span className="num text-ink-2">{pair.traded ? signedPct(pair.traded.pct, 2) : "not priced yet"}</span>
+          {verdict ? (
+            <span title={verdict.long}>
+              Impact on {m?.symbol}, from the event study: <span className="num text-ink-2">{verdict.short}</span>
             </span>
-          ) : (
+          ) : modelImp ? (
             <span>
-              Impact <span className="num text-ink-2">{imp ?? "not priced yet"}</span>
+              Impact on {m?.symbol}: model <span className="num text-ink-2">{modelImp}</span>
+              {pair.traded ? (
+                <>
+                  , traded <span className="num text-ink-2">{signedPct(pair.traded.pct, 2)}</span>
+                </>
+              ) : (
+                ", traded once both worlds trade"
+              )}
             </span>
-          )}
+          ) : imp ? (
+            <span>
+              Impact <span className="num text-ink-2">{imp}</span>
+            </span>
+          ) : null}
           {perp != null && showPerpOdds(gap) && (
             <span>
-              Odds from perps <span className="num text-ink-2">{`${odds(perp)}, gap ${pp(gap, 0)}`}</span>
+              Odds from perps <span className="num text-ink-2">{gap != null && Math.abs(gap) < 0.005 ? `${odds(perp)}, in line with the pool` : `${odds(perp)}, gap ${pp(gap, 0)}`}</span>
             </span>
           )}
           <span className="num">{compactUsd(v.volume)} traded</span>
