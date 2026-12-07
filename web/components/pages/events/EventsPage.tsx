@@ -121,7 +121,7 @@ export function EventsPage() {
       />
 
       {/* Featured */}
-      <section id="featured" data-rail="Featured" aria-labelledby="featured-h" className="mt-10 scroll-mt-24 md:mt-12">
+      <section id="featured" data-rail="Featured" aria-labelledby="featured-h" className="mt-10 md:mt-12">
         <h2 id="featured-h" className="sr-only">
           Featured event
         </h2>
@@ -129,7 +129,7 @@ export function EventsPage() {
         {fed && fed.event.id !== featured?.v.event.id && <FedLine v={fed} now={now} />}
       </section>
 
-      <section id="all-events" data-rail="All events" aria-labelledby="all-events-h" className="mt-16 scroll-mt-24 md:mt-20">
+      <section id="all-events" data-rail="All events" aria-labelledby="all-events-h" className="mt-16 md:mt-20">
       <h2 id="all-events-h" className="display text-xl text-ink md:text-[25px] md:leading-[32px]">
         All events
       </h2>

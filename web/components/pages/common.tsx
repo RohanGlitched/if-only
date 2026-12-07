@@ -79,7 +79,7 @@ export function Section({
   rail?: string;
 }) {
   return (
-    <section id={id} data-rail={rail} aria-labelledby={id ? `${id}-h` : undefined} className={`mt-16 scroll-mt-24 md:mt-24 ${className}`}>
+    <section id={id} data-rail={rail} aria-labelledby={id ? `${id}-h` : undefined} className={`mt-16 md:mt-24 ${className}`}>
       <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="max-w-[640px]">
           <h2 id={id ? `${id}-h` : undefined} className="display text-xl text-ink md:text-[25px] md:leading-[32px]">

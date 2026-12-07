@@ -82,7 +82,7 @@ export function StatsPage() {
       {!snapshot ? (
         <div className="skeleton mt-14 h-[220px] rounded-[12px]" />
       ) : (
-        <section id="overview" data-rail="Overview" aria-labelledby="overview-h" className="scroll-mt-24">
+        <section id="overview" data-rail="Overview" aria-labelledby="overview-h">
           <h2 id="overview-h" className="sr-only">
             Overview
           </h2>

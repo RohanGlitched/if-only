@@ -80,7 +80,7 @@ export function VaultPage() {
       {!v ? (
         <div className="skeleton mt-14 h-[220px] rounded-[12px]" />
       ) : (
-        <section id="overview" data-rail="Overview" aria-labelledby="overview-h" className="scroll-mt-24">
+        <section id="overview" data-rail="Overview" aria-labelledby="overview-h">
           <h2 id="overview-h" className="sr-only">
             Overview
           </h2>
@@ -160,7 +160,7 @@ export function VaultPage() {
       <PreviewNote />
       <p className="mt-3 text-xs text-ink-3">{HOUSE_MM}</p>
 
-      <section id="earn" data-rail="How it earns" aria-labelledby="earn-h" className="mt-20 scroll-mt-24 grid gap-12 md:mt-28 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16">
+      <section id="earn" data-rail="How it earns" aria-labelledby="earn-h" className="mt-20 grid gap-12 md:mt-28 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16">
         <div>
           <h2 id="earn-h" className="display text-[25px] text-ink md:text-[31px]">
             How the vault earns
