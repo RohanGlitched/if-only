@@ -40,11 +40,22 @@ export function impliedFromPremiums(piYes: number, piNo: number): number | null 
 /** Below this spread between the world prices (as a fraction of spot), perp odds are not meaningful. */
 export const MIN_IMPLIED_SPREAD = 0.0005;
 
+/** Below this premium (fraction of spot) a world counts as not priced yet. */
+export const MIN_WORLD_PREMIUM = 0.0002;
+
+/**
+ * Perp-implied P(YES), or null ("thin, not priced yet") unless both worlds carry a meaningful premium
+ * of opposite sign and the result is strictly inside (0, 1). Matches sdk/src/perp.ts.
+ */
 export function impliedFromMarks(spot: number, cYes: number, cNo: number): number | null {
   if (cYes === cNo || spot <= 0) return null;
   if (Math.abs(cYes - cNo) / spot < MIN_IMPLIED_SPREAD) return null;
+  const piYes = cYes / spot - 1;
+  const piNo = cNo / spot - 1;
+  if (Math.abs(piYes) < MIN_WORLD_PREMIUM || Math.abs(piNo) < MIN_WORLD_PREMIUM) return null;
+  if (Math.sign(piYes) === Math.sign(piNo)) return null;
   const p = (spot - cNo) / (cYes - cNo);
-  return p >= 0 && p <= 1 ? p : null;
+  return p > 0 && p < 1 ? p : null;
 }
 
 export interface TradePreview {
