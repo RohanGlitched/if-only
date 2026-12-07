@@ -18,10 +18,10 @@
   --no: #f4b740;
   --up: #34c98e;
   --down: #f2555a;
-  --yes-tint: rgb(107 140 255 / 0.12);
-  --no-tint: rgb(244 183 64 / 0.12);
-  --yes-tint-2: rgb(107 140 255 / 0.16);
-  --no-tint-2: rgb(244 183 64 / 0.16);
+  --yes-tint: rgb(107 140 255 / 0.1);
+  --no-tint: rgb(244 183 64 / 0.08);
+  --yes-tint-2: rgb(107 140 255 / 0.15);
+  --no-tint-2: rgb(244 183 64 / 0.12);
   --focus: #9db3ff;
   --popover-shadow: 0 12px 32px -8px rgb(3 6 20 / 0.6), 0 2px 6px rgb(3 6 20 / 0.35);
   --on-yes: #0c1124;
@@ -294,6 +294,24 @@ input[type="range"].range:focus-visible::-webkit-slider-thumb {
 .hero-in > *:nth-child(4) { animation-delay: 180ms; }
 @keyframes heroIn {
   from { opacity: 0; transform: translateY(6px); }
+}
+
+
+/* Landing: a winning-world position drops into the Reality table */
+.land-in {
+  animation: landIn 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.land-in > td {
+  animation: landTint 1.4s ease-out both;
+}
+@keyframes landIn {
+  0% { transform: translateY(-18px); opacity: 0; }
+  60% { transform: translateY(2px); opacity: 1; }
+  100% { transform: translateY(0); }
+}
+@keyframes landTint {
+  from { background-color: var(--yes-tint-2); }
+  to { background-color: transparent; }
 }
 
 @media (prefers-reduced-motion: reduce) {

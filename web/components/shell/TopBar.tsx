@@ -75,7 +75,9 @@ export function TopBar() {
             <span className="w-[120px] text-left xl:w-[160px]">Search</span>
             <Kbd>⌘K</Kbd>
           </button>
-          <DataBadge className="hidden xl:inline-flex" />
+          <span className="hidden xl:block">
+            <DataBadge />
+          </span>
           <ThemeToggle className="hidden sm:inline-flex" />
           <WalletButton />
           <button
