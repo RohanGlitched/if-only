@@ -18,7 +18,7 @@ import { Positions } from "./Positions";
 import { Kbd, ButtonLink } from "@/components/ui/primitives";
 import { explorerAddr } from "@/components/ui/Toast";
 import { countdown, odds, shortAddr } from "@/lib/format";
-import { phaseOf } from "./common";
+import { phaseOf, useLeadOdds } from "./common";
 import { bestMarketIdx } from "@/lib/eventText";
 
 export function Terminal({ eventId }: { eventId: number }) {
@@ -88,6 +88,7 @@ export function Terminal({ eventId }: { eventId: number }) {
   const mi = view ? Math.min(marketIdx, Math.max(0, view.markets.length - 1)) : 0;
 
   const phase = view ? phaseOf(view.event, now) : "open";
+  const lead = useLeadOdds(view);
   const ticketProps = view
     ? {
         view,
@@ -210,7 +211,7 @@ export function Terminal({ eventId }: { eventId: number }) {
                     className={`flex h-12 items-center justify-between rounded-[10px] px-4 text-sm font-medium ${w === 0 ? "bg-yes text-[color:var(--on-yes)]" : "bg-no text-[color:var(--on-no)]"}`}
                   >
                     <span>Trade if {w === 0 ? "YES" : "NO"}</span>
-                    <span className="num opacity-80">{odds(w === 0 ? view.pAmm : view.pAmm != null ? 1 - view.pAmm : null)}</span>
+                    <span className="num opacity-80">{odds(w === 0 ? lead?.lead : lead?.lead != null ? 1 - lead.lead : null)}</span>
                   </button>
                 ))}
               </div>

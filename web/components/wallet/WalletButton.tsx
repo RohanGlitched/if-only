@@ -9,6 +9,7 @@ import { Button, Spinner } from "@/components/ui/primitives";
 import { explorerAddr } from "@/components/ui/Toast";
 import { shortAddr, usd } from "@/lib/format";
 import { useData } from "@/components/data/DataProvider";
+import { useTotalValue } from "./useTotalValue";
 
 const KNOWN = [
   { name: "Solflare", url: "https://solflare.com/download", logo: "/wallets/solflare.svg", note: "Browser extension and mobile app" },
@@ -18,10 +19,14 @@ const KNOWN = [
 
 const MWA_NAME = "Mobile Wallet Adapter";
 
+/** The brand domain: wallet deep links always open it, whichever host served this page. */
+const BRAND_ORIGIN = "https://ifonlymarkets.xyz";
+
 /** Opens this page inside the wallet's in-app browser, where Wallet Standard signing works. */
 function browseLink(wallet: string): string | null {
-  const here = encodeURIComponent(window.location.href);
-  const ref = encodeURIComponent(window.location.origin);
+  const origin = BRAND_ORIGIN;
+  const here = encodeURIComponent(`${origin}${window.location.pathname}${window.location.search}${window.location.hash}`);
+  const ref = encodeURIComponent(origin);
   if (wallet === "Solflare") return `https://solflare.com/ul/v1/browse/${here}?ref=${ref}`;
   if (wallet === "Phantom") return `https://phantom.app/ul/browse/${here}?ref=${ref}`;
   return null;
@@ -39,16 +44,17 @@ export function WalletButton({ compact = false }: { compact?: boolean }) {
   const [menu, setMenu] = useState(false);
   const acct = useActiveAccount();
   const { usdc, loading } = useUserState();
+  const value = useTotalValue();
   const { run } = useTrader();
 
   // Fund the first screen: a wallet that arrives empty gets practice USDC once per session.
   useEffect(() => {
-    if (!acct.address || loading || usdc > 0) return;
+    if (!acct.address || loading || usdc > 0 || value.total > 1) return;
     const key = `ifonly.funded.${acct.address}`;
     if (sessionStorage.getItem(key)) return;
     sessionStorage.setItem(key, "1");
     run({ kind: "faucet" }, { pending: "Sending 1,000 practice USDC…", done: "Your wallet has 1,000 practice USDC" });
-  }, [acct.address, loading, usdc, run]);
+  }, [acct.address, loading, usdc, value.total, run]);
 
   useEffect(() => {
     const o = () => setOpen(true);
@@ -74,6 +80,7 @@ export function WalletButton({ compact = false }: { compact?: boolean }) {
         onClick={() => setMenu((m) => !m)}
         aria-expanded={menu}
         aria-haspopup="menu"
+        title={loading ? undefined : `Total value ${usd(value.total, 2)}: USDC ${usd(value.usdc, 2)}${value.inEvents > 0.005 ? `, in events ${usd(value.inEvents, 2)}` : ""}${value.inReality > 0.005 ? `, in Reality ${usd(value.inReality, 2)}` : ""}`}
         className="flex h-9 items-center gap-2 rounded-[10px] border border-line bg-surface pr-3 pl-1.5 text-sm hover:border-line-2"
       >
         <AccountAvatar kind={acct.kind} icon={acct.icon} />
@@ -81,7 +88,9 @@ export function WalletButton({ compact = false }: { compact?: boolean }) {
           (loading ? (
             <span className="skeleton block h-4 w-14" aria-label="Loading balance" />
           ) : (
-            <span className="num text-ink">{usd(usdc, 2)}</span>
+            <span className="num text-ink" aria-label={`Total value ${usd(value.total, 2)}`}>
+              {usd(value.total, 2)}
+            </span>
           ))}
         <span className="num text-ink-2 max-sm:hidden">{shortAddr(acct.address)}</span>
       </button>
@@ -110,7 +119,8 @@ function AccountMenu({ onClose, onSwitch }: { onClose: () => void; onSwitch: () 
   const acct = useActiveAccount();
   const practice = usePractice();
   const { run, busy } = useTrader();
-  const { usdc, loading } = useUserState();
+  const { loading } = useUserState();
+  const value = useTotalValue();
   const { mode } = useData();
   const ref = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -148,9 +158,27 @@ function AccountMenu({ onClose, onSwitch }: { onClose: () => void; onSwitch: () 
           </button>
         </div>
         <div className="mt-3 flex items-baseline justify-between">
-          <span className="text-xs text-ink-2">Practice USDC</span>
-          {loading ? <span className="skeleton block h-5 w-20" /> : <span className="num text-base font-semibold text-ink">{usd(usdc, 2)}</span>}
+          <span className="text-xs text-ink-2">Total value</span>
+          {loading ? <span className="skeleton block h-5 w-20" /> : <span className="num text-base font-semibold text-ink">{usd(value.total, 2)}</span>}
         </div>
+        {!loading && (
+          <dl className="num mt-1.5 flex flex-col gap-0.5 text-xs">
+            <div className="flex justify-between">
+              <dt className="text-ink-2">Practice USDC</dt>
+              <dd className="text-ink">{usd(value.usdc, 2)}</dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-ink-2">In events, at today&apos;s odds</dt>
+              <dd className="text-ink">{usd(value.inEvents, 2)}</dd>
+            </div>
+            {value.inReality > 0.005 && (
+              <div className="flex justify-between">
+                <dt className="text-ink-2">In Reality</dt>
+                <dd className="text-ink">{usd(value.inReality, 2)}</dd>
+              </div>
+            )}
+          </dl>
+        )}
       </div>
       <div className="h-px bg-line" />
       <div className="flex flex-col py-1">

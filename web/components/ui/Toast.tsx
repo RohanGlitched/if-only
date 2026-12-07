@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 
 export type ToastTone = "info" | "success" | "error" | "pending";
 
@@ -75,14 +76,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(() => ({ toast, update, dismiss }), [toast, update, dismiss]);
+  const terminal = (usePathname() ?? "").startsWith("/trade");
 
   return (
     <Ctx.Provider value={value}>
       {children}
-      {/* Phones: at the top, clear of the trade bar and the ticket sheet. Desktop: bottom left. */}
+      {/* Phones: at the top, clear of the trade bar and the ticket sheet. Desktop: bottom right; in the terminal, left of the ticket and above the status line, never over the event rail. */}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-3 top-[max(8px,env(safe-area-inset-top))] z-[70] flex flex-col items-stretch gap-2 lg:inset-x-auto lg:top-auto lg:bottom-5 lg:left-5 lg:w-[360px] lg:items-start"
+        className={`pointer-events-none fixed inset-x-3 top-[max(8px,env(safe-area-inset-top))] z-[70] flex flex-col items-stretch gap-2 lg:inset-x-auto lg:top-auto lg:w-[360px] lg:items-end ${
+          terminal ? "lg:right-[calc(max(0px,_(100vw_-_1520px)_/_2)_+_356px)] lg:bottom-12 2xl:right-[calc(max(0px,_(100vw_-_1520px)_/_2)_+_384px)]" : "lg:right-5 lg:bottom-5"
+        }`}
       >
         {items.map((t, i) => (
           <div

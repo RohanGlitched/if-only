@@ -2,7 +2,7 @@
 
 /** Small pieces shared by the terminal: times, trading phase, perp-implied odds, the fair-value model and resolution facts. */
 import { useEffect, useState } from "react";
-import type { EventView, MarketView } from "@/lib/data/derive";
+import type { EventView } from "@/lib/data/derive";
 import type { EventAccount } from "@/lib/data/types";
 import { Term } from "@/components/ui/primitives";
 import { useData } from "@/components/data/DataProvider";
@@ -15,6 +15,11 @@ const ZONE = (() => {
     return "";
   }
 })();
+
+/** The viewer's zone, e.g. "GMT+5:30", or "local time" when the browser does not say. */
+export function localZone(): string {
+  return ZONE || "local time";
+}
 
 export function localTime(ts: number, withDate = true): string {
   const d = new Date(ts * 1000);
@@ -40,61 +45,59 @@ export function When({ ts, withDate = true, className = "" }: { ts: number; with
   );
 }
 
-export type Phase = "open" | "closed" | "resolved";
-
-/** open: tradable; closed: past close_ts, waiting to resolve; resolved: resolved or landed. Reality is always open. */
-export function phaseOf(ev: EventAccount, now: number): Phase {
-  if (ev.kind === "reality") return "open";
-  if (ev.status !== "open") return "resolved";
-  return now >= ev.closeTs ? "closed" : "open";
+/** "05:30 GMT+5:30 on Dec 14": a local time for prose, with the date. */
+export function localAt(ts: number): string {
+  const d = new Date(ts * 1000);
+  const time = d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const date = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `${time}${ZONE ? ` ${ZONE}` : ""} on ${date}`;
 }
 
-/** When odds swaps stop (program v2): close_ts, and for oracle events also the last quarter of the pool's life (1 min to 2 h). */
-export function swapCutoff(ev: EventAccount): number {
-  if (ev.kind !== "oracle" || !ev.pool) return ev.closeTs;
-  const life = Math.max(0, ev.resolveTs - ev.pool.t0);
-  const lead = Math.min(7200, Math.max(60, Math.floor(life / 4)));
-  return Math.min(ev.closeTs, ev.resolveTs - lead);
+const UTC_AT = /\s(at|by) (\d{1,2}):(\d{2}) UTC(?: on [^?.]+)?/;
+
+/**
+ * An event question with its UTC resolution time shown in the viewer's zone (exact UTC on hover), so a screen
+ * never mixes UTC and local times. The rest of the wording is the event's own. Only rewrites a time that matches
+ * the event's resolution time.
+ */
+export function QuestionText({ question, resolveTs }: { question: string; resolveTs: number }) {
+  const m = question.match(UTC_AT);
+  if (!m || m.index === undefined) return <>{question}</>;
+  const d = new Date(resolveTs * 1000);
+  if (d.getUTCHours() !== Number(m[2]) || d.getUTCMinutes() !== Number(m[3])) return <>{question}</>;
+  return (
+    <>
+      {question.slice(0, m.index)} {m[1]}{" "}
+      <Term tip={utcTimeFull(resolveTs)} className="decoration-transparent">
+        <time dateTime={d.toISOString()}>{localAt(resolveTs)}</time>
+      </Term>
+      {question.slice(m.index + m[0].length)}
+    </>
+  );
 }
 
-/** Perp-implied odds are shown only with real two-sided skew: each world ≥ $250 of skew, opposite premia at least 0.15% apart. */
-export const PERP_MIN_SKEW_USD = 250;
-export const PERP_MIN_SPREAD = 0.0015;
-
-export function perpOdds(ev: EventAccount, view: EventView, mIdx = 0): { p: number | null; thin: boolean } {
-  const m: MarketView | undefined = view.markets[mIdx];
-  const mk = ev.markets[mIdx];
-  if (!m || !mk || ev.kind === "reality") return { p: null, thin: true };
-  const [a, b] = [m.worlds[0].premium, m.worlds[1].premium];
-  const skewUsd = [Math.abs(mk.worlds[0].skew) * m.spot, Math.abs(mk.worlds[1].skew) * m.spot];
-  const thick = skewUsd[0] >= PERP_MIN_SKEW_USD && skewUsd[1] >= PERP_MIN_SKEW_USD && a > 0 !== b > 0 && Math.abs(a - b) >= PERP_MIN_SPREAD;
-  const p = m.pPerp;
-  if (!thick || p == null || !(p > 0 && p < 1)) return { p: null, thin: true };
-  return { p, thin: false };
+/** The same question as plain text, for places that cannot hold a tooltip. */
+export function questionText(question: string, resolveTs: number): string {
+  const m = question.match(UTC_AT);
+  if (!m || m.index === undefined) return question;
+  const d = new Date(resolveTs * 1000);
+  if (d.getUTCHours() !== Number(m[2]) || d.getUTCMinutes() !== Number(m[3])) return question;
+  return `${question.slice(0, m.index)} ${m[1]} ${localAt(resolveTs)}${question.slice(m.index + m[0].length)}`;
 }
 
-/** The keeper's fair-value model for an event (iff_model); null when there is none. */
-export interface ModelDoc {
-  eventId: number;
-  kind: "oracle" | "macro";
-  model: string;
-  status: string;
-  updatedAt: number;
-  inputs: {
-    spot: Record<string, number>;
-    spotSource: string;
-    timeLeftS: number;
-    condition?: { asset: string; cmp: string; threshold: number; d2: number; sigmaSqrtT: number };
-    vol?: { window: string; annualised: Record<string, number>; corr: Record<string, number>; source: string };
-    reference?: { pYes: number; venues?: { venue: string; page?: string; question?: string; pYes: number }[] };
-    historical?: unknown;
-  };
-  outputs: {
-    pFair: number;
-    markets: { m: number; asset: string; spot: number; cYes: number; cNo: number; impactUsd: number; vol: number | null; rho: number | null; expectedMove?: { yes: number; no: number; delta: number } }[];
-  };
-  live?: { pAmm: number; gapPts: number; pPerp: number | null };
-}
+export {
+  phaseOf,
+  swapCutoff,
+  perpOdds,
+  trustedPerpOdds,
+  oddsReading,
+  impactReading,
+  PERP_MIN_SKEW_USD,
+  PERP_MIN_SPREAD,
+  PERP_MAX_GAP,
+} from "@/lib/data/trading";
+export type { Phase, OddsReading, ImpactReading, ModelDoc } from "@/lib/data/trading";
+import { oddsReading, type ModelDoc, type OddsReading } from "@/lib/data/trading";
 
 const modelCache = new Map<number, { at: number; doc: ModelDoc | null }>();
 
@@ -155,4 +158,11 @@ export function useResolution(ev: EventAccount): Resolution | null {
     };
   }, [ev.id, resolved, mode]);
   return resolved ? res : null;
+}
+
+/** The odds to show on buttons and chips: the pool while it trades, the model once swaps have stopped. */
+export function useLeadOdds(view: EventView | null): OddsReading | null {
+  const { now } = useData();
+  const model = useModel(view && view.event.kind !== "reality" && view.event.status === "open" ? view.event.id : null);
+  return view ? oddsReading(view, model, now) : null;
 }

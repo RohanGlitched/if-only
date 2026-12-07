@@ -9,12 +9,14 @@ import { useTrader, useUserState } from "@/lib/tx/useTrader";
 import { Button, EmptyState } from "@/components/ui/primitives";
 import { mockActivity } from "@/lib/data/mock";
 import { httpIndexer, type ActivityRow } from "@/lib/data/indexer";
-import { ago, qty, signedUsd, usd, shortAddr } from "@/lib/format";
+import { qty, signedUsd, usd, shortAddr } from "@/lib/format";
 import { explorerTx } from "@/components/ui/Toast";
 import { HideBotsToggle, useBots, useHideBots, Who } from "@/components/data/Bots";
 import { activityLabel } from "@/lib/eventText";
 import type { ProgramEvent } from "@/lib/tx/events";
-import { phaseOf } from "./common";
+import { localTime, localZone, phaseOf, utcTimeFull } from "./common";
+import { closeQuote } from "@/lib/data/trading";
+import { Term } from "@/components/ui/primitives";
 
 /** "Realized P&L +$0.26, fee $0.15, net +$0.11" from the close's Traded event. */
 export function closeSummary(evs: ProgramEvent[]): string | null {
@@ -37,6 +39,9 @@ interface Row {
   mark: number;
   pnl: number;
   liq: number | null;
+  /** what closing it now pays: P&L at the exit fill (price impact included) minus the taker fee */
+  closeNet: number;
+  exit: number;
 }
 
 function rowsFor(acct: WorldAccount | null, view: EventView | null, w: World): Row[] {
@@ -62,7 +67,20 @@ function rowsFor(acct: WorldAccount | null, view: EventView | null, w: World): R
     let liq: number | null = null;
     if (p.size > 0 && k < 1) liq = (p.size * p.entry - other + otherReq) / (p.size * (1 - k));
     else if (p.size < 0) liq = (other - otherReq - p.size * p.entry) / (-p.size * (1 + k));
-    rows.push({ key: `${w}-${i}`, world: w, marketIdx: i, symbol: m.symbol, size: p.size, entry: p.entry, mark, pnl: p.size * (mark - p.entry), liq: liq && liq > 0 ? liq : null });
+    const cq = closeQuote(p.size, p.entry, m.spot, mk.worlds[w].skew, mk.skewScale);
+    rows.push({
+      key: `${w}-${i}`,
+      world: w,
+      marketIdx: i,
+      symbol: m.symbol,
+      size: p.size,
+      entry: p.entry,
+      mark,
+      pnl: p.size * (mark - p.entry),
+      liq: liq && liq > 0 ? liq : null,
+      exit: cq.exit,
+      closeNet: cq.net,
+    });
   }
   return rows;
 }
@@ -110,6 +128,22 @@ export function Positions({ view }: { view: EventView }) {
         { id: "activity", label: "Activity" },
       ];
 
+  // On touch screens a close takes two taps: the first shows what it pays, the second sends it.
+  const [armed, setArmed] = useState<string | null>(null);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(null), 5000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+  const tapClose = (r: Row, evId: number) => {
+    if (coarse && armed !== r.key) {
+      setArmed(r.key);
+      return;
+    }
+    setArmed(null);
+    close(r, evId);
+  };
   const close = (r: Row, evId: number) =>
     run(
       { kind: "trade", eventId: evId, world: r.world, marketIdx: r.marketIdx, size: -r.size, maxSlippageBps: 100 },
@@ -144,7 +178,7 @@ export function Positions({ view }: { view: EventView }) {
       </div>
 
       {tab === "activity" ? (
-        <Activity eventId={ev.id} mode={mode} />
+        <Activity eventId={ev.id} mode={mode} symbols={view.markets.map((m) => m.symbol)} />
       ) : !account.address ? (
         <EmptyState
           title="Connect to see your positions"
@@ -176,9 +210,16 @@ export function Positions({ view }: { view: EventView }) {
                   <span className={r.size > 0 ? "text-up" : "text-down"}>{r.size > 0 ? "Long" : "Short"}</span> {qty(Math.abs(r.size), 4)} {r.symbol}
                   {tab !== "landed" && <span className="ml-1.5 text-xs text-ink-3">{r.world === 0 ? "if YES" : "if NO"}</span>}
                 </span>
-                <span className={`text-sm font-medium ${r.pnl >= 0 ? "text-up" : "text-down"}`}>{signedUsd(r.pnl, 2)}</span>
+                <span className="text-right">
+                  <span className={`block text-sm font-medium ${r.closeNet >= 0 ? "text-up" : "text-down"}`}>{signedUsd(r.closeNet, 2)}</span>
+                  <span className="block text-xs text-ink-3">if you close now</span>
+                </span>
               </div>
-              <div className="mt-1.5 grid grid-cols-3 gap-2 text-xs">
+              <div className="mt-1.5 grid grid-cols-4 gap-2 text-xs">
+                <span className="min-w-0">
+                  <span className="block text-ink-3">Mark P&amp;L</span>
+                  <span className={`block truncate ${r.pnl >= 0 ? "text-up" : "text-down"}`}>{signedUsd(r.pnl, 2)}</span>
+                </span>
                 <span className="min-w-0">
                   <span className="block text-ink-3">Entry</span>
                   <span className="block truncate text-ink">{usd(r.entry)}</span>
@@ -196,17 +237,19 @@ export function Positions({ view }: { view: EventView }) {
                 <button
                   type="button"
                   disabled={busy === "trade"}
-                  onClick={() => close(r, rowEvent)}
-                  className="mt-2.5 h-10 w-full rounded-[10px] border border-line text-sm text-ink hover:border-line-2 disabled:opacity-50"
+                  onClick={() => tapClose(r, rowEvent)}
+                  className={`mt-2.5 h-10 w-full rounded-[10px] border text-sm transition-colors disabled:opacity-50 ${
+                    armed === r.key ? "border-ink bg-ink text-bg" : "border-line text-ink hover:border-line-2"
+                  }`}
                 >
-                  Close {r.size > 0 ? "long" : "short"}
+                  {armed === r.key ? `Close for ${signedUsd(r.closeNet, 2)} net? Tap again` : `Close ${r.size > 0 ? "long" : "short"}`}
                 </button>
               )}
             </li>
           ))}
         </ul>
         <div className="overflow-x-auto max-sm:hidden">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="w-full min-w-[720px] text-sm">
             <thead>
               <tr className="text-left text-xs text-ink-2">
                 <th className="px-4 py-2.5 font-normal">Market</th>
@@ -214,7 +257,12 @@ export function Positions({ view }: { view: EventView }) {
                 <th className="px-4 py-2.5 text-right font-normal">Size</th>
                 <th className="px-4 py-2.5 text-right font-normal">Entry</th>
                 <th className="px-4 py-2.5 text-right font-normal">Mark</th>
-                <th className="px-4 py-2.5 text-right font-normal">P&amp;L</th>
+                <th className="px-4 py-2.5 text-right font-normal">
+                  <Term tip="Profit or loss at this world's mark price, before the price impact and fee of closing.">Mark P&amp;L</Term>
+                </th>
+                <th className="px-4 py-2.5 text-right font-normal">
+                  <Term tip="What closing the whole position now pays: P&L at the price you would close at (its price impact included) minus the 0.06% fee. This is what the close toast will show.">If you close now</Term>
+                </th>
                 <th className="px-4 py-2.5 text-right font-normal">Liq. price</th>
                 <th className="px-4 py-2.5" />
               </tr>
@@ -231,16 +279,21 @@ export function Positions({ view }: { view: EventView }) {
                   <td className="px-4 py-3 text-right text-ink">{usd(r.entry)}</td>
                   <td className="px-4 py-3 text-right text-ink">{usd(r.mark)}</td>
                   <td className={`px-4 py-3 text-right ${r.pnl >= 0 ? "text-up" : "text-down"}`}>{signedUsd(r.pnl, 2)}</td>
+                  <td className={`px-4 py-3 text-right font-medium ${r.closeNet >= 0 ? "text-up" : "text-down"}`} title={`Closes at about ${usd(r.exit)}`}>
+                    {signedUsd(r.closeNet, 2)}
+                  </td>
                   <td className="px-4 py-3 text-right text-ink-2">{r.liq ? usd(r.liq) : "—"}</td>
                   <td className="px-4 py-3 text-right">
                     {canClose && (
                       <button
                         type="button"
                         disabled={busy === "trade"}
-                        onClick={() => close(r, rowEvent)}
-                        className="rounded-[8px] border border-line px-2.5 py-1 text-xs text-ink-2 hover:border-line-2 hover:text-ink disabled:opacity-50"
+                        onClick={() => tapClose(r, rowEvent)}
+                        className={`rounded-[8px] border px-2.5 py-1 text-xs whitespace-nowrap transition-colors disabled:opacity-50 ${
+                          armed === r.key ? "border-ink bg-ink text-bg" : "border-line text-ink-2 hover:border-line-2 hover:text-ink"
+                        }`}
                       >
-                        Close
+                        {armed === r.key ? "Tap again to close" : "Close"}
                       </button>
                     )}
                   </td>
@@ -260,7 +313,7 @@ export function Positions({ view }: { view: EventView }) {
   );
 }
 
-function Activity({ eventId, mode }: { eventId: number; mode: "mock" | "chain" }) {
+function Activity({ eventId, mode, symbols }: { eventId: number; mode: "mock" | "chain"; symbols: string[] }) {
   const { now } = useData();
   const { account } = useTrader();
   const owner = account.address;
@@ -292,7 +345,9 @@ function Activity({ eventId, mode }: { eventId: number; mode: "mock" | "chain" }
   const botCount = useMemo(() => (rows ?? []).filter((r) => bots.has(r.owner)).length, [rows, bots]);
   const bar = (
     <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
-      <span className="text-xs text-ink-3 max-sm:hidden">{bots.size ? "Bots run by If Only are tagged." : "Newest first."}</span>
+      <span className="text-xs text-ink-3 max-sm:hidden">
+        {bots.size ? "Bots run by If Only are tagged. " : "Newest first. "}Times are {localZone()}.
+      </span>
       <span className="flex items-center gap-2">
         {owner && (
           <button
@@ -332,12 +387,17 @@ function Activity({ eventId, mode }: { eventId: number; mode: "mock" | "chain" }
           {shown.map((r) => {
             const dotWorld = r.kind === "swap" && r.world !== null ? (r.world === 0 ? 1 : 0) : r.world;
             return (
-              <li key={r.sig + r.t + r.kind} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 sm:grid-cols-[64px_minmax(0,1fr)_minmax(0,170px)_auto_auto]">
-                <span className="text-xs text-ink-3 max-sm:hidden">{ago(now - r.t)}</span>
+              <li key={r.sig + r.t + r.kind} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 sm:grid-cols-[52px_minmax(0,1fr)_minmax(0,150px)_auto_auto]">
+                <time dateTime={new Date(r.t * 1000).toISOString()} title={utcTimeFull(r.t)} className="text-xs text-ink-3 max-sm:hidden">
+                  {localTime(r.t, now - r.t > 20 * 3600).replace(/ GMT.*$| [A-Z]{2,5}$/, "")}
+                </time>
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="flex min-w-0 items-center gap-2 text-ink">
                     {dotWorld !== null && <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotWorld === 0 ? "bg-yes" : "bg-no"}`} />}
-                    <span className="truncate">{activityLabel(r, eventId !== 0)}</span>
+                    <span className="truncate">{activityLabel(r, eventId !== 0, r.marketIdx !== null ? symbols[r.marketIdx] : undefined)}</span>
+                    {r.kind === "trade" && r.pnl !== null && (
+                      <span className={`shrink-0 text-xs ${r.pnl - r.fee >= 0 ? "text-up" : "text-down"}`}>{signedUsd(r.pnl - r.fee, 2)} net</span>
+                    )}
                   </span>
                   <Who address={r.owner} bots={bots} className="text-xs sm:hidden" />
                 </span>

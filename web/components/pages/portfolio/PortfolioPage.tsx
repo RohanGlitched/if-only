@@ -9,9 +9,11 @@ import { deriveAccount, type AccountView, type EventView } from "@/lib/data/deri
 import type { World, WorldAccount } from "@/lib/data/types";
 import { Button, ButtonLink, EmptyState, OddsBar, Term } from "@/components/ui/primitives";
 import { explorerTx } from "@/components/ui/Toast";
-import { ago, odds, qty, shortAddr, shortCountdown, signedUsd, usd } from "@/lib/format";
+import { odds, qty, shortAddr, shortCountdown, signedUsd, usd } from "@/lib/format";
 import { Figures, PageHeader, PageShell, PnlText, PreviewNote, Section, SideTag, TableSkeleton, useIndexed } from "../common";
 import { mergeRows } from "@/components/trade/Positions";
+import { localTime, localZone, utcTimeFull } from "@/components/trade/common";
+import { tradeWords } from "@/lib/eventText";
 
 const MM = 0.05;
 
@@ -186,7 +188,7 @@ export function PortfolioPage() {
         <RealityBlock r={reality} loading={loading} />
       </Section>
 
-      <Section id="activity" title="Activity" lede="Your trades, splits, swaps and landings, newest first.">
+      <Section id="activity" title="Activity" lede={`Your trades, splits, swaps and landings, newest first. Times are ${localZone()}.`}>
         <Activity owner={acct.address} mode={mode} />
       </Section>
     </PageShell>
@@ -365,7 +367,7 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 function Activity({ owner, mode }: { owner: string; mode: string }) {
-  const { views } = useData();
+  const { views, now } = useData();
   // The indexer's rows, plus the wallet's own recent transactions read from RPC for anything it has not caught up on.
   const { data, error } = useIndexed(
     (ix) =>
@@ -403,21 +405,34 @@ function Activity({ owner, mode }: { owner: string; mode: string }) {
   return (
     <ul className="overflow-hidden rounded-[14px] border border-line bg-surface">
       {rows.map((r) => {
-        const q = views.find((v) => v.event.id === r.eventId)?.event.question ?? `Event ${r.eventId}`;
+        const v = views.find((x) => x.event.id === r.eventId);
+        const q = v?.event.question ?? `Event ${r.eventId}`;
+        const sym = r.marketIdx !== null ? v?.markets[r.marketIdx]?.symbol : undefined;
+        const t = r.kind === "trade" ? tradeWords(r) : null;
         return (
           <li key={`${r.sig}:${r.kind}:${r.world}:${r.marketIdx}`} className="grid grid-cols-[1fr_auto] gap-4 border-b border-line px-5 py-3.5 last:border-b-0 md:px-6">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-sm text-ink">
                 {r.world !== null && <span className={`h-2 w-2 rounded-full ${r.world === 0 ? "bg-yes" : "bg-no"}`} aria-hidden="true" />}
-                {KIND_LABEL[r.kind] ?? r.kind}
-                {r.kind === "trade" && <SideTag size={r.size} />}
+                {t ? (
+                  <span className="num">
+                    <span className={t.closes ? "text-ink" : t.long ? "text-up" : "text-down"}>{t.verb}</span> {qty(Math.abs(r.size), Math.abs(r.size) >= 1 ? 2 : 4)}
+                    {sym ? ` ${sym}` : ""}
+                    {r.world !== null && r.eventId !== 0 ? <span className="text-ink-2"> in {r.world === 0 ? "YES" : "NO"} world</span> : null}
+                  </span>
+                ) : (
+                  (KIND_LABEL[r.kind] ?? r.kind)
+                )}
+                {t?.closes && r.pnl !== null && (
+                  <span className={`num text-xs ${r.pnl - r.fee >= 0 ? "text-up" : "text-down"}`}>{signedUsd(r.pnl - r.fee, 2)} net</span>
+                )}
               </div>
               <div className="mt-0.5 truncate text-xs text-ink-3">{q}</div>
             </div>
             <div className="num text-right text-sm">
               <div className="text-ink">{usd(r.notional, 2)}</div>
-              <a href={explorerTx(r.sig)} target="_blank" rel="noreferrer" className="text-xs text-ink-3 hover:text-ink-2">
-                {ago(Math.floor(Date.now() / 1000) - r.t)}
+              <a href={explorerTx(r.sig)} target="_blank" rel="noreferrer" title={`${utcTimeFull(r.t)}. View on Solana Explorer`} className="text-xs text-ink-3 hover:text-ink-2">
+                {localTime(r.t, now - r.t > 20 * 3600)}
               </a>
             </div>
           </li>

@@ -113,7 +113,7 @@ export function Seam({
           ) : (
             <span className="num mt-3 grid grid-cols-3 gap-3 text-xs">
               <span className="min-w-0">
-                <span className="block truncate text-ink-3">vs today&apos;s price</span>
+                <span className="block truncate text-ink-3">vs spot</span>
                 <span className="block truncate text-ink">{signedPct(wv.premium, 2)}</span>
               </span>
               <span className="min-w-0">

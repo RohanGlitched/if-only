@@ -10,9 +10,26 @@ import { explorerTx } from "@/components/ui/Toast";
 import { marketsLabel, worldConditions } from "@/lib/eventText";
 import { rulesFor } from "@/lib/rules";
 import { PredictOdds, PredictOddsLine } from "./PredictOdds";
-import { When, perpOdds, phaseOf, useModel, useResolution, utcTimeFull, type ModelDoc, localTime } from "./common";
+import { PHOENIX_TIP, SpreadText, realityVsPhoenix, usePhoenixMark } from "./phoenix";
+import {
+  When,
+  QuestionText,
+  impactReading,
+  localAt,
+  oddsReading,
+  phaseOf,
+  trustedPerpOdds,
+  useModel,
+  useResolution,
+  utcTimeFull,
+  type ImpactReading,
+  type ModelDoc,
+  localTime,
+} from "./common";
 
 const SYM = ["SOL", "BTC", "ETH"] as const;
+/** " at 09:00 UTC on Dec 7": the condition line below states the time in the viewer's zone. */
+const UTC_TAIL = / at \d\d:\d\d UTC on .*$/;
 
 export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: number }) {
   const { now, snapshot } = useData();
@@ -34,6 +51,7 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
             value={signedPct(m.worlds[0].premium, 3)}
           />
           <Fact label="Open interest" value={usd((m.worlds[0].oiLong + m.worlds[0].oiShort) * m.worlds[0].mark, 0)} />
+          <PhoenixFacts symbol={m.symbol} mark={m.worlds[0].mark} />
         </dl>
       </div>
     );
@@ -41,7 +59,6 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
 
   const phase = phaseOf(ev, now);
   const secs = ev.resolveTs - now;
-  const perp = perpOdds(ev, view, 0);
   const condOracle = ev.cond ? snapshot?.oracles.find((o) => o.assetId === ev.cond!.assetId) : undefined;
   return (
     <div>
@@ -63,65 +80,128 @@ export function EventHeader({ view, marketIdx }: { view: EventView; marketIdx: n
           </span>
         )}
       </div>
-      <h1 className="mt-2 max-w-[760px] text-lg leading-7 font-semibold text-pretty text-ink md:text-xl md:leading-[30px]">{ev.question}</h1>
+      <h1 className="mt-2 max-w-[760px] text-lg leading-7 font-semibold text-pretty text-ink md:text-xl md:leading-[30px]">
+        <QuestionText question={ev.question} resolveTs={ev.resolveTs} />
+      </h1>
       <WorldsLine view={view} />
       {ev.cond && condOracle && phase !== "resolved" && <ConditionLine cond={ev.cond} spot={condOracle.price} resolveTs={ev.resolveTs} />}
 
-      {phase === "resolved" ? (
-        <ResolvedFacts view={view} />
-      ) : (
-        <dl className="num mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:flex sm:flex-wrap sm:items-end sm:gap-x-8">
-          <div className="col-span-2 min-w-0 sm:col-span-1">
-            <dt className="text-xs text-ink-2">
+      {phase === "resolved" ? <ResolvedFacts view={view} /> : <OpenFacts view={view} model={model} marketIdx={marketIdx} />}
+      <RulesPanel view={view} pythAccount={condOracle?.pythAccount} />
+    </div>
+  );
+}
+
+/** Odds, model odds, perp-implied odds (only when trustworthy) and event impact, for an event before it resolves. */
+function OpenFacts({ view, model, marketIdx }: { view: EventView; model: ModelDoc | null; marketIdx: number }) {
+  const { now } = useData();
+  const ev = view.event;
+  const r = oddsReading(view, model, now);
+  const perp = trustedPerpOdds(ev, view, model, marketIdx);
+  const imp = impactReading(view, model, marketIdx);
+  return (
+    <>
+      <dl className="num mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:flex sm:flex-wrap sm:items-end sm:gap-x-8">
+        <div className="col-span-2 min-w-0 sm:col-span-1">
+          <dt className="text-xs text-ink-2">
+            {r.leadSource === "model" ? (
+              <Term tip="Odds trading has stopped for this event, so the pool's odds no longer move. The headline is the published model's chance of YES now, from the live price feed.">
+                Model odds now
+              </Term>
+            ) : (
               <Term tip="The chance of YES set by the odds pool, where YES$ and NO$ trade against each other. This is the market's price.">Odds</Term>
-            </dt>
-            <dd className="mt-0.5 flex items-baseline gap-3 font-semibold whitespace-nowrap">
-              <span className="text-[25px] leading-[30px] text-yes">YES {odds(view.pAmm)}</span>
-              <span className="text-base text-no-ink">NO {odds(view.pAmm != null ? 1 - view.pAmm : null)}</span>
-            </dd>
-          </div>
-          {model && (
+            )}
+          </dt>
+          <dd className="mt-0.5 flex items-baseline gap-3 font-semibold whitespace-nowrap">
+            <span className="text-[25px] leading-[30px] text-yes">YES {odds(r.lead)}</span>
+            <span className="text-base text-no-ink">NO {odds(r.lead != null ? 1 - r.lead : null)}</span>
+            {r.leadSource === "model" && <WhyPrice model={model} mIdx={marketIdx} impact={imp} />}
+          </dd>
+        </div>
+        {r.frozen ? (
+          <Fact
+            label={<Term tip="Swaps in the odds pool stop before resolution, when the pool lags the price feed the most. Its odds stay where they closed.">Odds pool</Term>}
+            value={
+              <span className="text-ink">
+                Closed at {odds(r.pool)} <span className="font-normal text-ink-2">at {localTime(r.cutoff, false)}</span>
+              </span>
+            }
+          />
+        ) : (
+          model && (
             <Fact
               label={<Term tip="What the house market makers' published model says the chance is. Their quotes move the pool toward it.">Model fair odds</Term>}
               value={
                 <span className="flex items-center gap-1.5 text-ink">
                   YES {odds(model.outputs.pFair)}
-                  <WhyPrice model={model} />
+                  <WhyPrice model={model} mIdx={marketIdx} impact={imp} />
                 </span>
               }
             />
-          )}
-          <PredictOdds eventId={view.event.id} />
+          )
+        )}
+        <PredictOdds eventId={view.event.id} />
+        {perp !== null && !r.frozen && (
           <Fact
-            label={<Term tip="The chance of YES implied by the two world prices and spot, (spot − NO price) ÷ (YES price − NO price). Shown only when both worlds have real two-sided positioning.">Perp-implied</Term>}
+            label={<Term tip="The chance of YES implied by the two world prices and spot, (spot − NO price) ÷ (YES price − NO price). Shown only when both worlds have real two-sided positioning and it is within 15 points of the pool.">Perp-implied</Term>}
             value={
-              perp.thin ? (
-                <Term tip="Too little opposite positioning in the two worlds to read odds from their prices yet." className="font-normal text-ink-3">
-                  Thin
-                </Term>
-              ) : (
-                <span className="text-ink">
-                  YES {odds(perp.p)} <span className="font-normal text-ink-2">({pp(view.pAmm != null && perp.p != null ? perp.p - view.pAmm : null)})</span>
-                </span>
-              )
+              <span className="text-ink-2">
+                YES {odds(perp)} <span className="font-normal text-ink-3">({pp(view.pAmm != null ? perp - view.pAmm : null)})</span>
+              </span>
             }
           />
-          <Fact
-            label={<Term tip="The YES-world price minus the NO-world price: what the market thinks this event is worth to the asset.">Event impact</Term>}
-            value={
-              m && Math.abs(m.impactPct) >= 0.0005 ? (
-                <span className="text-ink">
-                  {m.symbol} {signedUsd(m.impact)} <span className="text-ink-2">({signedPct(m.impactPct, 2)})</span>
-                </span>
-              ) : (
-                <span className="font-normal text-ink-3">Not priced yet</span>
-              )
-            }
-          />
-        </dl>
+        )}
+        <ImpactFact imp={imp} />
+      </dl>
+      {r.frozen && r.model !== null && (
+        <p className="num mt-2 text-xs text-ink-2" role="status">
+          Pool closed at {odds(r.pool)}; model now {odds(r.model)}.
+        </p>
       )}
-      <RulesPanel view={view} pythAccount={condOracle?.pythAccount} />
-    </div>
+    </>
+  );
+}
+
+/** Event impact: the traded number when the book agrees with the model; both, labelled, while it is still converging. */
+function ImpactFact({ imp }: { imp: ImpactReading }) {
+  const fmt = (x: { usd: number; pct: number }) => (
+    <>
+      {signedUsd(x.usd, Math.abs(x.usd) >= 1000 ? 0 : 2)} <span className="font-normal text-ink-2">({signedPct(x.pct, 2)})</span>
+    </>
+  );
+  if (!imp.agree && imp.model) {
+    return (
+      <div className="col-span-2 min-w-0 sm:col-span-1">
+        <dt className="text-xs text-ink-2">
+          <Term tip="The YES-world price minus the NO-world price. The model's number is where the house market makers quote toward; the traded number is where the two worlds' books are now. They have not met yet.">
+            Event impact on {imp.symbol}
+          </Term>
+          <span className="ml-1.5 text-ink-3">Traded prices still converging</span>
+        </dt>
+        <dd className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-sm font-medium whitespace-nowrap">
+          <span className="text-ink">
+            <span className="font-normal text-ink-2">Model</span> {fmt(imp.model)}
+          </span>
+          <span className="text-ink-2">
+            <span className="font-normal text-ink-3">Traded</span> {imp.traded ? fmt(imp.traded) : "not priced yet"}
+          </span>
+        </dd>
+      </div>
+    );
+  }
+  return (
+    <Fact
+      label={<Term tip="The YES-world price minus the NO-world price: what the market thinks this event is worth to the asset.">Event impact</Term>}
+      value={
+        imp.traded ? (
+          <span className="text-ink">
+            {imp.symbol} {fmt(imp.traded)}
+          </span>
+        ) : (
+          <span className="font-normal text-ink-3">Not priced yet</span>
+        )
+      }
+    />
   );
 }
 
@@ -141,7 +221,7 @@ function ConditionLine({ cond, spot, resolveTs }: { cond: NonNullable<EventView[
       </span>
       <span className="text-ink-2">
         YES needs {cond.cmp === "gte" ? "at or above" : "below"} <span className="text-ink">{usd(cond.threshold, dp)}</span> at{" "}
-        <Term tip={utcTimeFull(resolveTs)}>{new Date(resolveTs * 1000).toISOString().slice(11, 16)} UTC</Term>
+        <Term tip={utcTimeFull(resolveTs)}>{localAt(resolveTs)}</Term>
         <span className="text-ink-3">
           {" "}
           ({meets ? "on the YES side" : "on the NO side"}, {Math.abs(away * 100).toFixed(2)}% {away >= 0 ? "above" : "below"})
@@ -246,7 +326,7 @@ function RulesPanel({ view, pythAccount }: { view: EventView; pythAccount?: stri
 }
 
 /** A small info button with the published model's inputs. Renders nothing without a model. */
-export function WhyPrice({ model, world, mIdx = 0 }: { model: ModelDoc | null; world?: 0 | 1; mIdx?: number }) {
+export function WhyPrice({ model, world, mIdx = 0, impact }: { model: ModelDoc | null; world?: 0 | 1; mIdx?: number; impact?: ImpactReading }) {
   if (!model) return null;
   const mk = model.outputs.markets.find((x) => x.m === mIdx) ?? model.outputs.markets[0];
   const i = model.inputs;
@@ -259,6 +339,8 @@ export function WhyPrice({ model, world, mIdx = 0 }: { model: ModelDoc | null; w
   if (mk?.rho != null && i.condition && mk.asset !== i.condition.asset) lines.push([`Correlation with ${i.condition.asset}`, mk.rho.toFixed(2)]);
   if (i.reference?.venues?.length) for (const v of i.reference.venues.slice(0, 2)) lines.push([`${v.venue} reference`, pct(v.pYes, 1)]);
   if (mk?.expectedMove) lines.push([`${mk.asset} move if YES vs NO`, `${signedPct(mk.expectedMove.delta, 2)}`]);
+  if (impact?.model) lines.push([`Model impact on ${impact.symbol}`, `${signedUsd(impact.model.usd, 2)} (${signedPct(impact.model.pct, 2)})`]);
+  if (impact) lines.push([`Traded impact on ${impact.symbol}`, impact.traded ? `${signedUsd(impact.traded.usd, 2)} (${signedPct(impact.traded.pct, 2)})` : "Not priced yet"]);
   if (i.timeLeftS > 0) lines.push(["Time to resolution", countdown(i.timeLeftS)]);
   return (
     <Term
@@ -276,7 +358,9 @@ export function WhyPrice({ model, world, mIdx = 0 }: { model: ModelDoc | null; w
             ))}
           </span>
           <PredictOddsLine eventId={model.eventId} />
-          <span className="mt-1.5 block text-ink-3">House market makers quote toward this model. Updated {localTime(model.updatedAt, false)}.</span>
+          <span className="mt-1.5 block text-ink-3">
+            House market makers quote toward this model.{impact && !impact.agree ? " The traded prices have not reached it yet." : ""} Updated {localTime(model.updatedAt, false)}.
+          </span>
         </span>
       }
     >
@@ -284,6 +368,20 @@ export function WhyPrice({ model, world, mIdx = 0 }: { model: ModelDoc | null; w
         i
       </span>
     </Term>
+  );
+}
+
+function PhoenixFacts({ symbol, mark }: { symbol: string; mark: number }) {
+  const p = usePhoenixMark(symbol);
+  if (!p) return null;
+  return (
+    <>
+      <Fact label={<Term tip={PHOENIX_TIP}>Phoenix (mainnet)</Term>} value={<Num value={p.mark} format={(v) => usd(v)} />} />
+      <Fact
+        label={<Term tip="How far this Reality mark sits from Phoenix's live mainnet mark for the same perp. Our prices come from Pyth on devnet, so a small gap is normal.">Reality vs Phoenix</Term>}
+        value={<SpreadText spread={realityVsPhoenix(mark, p)} />}
+      />
+    </>
   );
 }
 
@@ -304,7 +402,7 @@ function WorldsLine({ view }: { view: EventView }) {
       {c ? (
         <>
           {" "}
-          <span className="text-yes">YES</span> if {c.yes}; <span className="text-no-ink">NO</span> if {c.no.replace(/^.*? is /, "it is ")}.
+          <span className="text-yes">YES</span> if {c.yes.replace(UTC_TAIL, "")}; <span className="text-no-ink">NO</span> if {c.no.replace(UTC_TAIL, "").replace(/^.*? is /, "it is ")}.
         </>
       ) : null}
     </p>
