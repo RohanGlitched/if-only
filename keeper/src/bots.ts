@@ -79,6 +79,15 @@ let acctCache = new Map<string, WorldAccount | null>();
 const beliefs = new Map<string, number>(); // `${bot}:${event}` → belief P(YES)
 const spotHist: { t: number; p: bigint[] }[] = [];
 const models = new Map<number, ModelDoc>();
+const pythAge = new Map<number, number>();
+/** Flagship events (deployments/devnet.json "flagship", IFONLY_FLAGSHIP): the arbitrage bot works their premia first. */
+const FLAGSHIP = new Set((process.env.IFONLY_FLAGSHIP ?? "").split(",").filter(Boolean).map(Number));
+const riskStaleS = () => (Number(cfg?.maxStalenessRisk ?? 0) || 120) - 10;
+/** True if adding risk in asset `a` would fail on staleness right now (devnet ETH often lags 120–170 s). */
+const assetStale = (a: number) => (pythAge.get(a) ?? 0) > riskStaleS();
+/** A swap or merge out of world w is risk-increasing for every market the account holds a position in. */
+const worldBlocked = (e: EventAccount, a: WorldAccount, w: number) =>
+  Array.from({ length: e.nMarkets }, (_, m) => m).some((m) => big(a.pos[w][m].size) !== 0n && assetStale(e.markets[m].assetId));
 const modelErrLogged = new Set<string>();
 
 async function refresh() {
@@ -86,6 +95,14 @@ async function refresh() {
   evs = (await sdk.allEvents()).map((x) => ({ id: big(x.account.id), a: x.account }));
   const os = await sdk.allOracles();
   for (const o of os) prices.set(o.account.assetId, big(o.account.price));
+  // age of each Pyth feed the oracles point at: risk-increasing actions need it under max_staleness_risk (v2, 120 s default)
+  const infos = await conn.getMultipleAccountsInfo(os.map((o) => o.account.pythAccount as PublicKey), "confirmed").catch(() => []);
+  infos.forEach((info, i) => {
+    if (!info) return;
+    const d = info.data;
+    const off = 8 + 32 + (d[40] === 1 ? 1 : 2) + 32 + 20;
+    if (d.length >= off + 8) pythAge.set(os[i].account.assetId, nowS() - Number(d.readBigInt64LE(off)));
+  });
   spotHist.push({ t: nowS(), p: [0, 1, 2].map((a) => prices.get(a) ?? 0n) });
   while (spotHist.length > 60) spotHist.shift();
   acctCache.clear();
@@ -261,7 +278,8 @@ async function fairKeeperAct(live: Ev[]): Promise<{ b: Bot; act: Act; e: Ev } | 
     if (!md) continue;
     const gap = md.target.pPool - poolPrice(e.a as any);
     if (Math.abs(gap) < FAIR_BAND) continue;
-    const tau = Math.max(60, Number(big(e.a.resolveTs)) - t);
+    // swaps stop at the cutoff (last quarter of an oracle pool's life), so urgency runs on the time left before it
+    const tau = Math.max(60, swapStop(e.a) - t);
     cands.push({ e, gap, score: Math.abs(gap) * Math.sqrt(3600 / tau) });
   }
   cands.sort((p, q) => q.score - p.score);
@@ -282,7 +300,7 @@ async function fairKeeperAct(live: Ev[]): Promise<{ b: Bot; act: Act; e: Ev } | 
     for (const b of ps) {
       if ((await conn.getBalance(b.kp.publicKey)) < MIN_SOL) continue;
       const a = await acct(e.id, b.kp.publicKey);
-      if (!a) continue;
+      if (!a || worldBlocked(e.a, a, inW)) continue;
       const risk = worldRisk(e.a as any, a as any, inW, evPrices(e.a), cfg);
       const have = big(a.bal[inW]) < risk.free ? big(a.bal[inW]) : risk.free;
       const ixs: TransactionInstruction[] = [];
@@ -319,6 +337,7 @@ async function swapAct(b: Bot, e: Ev, a: WorldAccount): Promise<Act | null> {
   if (Math.abs(diff) < (b.p.style === "mm" ? 0.003 : 0.008)) return null;
   const dir: 0 | 1 = diff > 0 ? 0 : 1; // 0: pay NO$, get YES$
   const inW = dir === 0 ? 1 : 0;
+  if (worldBlocked(e.a, a, inW)) return null;
   const risk = worldRisk(e.a as any, a as any, inW, evPrices(e.a), cfg);
   const free = Math.min(Number(risk.free), Number(big(a.bal[inW]))) / 1e6;
   const full = swapTo(e.a, bel, nowS());
@@ -399,7 +418,7 @@ async function tradeAct(b: Bot, e: Ev, a: WorldAccount, mode: "open" | "arb" | "
     const r = worldRisk(e.a as any, a as any, w, px, cfg);
     const eq = Number(r.equity) / 1e6;
     if (eq <= 10) return null;
-    const cap = mode === "arb" ? rnd(1500, 6000) * b.p.aggression : 12_000;
+    const cap = mode === "arb" ? (FLAGSHIP.has(Number(e.id)) ? rnd(6000, 12_000) : rnd(1500, 6000)) * b.p.aggression : 12_000;
     const maxUnits = Number(sizeOf(Math.min(cap, eq * 2.5), px[m]));
     units = Math.sign(units) * Math.min(Math.abs(units), maxUnits);
     q = BigInt(Math.round(units));
@@ -409,6 +428,11 @@ async function tradeAct(b: Bot, e: Ev, a: WorldAccount, mode: "open" | "arb" | "
     if (postNotional > eq * 6 && !(abs(cur + q) < abs(cur))) return null;
   }
   if (abs(q) < 1000n) return null;
+  {
+    const cur = big(a.pos[w][m].size);
+    const reducing = cur !== 0n && cur > 0n !== q > 0n && abs(q) <= abs(cur);
+    if (!reducing && assetStale(e.a.markets[m].assetId)) return null; // reduce-only while its feed is stale
+  }
   const fq = quoteFill(e.a as any, w, m, q, px[m], cfg);
   if (fq.overCap) return null;
   const sym = ["SOL", "BTC", "ETH"][e.a.markets[m].assetId];
@@ -422,7 +446,7 @@ async function tradeAct(b: Bot, e: Ev, a: WorldAccount, mode: "open" | "arb" | "
 async function mergeAct(b: Bot, e: Ev, a: WorldAccount): Promise<Act | null> {
   const px = evPrices(e.a);
   const worlds = e.id === REALITY_ID ? [0] : e.a.status === STATUS.OPEN ? [0, 1] : [];
-  if (!worlds.length) return null;
+  if (!worlds.length || worlds.some((w) => worldBlocked(e.a, a, w))) return null;
   let free = Infinity;
   for (const w of worlds) free = Math.min(free, Number(worldRisk(e.a as any, a as any, w, px, cfg).free) / 1e6, Number(big(a.bal[w])) / 1e6);
   if (!(free > 50)) return null;
@@ -445,12 +469,46 @@ async function run(b: Bot, act: Act, e?: Ev) {
     log(`${b.p.name}: ${act.what}`, sig.slice(0, 10));
   } catch (err) {
     const m = errMsg(err);
-    if (e && /StalePrice/.test(m)) staleUntil.set(String(e.id), nowS() + 60);
+    if (/StalePrice/.test(m)) {
+      // expected on devnet while a feed lags: back off quietly
+      if (e) staleUntil.set(String(e.id), nowS() + 60);
+      log(`${b.p.name}: ${act.what.split(" (")[0]} skipped, oracle price stale`);
+      return;
+    }
     log(`${b.p.name}: ${act.what} failed`, m);
   }
 }
 
 let lastWasFair = false;
+let stepN = 0;
+let closable: { b: Bot; id: bigint }[] = [];
+let closableAt = 0;
+
+/** Bots' own accounts in resolved or landed events that are landed, or hold nothing: close_account refunds the rent. */
+async function closeAct(): Promise<{ b: Bot; act: Act } | null> {
+  if (!(sdk as any).closeAccountIx) return null;
+  if (nowS() - closableAt > 600 || !closable.length) {
+    closableAt = nowS();
+    closable = [];
+    const done = evs.filter((e) => e.id !== REALITY_ID && e.a.status !== STATUS.OPEN);
+    const pairs = done.flatMap((e) => bots.map((b) => ({ b, e })));
+    for (let i = 0; i < pairs.length; i += 100) {
+      const chunk = pairs.slice(i, i + 100);
+      const infos = await conn.getMultipleAccountsInfo(chunk.map((x) => sdk.accountPda(x.e.id, x.b.kp.publicKey)), "confirmed");
+      infos.forEach((info, j) => {
+        if (!info) return;
+        const a = sdk.decodeAccount("worldAccount", info.data) as WorldAccount;
+        const e = chunk[j].e;
+        const empty = [0, 1].every((w) => big(a.bal[w]) === 0n && Array.from({ length: e.a.nMarkets }, (_, m) => big(a.pos[w][m].size) === 0n).every(Boolean));
+        if (a.landed || empty) closable.push({ b: chunk[j].b, id: e.id });
+      });
+    }
+    if (closable.length) log(`housekeeping: ${closable.length} landed or empty bot accounts to close`);
+  }
+  const c = closable.shift();
+  if (!c) return null;
+  return { b: c.b, act: { ixs: [await (sdk as any).closeAccountIx(c.b.kp.publicKey, c.id)], what: `close landed account #${c.id} (rent back)` } };
+}
 async function step() {
   await refresh();
   const t = nowS();
@@ -473,7 +531,24 @@ async function step() {
     lastWasFair = false;
   }
 
-  // 2. everything else: a weighted pick of (bot, event)
+  // 2. the arbitrage bot works the flagship events' branch premia first, until they sit at the model targets
+  if (FLAGSHIP.size && Math.random() < 0.6) {
+    const arb = bots.find((b) => b.p.style === "arb");
+    for (const e of live.filter((x) => FLAGSHIP.has(Number(x.id)) && models.has(Number(x.id)) && !isStale(x))) {
+      if (!arb || (await conn.getBalance(arb.kp.publicKey)) < MIN_SOL) break;
+      const a = await acct(e.id, arb.kp.publicKey);
+      const act = a ? await tradeAct(arb, e, a, "arb") : await joinEvent(arb, e);
+      if (act) return run(arb, act, e);
+    }
+  }
+
+  // 3. housekeeping: close a bot's landed or empty account in a finished event (refunds ~0.0027 SOL of rent)
+  if (++stepN % 6 === 0) {
+    const c = await closeAct();
+    if (c) return run(c.b, c.act);
+  }
+
+  // 4. everything else: a weighted pick of (bot, event)
   const cands: { b: Bot; e: Ev; w: number }[] = [];
   for (const e of live) {
     if (e.id !== REALITY_ID && !models.has(Number(e.id))) continue; // no model, no quotes

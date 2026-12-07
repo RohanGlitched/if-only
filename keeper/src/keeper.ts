@@ -121,7 +121,9 @@ async function resolveDue(evs: Ev[]) {
     const rts = Number(big(e.a.resolveTs));
     if (t < rts + 2) continue;
     try {
-      const sig = await send([await sdk.resolveOracleIx(e.id, e.a)], [keeper]);
+      // No canonical Pyth update passed (Hermes needs an API key): the program uses the first oracle sample at
+      // or after resolve_ts, which the sample loop takes every ~10 s.
+      const sig = await send([await sdk.resolveOracleIx(e.id, undefined, e.a)], [keeper]);
       log(`resolved event ${e.id} "${decodeText(e.a.question)}"`, sig.slice(0, 12));
     } catch (err) {
       const k = `${e.id}`;
@@ -131,24 +133,30 @@ async function resolveDue(evs: Ev[]) {
   }
 }
 
+/** Only the owner may land during the first 10 minutes after resolution (program LAND_OWNER_WINDOW). */
+const LAND_OWNER_WINDOW = 600;
+
 async function landResolved(evs: Ev[]) {
+  const reality = evs.find((x) => x.id === REALITY_ID)?.a;
   for (const e of evs) {
     if (e.a.status !== STATUS.RESOLVED || e.a.kind === KIND.REALITY || e.id === REALITY_ID) continue;
+    if (nowS() < Number(big(e.a.resolvedTs)) + LAND_OWNER_WINDOW + 5) continue;
     const accts = await sdk.accountsForEvent(e.id);
-    const open = accts.filter((x) => !x.account.landed);
+    // idle accounts (never funded) do not count toward n_open, so they never need landing
+    const open = accts.filter((x) => !x.account.landed && !(x.account as any).idle);
     let landed = 0;
     // up to 2 lands per transaction (each may init a Reality account)
     for (let i = 0; i < open.length; i += 2) {
       const batch = open.slice(i, i + 2);
       try {
-        const ixs = await Promise.all(batch.map((x) => sdk.landIx(keeper.publicKey, e.id, x.account.owner)));
+        const ixs = await Promise.all(batch.map((x) => sdk.landIx(keeper.publicKey, e.id, x.account.owner, reality)));
         await send(ixs, [keeper], { cu: 400_000 });
         landed += batch.length;
       } catch (err) {
         // fall back to one at a time
         for (const x of batch) {
           try {
-            await send([await sdk.landIx(keeper.publicKey, e.id, x.account.owner)], [keeper], { cu: 300_000 });
+            await send([await sdk.landIx(keeper.publicKey, e.id, x.account.owner, reality)], [keeper], { cu: 300_000 });
             landed++;
           } catch (err2) {
             log(`land ${e.id}/${x.account.owner.toBase58().slice(0, 6)} failed`, errMsg(err2));
@@ -332,7 +340,8 @@ async function createRolling(evs: Ev[]) {
       // seed the pool at the model's fair odds for the rounded threshold (src/model), not at 50%
       const vw = await volFor(p.resolveTs - t);
       const fair = digital(Number(px) / 1e6, Number(thr) / 1e6, vw.vol[p.condAsset], (p.resolveTs - t) / YEAR_S, 0).p;
-      const p0 = Math.round(Math.min(0.99, Math.max(0.01, fair)) * 1e6);
+      // v2: keeper events must start within 25%–75% (thresholds are ~spot, so fair odds are near 50% at birth anyway)
+      const p0 = Math.round(Math.min(0.75, Math.max(0.25, fair)) * 1e6);
       await ensureVaultFree(p.alloc);
       const { ix, eventId } = await sdk.createEventIx(keeper.publicKey, {
         question,

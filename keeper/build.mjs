@@ -1,7 +1,7 @@
 // Bundles each service to one CommonJS file in dist/ (Node 22). Dependencies come from ../node_modules.
 import { build } from "esbuild";
 
-const entries = ["keeper", "bots", "indexer", "status", "setup", "macro"];
+const entries = ["keeper", "bots", "indexer", "status", "setup", "macro", "flagship"];
 await build({
   entryPoints: Object.fromEntries(entries.map((e) => [e, `src/${e}.ts`])),
   outdir: "dist",

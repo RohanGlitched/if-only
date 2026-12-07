@@ -26,6 +26,7 @@ cp keys/keeper.json keys/faucet.json "$STAGE/ifonly/keys/"
 cp keys/bots/bot-*.json "$STAGE/ifonly/keys/bots/"
 cp keeper/deploy/ifonly-*.service "$STAGE/units/"
 DELISTED="$(node -e "console.log((require('./deployments/devnet.json').delisted||[]).join(','))")"
+FLAGSHIP="$(node -e "console.log((require('./deployments/devnet.json').flagship||[]).map(f=>f.id).join(','))")"
 {
   grep -E '^IFONLY_(RPC|WS)=' keeper/.env
   echo "KEEPER_KEYPAIR=/home/rohan/ifonly/keys/keeper.json"
@@ -33,6 +34,7 @@ DELISTED="$(node -e "console.log((require('./deployments/devnet.json').delisted|
   echo "BOTS_DIR=/home/rohan/ifonly/keys/bots"
   echo "INDEXER_STATE=/home/rohan/ifonly/state/indexer-state.json"
   echo "IFONLY_DELISTED=$DELISTED"
+  echo "IFONLY_FLAGSHIP=$FLAGSHIP"
   [[ -f keeper/.env.vm ]] && cat keeper/.env.vm
 } > "$STAGE/ifonly/.env"
 [[ -n "$SEED_STATE" ]] && cp "$SEED_STATE" "$STAGE/ifonly/state/indexer-state.seed.json"

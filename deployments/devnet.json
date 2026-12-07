@@ -130,8 +130,68 @@
     "imBpsReality": 500,
     "mmBpsReality": 250
   },
-  "updatedAt": "2026-12-07T06:21:28.654Z",
+  "updatedAt": "2026-12-07T08:11:22.645Z",
   "flagship": [
+    {
+      "key": "btc-dec14",
+      "id": 17,
+      "question": "Will BTC be at or above $48,080 at 00:00 UTC on Monday Dec 14?",
+      "kind": "oracle",
+      "resolver": null,
+      "condition": {
+        "asset": "BTC",
+        "cmp": ">=",
+        "threshold": "48080000000"
+      },
+      "event": "FrhnvpxgAHhMmsMgra6JUzgoCmKNde2AswjmndUuSx29",
+      "escrow": "H1A5gBL74daxRinDLSTYZe37tDG9WpQquPZTczG6c1Ao",
+      "markets": [
+        "SOL",
+        "ETH"
+      ],
+      "skewScales": {
+        "SOL": "2418843097",
+        "ETH": "100341822"
+      },
+      "closeTs": 1797205800,
+      "resolveTs": 1797206400,
+      "closeIso": "2026-12-13T23:50:00.000Z",
+      "resolveIso": "2026-12-14T00:00:00.000Z",
+      "alloc": "50000000000",
+      "p0": 468800,
+      "l0": "25000000000",
+      "note": "Week-long cross-asset oracle event; pool seeded at the model's fair odds."
+    },
+    {
+      "key": "eth-dec14",
+      "id": 18,
+      "question": "Will ETH be at or above $1,496 at 00:00 UTC on Monday Dec 14?",
+      "kind": "oracle",
+      "resolver": null,
+      "condition": {
+        "asset": "ETH",
+        "cmp": ">=",
+        "threshold": "1496000000"
+      },
+      "event": "CS4UyAxcumkmCFidxexqniGPUQoN6NnxsAP33b4WpAE1",
+      "escrow": "7pKnoiH4cQ2nsqW18CLeK9nGkZits4SyHdhkY52Vy542",
+      "markets": [
+        "SOL",
+        "BTC"
+      ],
+      "skewScales": {
+        "SOL": "2414951447",
+        "BTC": "3118597"
+      },
+      "closeTs": 1797205800,
+      "resolveTs": 1797206400,
+      "closeIso": "2026-12-13T23:50:00.000Z",
+      "resolveIso": "2026-12-14T00:00:00.000Z",
+      "alloc": "50000000000",
+      "p0": 468704,
+      "l0": "25000000000",
+      "note": "Week-long cross-asset oracle event; pool seeded at the model's fair odds."
+    },
     {
       "key": "fomc-dec-2026",
       "id": 8,
