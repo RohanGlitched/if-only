@@ -50,6 +50,8 @@ export interface Resolution {
   resolvedTs: number | null;
   /** "pyth_update" when the canonical Pyth update was passed, "sample" for the stored-sample fallback, "manual" by hand */
   path: "pyth_update" | "sample" | "manual" | null;
+  /** the odds-pool reserve handed to the vault in the winning world at resolution, dollars */
+  poolToVault?: number | null;
 }
 
 const done = new Map<number, Resolution>();
@@ -58,7 +60,7 @@ const tried = new Map<number, number>();
 const inflight = new Map<number, Promise<void>>();
 let parser: EventParser | null = null;
 
-async function eventParser(): Promise<EventParser | null> {
+export async function eventParser(): Promise<EventParser | null> {
   if (parser) return parser;
   const idl = await loadIdl();
   const pid = programId();
@@ -98,6 +100,8 @@ async function findResolution(ev: EventAccount): Promise<void> {
           const price = n(d.resolved_price ?? d.resolvedPrice) / 1e6;
           const sample = n(d.sample_ts ?? d.sampleTs);
           if (price > 0) out.price = price;
+          const ptv = d.pool_to_vault ?? d.poolToVault;
+          if (ptv !== undefined) out.poolToVault = n(ptv) / 1e6;
           if (sample > 0) out.publishTime = sample;
           out.resolvedTs = n(d.ts) || out.resolvedTs;
         }
@@ -147,5 +151,54 @@ export async function resolutions(events: EventAccount[], waitMs = 2500): Promis
   for (const e of need) {
     out.set(e.id, done.get(e.id) ?? { sig: null, price: e.resolvedPrice ?? null, publishTime: null, resolvedTs: e.resolvedTs || null, path: e.kind === "manual" ? "manual" : null });
   }
+  return out;
+}
+
+// ---------------------------------------------------------------- per-market extras for the Impact API
+
+export interface MarketExtra {
+  /** the published model's impact for this market (C_yes − C_no), dollars and percent of spot */
+  modelImpactUsd: number | null;
+  modelImpactPct: number | null;
+  /** trades in this market in the last 24 hours, both worlds, from the indexer's activity (newest 200 rows) */
+  trades24h: number | null;
+  /** true when the indexer's newest 200 rows did not reach back 24 hours, so trades24h is a lower bound */
+  trades24hAtLeast: boolean;
+}
+
+const extraCache = new Map<number, { at: number; v: MarketExtra[] }>();
+
+async function eventExtras(id: number, nMarkets: number): Promise<MarketExtra[]> {
+  const hit = extraCache.get(id);
+  if (hit && Date.now() - hit.at < 30_000) return hit.v;
+  const now = Math.floor(Date.now() / 1000);
+  const [model, act] = await Promise.all([
+    indexer<{ model?: { outputs?: { markets?: { m: number; impactUsd?: number; impactPct?: number }[] } } | null }>("model", { event: String(id) }),
+    indexer<{ rows?: { kind: string; t: number; marketIdx: number | null }[] }>("activity", { event: String(id), limit: "200" }),
+  ]);
+  const ms = model?.model?.outputs?.markets ?? [];
+  const rows = act?.rows ?? null;
+  const capped = !!rows && rows.length >= 200 && Math.min(...rows.map((r) => r.t)) > now - 86400;
+  const v: MarketExtra[] = Array.from({ length: nMarkets }, (_, i) => {
+    const mm = ms.find((x) => x.m === i);
+    return {
+      modelImpactUsd: mm && Number.isFinite(mm.impactUsd) ? (mm.impactUsd as number) : null,
+      modelImpactPct: mm && Number.isFinite(mm.impactPct) ? (mm.impactPct as number) : null,
+      trades24h: rows ? rows.filter((r) => r.kind === "trade" && r.marketIdx === i && r.t >= now - 86400).length : null,
+      trades24hAtLeast: capped,
+    };
+  });
+  if (model || rows) extraCache.set(id, { at: Date.now(), v });
+  return v;
+}
+
+/** Model impact and 24 h trade counts per market, for open events. Waits at most `waitMs`. */
+export async function marketExtras(events: EventAccount[], waitMs = 2500): Promise<Map<number, MarketExtra[]>> {
+  const out = new Map<number, MarketExtra[]>();
+  const open = events.filter((e) => e.kind !== "reality" && e.status === "open");
+  await Promise.race([
+    Promise.all(open.map((e) => eventExtras(e.id, e.markets.length).then((v) => out.set(e.id, v)).catch(() => {}))),
+    new Promise((r) => setTimeout(r, waitMs)),
+  ]);
   return out;
 }

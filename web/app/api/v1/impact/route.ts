@@ -5,7 +5,7 @@
 import { CORS, deriveAll, serverSnapshot } from "@/lib/server/data";
 import { clientIp, json } from "@/lib/server/env";
 import { allow } from "@/lib/server/rateLimit";
-import { modelOdds } from "@/lib/server/apiExtras";
+import { marketExtras, modelOdds } from "@/lib/server/apiExtras";
 import { closedOddsNote, swapCloseTs } from "@/lib/apiOdds";
 
 export const dynamic = "force-dynamic";
@@ -25,40 +25,59 @@ export async function GET(req: Request) {
     const evId = evParam === null ? null : Number(evParam);
     if (evId !== null && (!Number.isInteger(evId) || evId < 0)) return json({ error: "Pass a whole-number event id, for example ?event=1." }, 400, CORS);
     const snap = await serverSnapshot();
-    const model = await modelOdds();
-    const rows = deriveAll(snap)
-      .filter((v) => v.event.kind !== "reality" && (evId === null ? v.event.status === "open" : v.event.id === evId))
+    const views = deriveAll(snap).filter((v) => v.event.kind !== "reality" && (evId === null ? v.event.status === "open" : v.event.id === evId));
+    const [model, extras] = await Promise.all([modelOdds(), marketExtras(views.map((v) => v.event))]);
+    const rows = views
       .flatMap((v) => {
         const settled = v.event.status !== "open";
         const swapClose = v.event.pool ? swapCloseTs(v.event) : null;
         const swapsOpen = !settled && swapClose !== null && snap.now < swapClose;
         const pModel = settled ? null : (model.get(v.event.id)?.pFair ?? null);
-        return v.markets.map((m) => ({
+        return v.markets.map((m, i) => {
+          const mk = v.event.markets[i];
+          // a world nobody has traded has no market price of its own: its mark is just spot
+          const tradedYes = !!mk && mk.worlds[0].skew !== 0;
+          const tradedNo = !!mk && mk.worlds[1].skew !== 0;
+          const traded = tradedYes && tradedNo;
+          const ex = extras.get(v.event.id)?.[i];
+          const flat = Math.abs(m.impactPct) < 0.0005;
+          const modelImpact = settled ? null : (ex?.modelImpactUsd ?? null);
+          return {
           event_id: v.event.id,
           question: v.event.question,
           status: v.event.status,
           resolve_ts: v.event.resolveTs,
           symbol: m.symbol,
           spot: r6(m.spot),
-          // a resolved event's losing world is void: no price, no impact
-          c_yes: settled && v.event.outcome === 1 ? null : r6(m.cYes),
-          c_no: settled && v.event.outcome === 0 ? null : r6(m.cNo),
-          impact_usd: settled || Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impact),
-          impact_pct: settled || Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impactPct * 100),
+          // a resolved event's losing world is void, and an untraded world has no price of its own: both are null
+          c_yes: (settled && v.event.outcome === 1) || (!settled && !tradedYes) ? null : r6(m.cYes),
+          c_no: (settled && v.event.outcome === 0) || (!settled && !tradedNo) ? null : r6(m.cNo),
+          impact_usd: settled || !traded || flat ? null : r6(m.impact),
+          impact_pct: settled || !traded || flat ? null : r6(m.impactPct * 100),
+          // which figure to read: "traded" when both worlds carry trades, else "model" (the published model's impact)
+          source: settled ? null : traded ? "traded" : modelImpact !== null ? "model" : null,
+          model_impact_usd: r6(modelImpact),
+          model_impact_pct: settled ? null : r6(ex?.modelImpactPct ?? null),
+          branch_oi_usd: r6(m.worlds.reduce((a, w) => a + (w.oiLong + w.oiShort) * w.mark, 0)),
+          trades_24h: settled ? null : (ex?.trades24h ?? null),
+          trades_24h_at_least: settled ? null : (ex?.trades24hAtLeast ?? null),
           p_amm: r6(v.pAmm),
           p_model: r6(pModel),
           swaps_open: swapsOpen,
           swap_close_ts: swapClose,
           odds_note: settled ? null : closedOddsNote(v.pAmm, pModel, swapsOpen),
-          p_perp: settled ? null : r6(m.pPerp),
-          gap: !settled && m.pPerp != null && v.pAmm != null ? r6(m.pPerp - v.pAmm) : null,
+          p_perp: settled || !traded ? null : r6(m.pPerp),
+          gap: !settled && traded && m.pPerp != null && v.pAmm != null ? r6(m.pPerp - v.pAmm) : null,
           summary: settled
             ? `Resolved ${v.event.outcome === 0 ? "YES" : "NO"}; the other world is void.`
-            : Math.abs(m.impactPct) < 0.0005
-              ? `Both worlds price ${m.symbol} the same so far.`
-              : summary(m.impact, m.symbol),
+            : !traded
+              ? `One world has no trades in ${m.symbol} yet${modelImpact !== null ? "; see model_impact_usd" : ""}.`
+              : flat
+                ? `Both worlds price ${m.symbol} the same so far.`
+                : summary(m.impact, m.symbol),
           liquidity: "house market makers",
-        }));
+          };
+        });
       });
     if (evId !== null && rows.length === 0) {
       const delisted = snap.mode === "chain" && (await import("@/lib/server/listing")).listing().delisted.includes(evId);

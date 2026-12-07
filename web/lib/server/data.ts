@@ -5,12 +5,13 @@ import { chainSource } from "@/lib/data/chain";
 import { deriveEvent, type EventView } from "@/lib/data/derive";
 import { listing } from "./listing";
 import { closedOddsNote, swapCloseTs } from "@/lib/apiOdds";
-import type { Resolution } from "./apiExtras";
+import type { MarketExtra, Resolution } from "./apiExtras";
 
 /** Per-event facts that need the indexer or extra RPC reads, looked up by the route. */
 export interface ApiExtra {
   pModel?: number | null;
   resolution?: Resolution | null;
+  markets?: MarketExtra[] | null;
 }
 
 export function serverSource(): DataSource {
@@ -74,20 +75,32 @@ export function impactJson(v: EventView, snap: Snapshot, x: ApiExtra = {}) {
           resolve_sig: x.resolution?.sig ?? null,
           path: x.resolution?.path ?? null,
         },
-    markets: v.markets.map((m) =>
-      reality
-        ? { symbol: m.symbol, spot: r6(m.spot), mark: r6(m.cYes) }
-        : {
-            symbol: m.symbol,
-            spot: r6(m.spot),
-            c_yes: voidYes ? null : r6(m.cYes),
-            c_no: voidNo ? null : r6(m.cNo),
-            // worlds priced the same carry no impact, and neither does a resolved event (one world is void)
-            impact_usd: settled || Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impact),
-            impact_pct: settled || Math.abs(m.impactPct) < 0.0005 ? null : r6(m.impactPct * 100),
-            p_perp: settled ? null : r6(m.pPerp),
-          },
-    ),
+    markets: v.markets.map((m, i) => {
+      if (reality) return { symbol: m.symbol, spot: r6(m.spot), mark: r6(m.cYes) };
+      const mk = e.markets[i];
+      // a world nobody has traded has no price of its own (its mark is spot)
+      const tradedYes = !!mk && mk.worlds[0].skew !== 0;
+      const tradedNo = !!mk && mk.worlds[1].skew !== 0;
+      const traded = tradedYes && tradedNo;
+      const flat = Math.abs(m.impactPct) < 0.0005;
+      const ex = x.markets?.[i];
+      const modelImpact = settled ? null : (ex?.modelImpactUsd ?? null);
+      return {
+        symbol: m.symbol,
+        spot: r6(m.spot),
+        c_yes: voidYes || (open && !tradedYes) ? null : r6(m.cYes),
+        c_no: voidNo || (open && !tradedNo) ? null : r6(m.cNo),
+        // worlds priced the same carry no impact, and neither does a resolved event (one world is void) or an untraded world
+        impact_usd: settled || !traded || flat ? null : r6(m.impact),
+        impact_pct: settled || !traded || flat ? null : r6(m.impactPct * 100),
+        p_perp: settled || !traded ? null : r6(m.pPerp),
+        source: settled ? null : traded ? "traded" : modelImpact !== null ? "model" : null,
+        model_impact_usd: r6(modelImpact),
+        model_impact_pct: settled ? null : r6(ex?.modelImpactPct ?? null),
+        branch_oi_usd: r6(m.worlds.reduce((a, w) => a + (w.oiLong + w.oiShort) * w.mark, 0)),
+        trades_24h: settled ? null : (ex?.trades24h ?? null),
+      };
+    }),
     liquidity: "house market makers quote from a published model (see /api/indexer/model?event=ID)",
     volume_usd: r6(v.volume),
     open_interest_usd: r6(v.oiUsd),
