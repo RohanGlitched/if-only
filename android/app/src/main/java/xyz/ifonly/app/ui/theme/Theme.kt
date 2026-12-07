@@ -20,6 +20,9 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.googlefonts.Font as GoogleFontFont
+import androidx.compose.ui.text.googlefonts.GoogleFont
+import xyz.ifonly.app.R
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import xyz.ifonly.core.model.World
@@ -96,21 +99,41 @@ data class IfType(val display: FontFamily, val ui: FontFamily, val mono: FontFam
     val code = TextStyle(fontFamily = mono, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp)
 }
 
+private val gmsFonts = GoogleFont.Provider(
+    providerAuthority = "com.google.android.gms.fonts",
+    providerPackage = "com.google.android.gms",
+    certificates = R.array.com_google_android_gms_fonts_certs,
+)
+
+/**
+ * Mona Sans. A bundled variable font (res/font/mona_sans.ttf) wins if present, since it carries the
+ * width axis for the Expanded display cut; otherwise Mona Sans comes from Google Fonts at runtime, and
+ * the system sans shows until it arrives (or if Play services is missing).
+ */
 @OptIn(ExperimentalTextApi::class)
 @SuppressLint("DiscouragedApi")
 private fun loadType(context: Context): IfType {
     val res = context.resources
     val mona = res.getIdentifier("mona_sans", "font", context.packageName)
     val mono = res.getIdentifier("jetbrains_mono", "font", context.packageName)
-    val ui = if (mona != 0) FontFamily(
-        listOf(400, 500, 600).map { w ->
+    val ui: FontFamily
+    val display: FontFamily
+    if (mona != 0) {
+        ui = FontFamily(listOf(400, 500, 600).map { w ->
             Font(mona, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w), FontVariation.width(100f)))
-        },
-    ) else FontFamily.SansSerif
-    val display = if (mona != 0) FontFamily(
-        Font(mona, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600), FontVariation.width(125f))),
-    ) else FontFamily.SansSerif
-    val monoFamily = if (mono != 0) FontFamily(Font(mono)) else FontFamily.Monospace
+        })
+        display = FontFamily(Font(mona, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600), FontVariation.width(125f))))
+    } else {
+        val g = GoogleFont("Mona Sans")
+        ui = FontFamily(
+            GoogleFontFont(g, gmsFonts, FontWeight.Normal),
+            GoogleFontFont(g, gmsFonts, FontWeight.Medium),
+            GoogleFontFont(g, gmsFonts, FontWeight.SemiBold),
+        )
+        display = FontFamily(GoogleFontFont(g, gmsFonts, FontWeight.SemiBold))
+    }
+    val monoFamily = if (mono != 0) FontFamily(Font(mono))
+    else FontFamily(GoogleFontFont(GoogleFont("JetBrains Mono"), gmsFonts, FontWeight.Normal))
     return IfType(display, ui, monoFamily)
 }
 

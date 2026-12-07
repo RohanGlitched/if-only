@@ -4,6 +4,7 @@ import xyz.ifonly.core.math.PmAmm
 import xyz.ifonly.core.model.Asset
 import xyz.ifonly.core.model.DataSource
 import xyz.ifonly.core.model.Event
+import xyz.ifonly.core.model.PriceSample
 import xyz.ifonly.core.model.Snapshot
 import xyz.ifonly.core.model.UserFacingException
 import xyz.ifonly.core.model.World
@@ -37,33 +38,51 @@ class ChainRepository(
             ?: throw UserFacingException("The If Only program isn't set up on devnet yet. Switch to simulated markets in Settings."))
             .also { cachedConfig = it }
 
+    /**
+     * One getMultipleAccounts call per refresh: config, oracles, Pyth updates, every event (ids come
+     * from config.next_event_id) and the owner's world account in each (PDAs), the owner's USDC account
+     * and the owner's own lamports. No getProgramAccounts, so public devnet RPC does not throttle it.
+     */
     override suspend fun snapshot(owner: String?): Snapshot {
-        val cfg = config()
+        val known = config()
         val now = clock()
-        val oracleKeys = Asset.entries.map { program.oracle(it.id).toBase58() }
-        val oracleInfos = rpc.accounts(oracleKeys)
-        val oracles = Asset.entries.mapNotNull { a ->
-            val o = oracleInfos[a.id]?.data?.let { runCatching { program.decodeOracle(it) }.getOrNull() } ?: return@mapNotNull null
-            pythAccounts[a] = o.pythAccount
-            a to o
-        }.toMap()
+        val nEvents = known.nextEventId.coerceIn(1, 40)
+        val ownerKey = owner?.let { Pubkey(it) }
+        val keys = ArrayList<String>()
+        keys += program.config.toBase58()
+        Asset.entries.forEach { keys += program.oracle(it.id).toBase58() }
+        Asset.entries.forEach { keys += pyth(it).toBase58() }
+        val eventIds = (0 until nEvents).toList()
+        eventIds.forEach { keys += program.event(it).toBase58() }
+        if (ownerKey != null) {
+            eventIds.forEach { keys += program.acct(it, ownerKey).toBase58() }
+            keys += Pubkey.ata(ownerKey, known.usdcMint, known.tokenProgram).toBase58()
+            keys += ownerKey.toBase58()
+        }
+        val infos = rpc.accounts(keys)
+        var i = 0
+        val cfg = infos[i++]?.data?.let { program.decodeConfig(it) }?.also { cachedConfig = it } ?: known
+        val oracleAccts = Asset.entries.map { infos[i++]?.data?.let { d -> runCatching { program.decodeOracle(d) }.getOrNull() } }
+        val pythInfos = Asset.entries.map { infos[i++] }
+        oracleAccts.filterNotNull().forEach { pythAccounts[Asset.of(it.assetId)] = it.pythAccount }
 
-        // Fresh Pyth reads beat the oracle cache when no keeper has sampled recently.
-        val pyth = rpc.accounts(Asset.entries.map { (pythAccounts[it] ?: IfOnlyProgram.PYTH_DEVNET[it]!!).toBase58() })
-        val oracleModels = Asset.entries.mapNotNull { a ->
-            val cached = oracles[a]?.let { program.toOracle(it) }
-            val live = pyth[a.id]?.data?.let { IfOnlyProgram.parsePyth(it) }
+        // A fresh Pyth read beats the oracle's cache when the keeper hasn't sampled recently.
+        val oracles = Asset.entries.mapNotNull { a ->
+            val cached = oracleAccts[a.id]?.let { program.toOracle(it) }
+            val live = pythInfos[a.id]?.takeIf { it.owner == xyz.ifonly.core.solana.Programs.PYTH_RECEIVER.toBase58() }?.data?.let { IfOnlyProgram.parsePyth(it) }
             when {
                 cached == null && live == null -> null
                 cached == null -> a to xyz.ifonly.core.model.Oracle(a, live!!.first, live.second, live.third, emptyList())
-                live != null && live.third > cached.publishTs -> a to cached.copy(price = live.first, conf = live.second, publishTs = live.third)
+                live != null && live.third > cached.publishTs ->
+                    a to cached.copy(price = live.first, conf = live.second, publishTs = live.third, history = cached.history + PriceSample(live.third, live.first))
                 else -> a to cached
             }
         }.toMap()
 
-        val events = rpc.programAccounts(program.id.toBase58(), listOf(0 to Base58.encode(Anchor.accountDiscriminator("Event"))))
-            .mapNotNull { (addr, data) -> runCatching { program.decodeEvent(addr, data) }.getOrNull() }
-            .onEach { escrows[it.model.id] = it.escrow }
+        val events = eventIds.mapNotNull { id ->
+            val info = infos[i++] ?: return@mapNotNull null
+            runCatching { program.decodeEvent(program.event(id).toBase58(), info.data) }.getOrNull()
+        }.onEach { escrows[it.model.id] = it.escrow }
             .map { it.model }
             .sortedWith(compareBy<Event> { if (it.isReality) 0 else 1 }.thenBy { if (it.isOpen) 0 else 1 }.thenBy { it.resolveTs })
         lastEvents = events
@@ -71,15 +90,14 @@ class ChainRepository(
         var accounts = emptyMap<Long, xyz.ifonly.core.model.WorldAccount>()
         var usdc = 0L
         var lamports = 0L
-        if (owner != null) {
-            accounts = rpc.programAccounts(
-                program.id.toBase58(),
-                listOf(0 to Base58.encode(Anchor.accountDiscriminator("WorldAccount")), 10 to owner),
-            ).mapNotNull { (_, d) -> runCatching { program.decodeWorldAccount(d).model }.getOrNull() }.associateBy { it.eventId }
-            usdc = rpc.tokenBalance(Pubkey.ata(Pubkey(owner), cfg.usdcMint, cfg.tokenProgram).toBase58())
-            lamports = rpc.balance(owner)
+        if (ownerKey != null) {
+            accounts = eventIds.mapNotNull { infos[i++]?.data?.let { d -> runCatching { program.decodeWorldAccount(d).model }.getOrNull() } }
+                .associateBy { it.eventId }
+            // SPL / Token-2022 account: mint 32, owner 32, then amount u64.
+            usdc = infos[i++]?.data?.takeIf { it.size >= 72 }?.let { xyz.ifonly.core.solana.BorshReader(it, 64).u64() } ?: 0L
+            lamports = infos[i++]?.lamports ?: 0L
         }
-        return Snapshot(now, cfg.params, oracleModels, events, accounts, usdc, lamports, source)
+        return Snapshot(now, cfg.params, oracles, events, accounts, usdc, lamports, source)
     }
 
     // ------------------------------------------------------------------ writes

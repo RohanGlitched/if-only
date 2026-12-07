@@ -47,7 +47,7 @@ enum class Source { Simulated, Devnet }
 /** App-wide settings and services. */
 class AppGraph(context: Context) {
     private val prefs = context.getSharedPreferences("ifonly.app", Context.MODE_PRIVATE)
-    val rpc = Rpc(BuildConfig.RPC_URL)
+    val rpc = Rpc(BuildConfig.RPC_URL, BuildConfig.RPC_FALLBACK)
     val api = Api(BuildConfig.API_BASE)
     val wallet = Wallet(context, rpc, api)
 

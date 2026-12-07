@@ -100,17 +100,19 @@ class IfOnlyProgram(val id: Pubkey) {
         )
     }
 
+    /** Oracle is zero-copy (repr C, no padding): fields are ordered for alignment, not as in the spec. */
     fun decodeOracle(data: ByteArray): OracleAccount {
         val r = reader("Oracle", data)
-        r.u8(); r.u8()
-        val asset = r.u8(); val source = r.u8()
-        val symbol = r.fixedString(8)
-        val feed = r.raw(32)
         val pyth = r.pubkey()
+        val feed = r.raw(32)
+        val symbol = r.fixedString(8)
         val price = r.u64(); val conf = r.u64(); val ts = r.i64()
         val head = r.u16(); val len = r.u16()
+        r.u8(); r.u8() // version, bump
+        val asset = r.u8(); val source = r.u8()
+        r.skip(8) // reserved
         val ring = List(128) { PriceSample(r.i64(), r.u64()) }
-        // Oldest first: the ring's next write slot is the oldest once it is full.
+        // Oldest first: once the ring is full, the next write slot holds the oldest sample.
         val hist = if (len < 128) ring.take(len) else List(128) { ring[(head + it) % 128] }
         return OracleAccount(asset, source, symbol, feed, pyth, price, conf, ts, hist)
     }
@@ -220,6 +222,14 @@ class IfOnlyProgram(val id: Pubkey) {
 
     fun trade(owner: Pubkey, eventId: Long, world: World, marketIdx: Int, sizeDelta: Long, maxSlippageBps: Int, prices: List<AccountMeta>) =
         Instruction(id, userAction(owner, eventId) + prices, data("trade") { u8(world.index); u8(marketIdx); i64(sizeDelta); u16(maxSlippageBps) })
+
+    /** Read-only quote; simulate it and read SwapQuote from the return data. */
+    fun quoteSwap(eventId: Long, dir: PmAmm.Dir, amountIn: Long) =
+        Instruction(id, listOf(AccountMeta.r(config), AccountMeta.r(event(eventId))), data("quote_swap") { u8(dir.code); u64(amountIn) })
+
+    data class SwapQuoteData(val amountOut: Long, val fee: Long, val pYesAfterPpm: Long, val poolX: Long, val poolY: Long, val poolL: Double)
+
+    fun decodeSwapQuote(b: ByteArray) = BorshReader(b).let { r -> SwapQuoteData(r.u64(), r.u64(), r.u64(), r.u64(), r.u64(), r.f64()) }
 
     fun land(
         cranker: Pubkey, owner: Pubkey, eventId: Long, escrow: Pubkey, realityEscrow: Pubkey, mint: Pubkey, tokenProgram: Pubkey,

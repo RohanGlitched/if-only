@@ -76,7 +76,7 @@ fun EventsScreen(vm: AppViewModel, s: Snapshot?, bottomPad: PaddingValues, onOpe
                 Spacer(Modifier.width(10.dp))
                 Text("If Only", style = If.type.h1, color = c.ink, modifier = Modifier.weight(1f))
                 Text(
-                    if (source == Source.Devnet) "Devnet. Practice dollars" else "Simulated. Practice dollars",
+                    if (source == Source.Devnet) "Devnet. Practice dollars" else "Simulated",
                     style = If.type.small, color = c.ink2,
                     modifier = Modifier.clip(ChipShape).border(1.dp, c.line, ChipShape).padding(horizontal = 10.dp, vertical = 5.dp),
                 )
@@ -182,7 +182,9 @@ fun EventCard(s: Snapshot, e: Event, followed: Boolean, onFollow: () -> Unit, on
         OddsBar(p)
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (impact != null) {
+            if (impact != null && impact.first == 0L && e.isOpen) {
+                Text("No branch trades yet. Be the first to price the impact.", style = If.type.small, color = c.ink2)
+            } else if (impact != null) {
                 Text("Impact on ${e.primaryAsset.symbol}", style = If.type.small, color = c.ink2)
                 Spacer(Modifier.width(6.dp))
                 Text(

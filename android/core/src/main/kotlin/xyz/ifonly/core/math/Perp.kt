@@ -110,8 +110,8 @@ object Perp {
      * Probability implied by the branch premiums: p = −π_no/(π_yes − π_no), valid only when the signs differ.
      */
     fun impliedP(piYes: Double, piNo: Double): Double? {
-        if (piYes == piNo) return null
-        if (piYes.sign == piNo.sign && piYes != 0.0 && piNo != 0.0) return null
+        // Undefined until both worlds carry a premium, and only meaningful when they point opposite ways.
+        if (piYes == 0.0 || piNo == 0.0 || piYes.sign == piNo.sign) return null
         val p = -piNo / (piYes - piNo)
         return if (p in 0.0..1.0) p else null
     }

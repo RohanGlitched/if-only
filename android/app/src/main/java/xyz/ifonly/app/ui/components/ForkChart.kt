@@ -115,18 +115,32 @@ private class Geo(val size: Size, val d: ForkData, val padL: Float, val padR: Fl
     fun y(price: Double) = (padT + (h - padT - padB) * (1 - (price - lo) / (hi - lo))).toFloat()
     fun price(y: Float) = lo + (1 - (y - padT) / (h - padT - padB)) * (hi - lo)
 
+    /**
+     * Where a branch ends on screen. With no branch trades yet both worlds price at spot; they are
+     * drawn a hair apart (YES above) so both colours stay visible.
+     */
+    private val minSplit = 2.5f * (size.height / 300f).coerceIn(1f, 3f)
+    fun c(w: World) = if (w == World.Yes) d.cYes else d.cNo
+
+    fun endY(w: World): Float {
+        val raw = y(c(w))
+        if (abs(y(d.cYes) - y(d.cNo)) >= 2 * minSplit) return raw
+        val mid = (y(d.cYes) + y(d.cNo)) / 2
+        return if (w == World.Yes) mid - minSplit else mid + minSplit
+    }
+
     /** Cubic from now to the branch end: leaves "now" level, then splays to C_w. */
-    fun branch(c: Double): Path = Path().apply {
+    fun branch(w: World): Path = Path().apply {
         val y0 = y(d.spot)
-        val y1 = y(c)
+        val y1 = endY(w)
         val dx = xEnd - xNow
         moveTo(xNow, y0)
         cubicTo(xNow + dx * 0.42f, y0, xEnd - dx * 0.38f, y1, xEnd, y1)
     }
 
-    fun branchPoint(c: Double, t: Float): Offset {
+    fun branchPoint(w: World, t: Float): Offset {
         val y0 = y(d.spot)
-        val y1 = y(c)
+        val y1 = endY(w)
         val dx = xEnd - xNow
         val p0 = Offset(xNow, y0)
         val p1 = Offset(xNow + dx * 0.42f, y0)
@@ -137,14 +151,14 @@ private class Geo(val size: Size, val d: ForkData, val padL: Float, val padR: Fl
     }
 
     /** Point on the branch at screen x (by bisection on the curve parameter). */
-    fun branchAtX(c: Double, x: Float): Offset {
+    fun branchAtX(w: World, x: Float): Offset {
         var a = 0f
         var b = 1f
         repeat(24) {
             val m = (a + b) / 2
-            if (branchPoint(c, m).x < x) a = m else b = m
+            if (branchPoint(w, m).x < x) a = m else b = m
         }
-        return branchPoint(c, (a + b) / 2)
+        return branchPoint(w, (a + b) / 2)
     }
 
     val historyPoints: List<Offset> by lazy {
@@ -155,8 +169,20 @@ private class Geo(val size: Size, val d: ForkData, val padL: Float, val padR: Fl
         hs.map { Offset(padL + (xNow - padL) * ((it.ts - t0).toFloat() / (t1 - t0)), y(it.price / 1e6)) } + Offset(xNow, y(d.spot))
     }
 
+    /** Dense histories draw as a line; sparse ones (a young devnet oracle) as a Catmull-Rom curve. */
     fun historyPath(): Path = Path().apply {
-        historyPoints.forEachIndexed { i, o -> if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }
+        val p = historyPoints
+        if (p.size < 40) {
+            moveTo(p[0].x, p[0].y)
+            for (i in 0 until p.size - 1) {
+                val p0 = p[maxOf(i - 1, 0)]; val p1 = p[i]; val p2 = p[i + 1]; val p3 = p[minOf(i + 2, p.size - 1)]
+                cubicTo(
+                    p1.x + (p2.x - p0.x) / 6f, p1.y + (p2.y - p0.y) / 6f,
+                    p2.x - (p3.x - p1.x) / 6f, p2.y - (p3.y - p1.y) / 6f,
+                    p2.x, p2.y,
+                )
+            }
+        } else p.forEachIndexed { i, o -> if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }
     }
 }
 
@@ -245,8 +271,8 @@ fun ForkChart(
             val gapAlpha = (1 - t).coerceIn(0f, 1f)
             if (gapAlpha > 0f) {
                 val yS = geo.y(data.spot)
-                listOf(World.Yes to data.cYes, World.No to data.cNo).forEach { (w, cw) ->
-                    val area = geo.branch(cw).apply { lineTo(geo.xEnd, yS); lineTo(geo.xNow, yS); close() }
+                World.entries.forEach { w ->
+                    val area = geo.branch(w).apply { lineTo(geo.xEnd, yS); lineTo(geo.xNow, yS); close() }
                     drawPath(area, c.world(w).copy(alpha = (if (mini) 0.10f else 0.12f) * gapAlpha))
                 }
                 // The expected path, S = p·C_yes + (1−p)·C_no, sits on the spot level.
@@ -260,9 +286,9 @@ fun ForkChart(
             drawPath(geo.historyPath(), c.ink, style = Stroke(strokeBase, cap = StrokeCap.Round, join = StrokeJoin.Round))
 
             // Branches.
-            listOf(World.Yes to data.cYes, World.No to data.cNo).forEach { (w, cw) ->
+            World.entries.forEach { w ->
                 val pw = if (w == World.Yes) pAnim else 1 - pAnim
-                val path = geo.branch(cw)
+                val path = geo.branch(w)
                 val baseW = (if (mini) 1.2.dp.toPx() else 1.5.dp.toPx()) + (if (mini) 2.2.dp.toPx() else 3.5.dp.toPx()) * pw
                 val baseA = 0.35f + 0.65f * pw
                 when {
@@ -276,7 +302,7 @@ fun ForkChart(
                     else -> {
                         val fade = (1 - t * 1.8f).coerceIn(0f, 1f)
                         if (fade > 0) drawPath(path, c.world(w).copy(alpha = baseA * fade), style = Stroke(baseW, cap = StrokeCap.Round))
-                        if (!reduced && t in 0.001f..0.999f) dissolve(geo, cw, c.world(w), t, particles)
+                        if (!reduced && t in 0.001f..0.999f) dissolve(geo, w, c.world(w), t, particles)
                     }
                 }
             }
@@ -322,8 +348,8 @@ private fun DrawScope.grid(geo: Geo, c: IfColors, m: TextMeasurer, style: TextSt
 }
 
 private fun DrawScope.endLabels(geo: Geo, c: IfColors, m: TextMeasurer, style: TextStyle, winner: World?, t: Float) {
-    val yY = geo.y(geo.d.cYes)
-    val yN = geo.y(geo.d.cNo)
+    val yY = geo.endY(World.Yes)
+    val yN = geo.endY(World.No)
     // Impact bracket between the two branch ends.
     val bx = geo.xEnd + 4.dp.toPx()
     val a = (1 - t).coerceIn(0f, 1f)
@@ -373,11 +399,11 @@ private fun DrawScope.timeLabels(geo: Geo, c: IfColors, m: TextMeasurer, style: 
 }
 
 /** The losing world breaks into particles that drift away and fade. */
-private fun DrawScope.dissolve(geo: Geo, cw: Double, color: Color, t: Float, particles: List<Triple<Float, Float, Float>>) {
+private fun DrawScope.dissolve(geo: Geo, w: World, color: Color, t: Float, particles: List<Triple<Float, Float, Float>>) {
     val drift = 46.dp.toPx()
-    val away = if (cw >= geo.d.spot) -1f else 1f
+    val away = if (w == World.Yes) -1f else 1f
     particles.forEach { (u, ang, speed) ->
-        val base = geo.branchPoint(cw, 0.08f + 0.92f * u)
+        val base = geo.branchPoint(w, 0.08f + 0.92f * u)
         val e = t * speed
         val pos = base + Offset(cos(ang) * drift * e, sin(ang) * drift * e * 0.6f + away * drift * 0.5f * e * e)
         val a = ((1 - t) * (1 - t)).coerceIn(0f, 1f) * (0.5f + 0.5f * u)
@@ -393,9 +419,9 @@ private fun DrawScope.scrubMarks(geo: Geo, c: IfColors, x: Float) {
         drawCircle(c.ink, 4.dp.toPx(), p)
         drawCircle(c.surface, 2.dp.toPx(), p)
     } else {
-        listOf(World.Yes to geo.d.cYes, World.No to geo.d.cNo).forEach { (w, cw) ->
+        World.entries.forEach { w ->
             if (geo.d.outcome != null && geo.d.outcome != w) return@forEach
-            val p = geo.branchAtX(cw, x)
+            val p = geo.branchAtX(w, x)
             drawCircle(c.world(w), 4.5.dp.toPx(), p)
             drawCircle(c.surface, 2.dp.toPx(), p)
         }
@@ -410,7 +436,7 @@ private fun ScrubCard(geo: Geo, d: ForkData, x: Float, width: Int) {
     val left = (x - cardW / 2).coerceIn(0f, (width - cardW).coerceAtLeast(0f))
     // Sit above or below the points being read, whichever leaves them visible.
     val ys = if (x <= geo.xNow) listOf(geo.historyPoints.minByOrNull { abs(it.x - x) }?.y ?: 0f)
-    else listOf(d.cYes, d.cNo).map { geo.branchAtX(it, x).y }
+    else World.entries.map { geo.branchAtX(it, x).y }
     val below = ys.average() < geo.h / 2
     val top = if (below) (geo.h - geo.padB - with(density) { 92.dp.toPx() }) else 0f
     Column(
@@ -432,9 +458,13 @@ private fun ScrubCard(geo: Geo, d: ForkData, x: Float, width: Int) {
             val f = ((x - geo.xNow) / (geo.xEnd - geo.xNow)).coerceIn(0f, 1f)
             val ts = d.now + ((d.resolveTs - d.now) * f).toLong()
             Text(if (f > 0.98f) "At the event" else fmtTime(ts, d.resolveTs - d.now > 20 * 3600), style = If.type.small, color = c.ink2)
-            listOf(World.Yes to d.cYes, World.No to d.cNo).forEach { (w, cw) ->
+            World.entries.forEach { w ->
                 if (d.outcome != null && d.outcome != w) return@forEach
-                val price = geo.price(geo.branchAtX(cw, x).y)
+                // Read the price along the branch, not off the screen (ends may be nudged apart).
+                val y0 = geo.y(d.spot)
+                val span = geo.endY(w) - y0
+                val f = if (abs(span) > 0.01f) (geo.branchAtX(w, x).y - y0) / span else 0f
+                val price = d.spot + f * (geo.c(w) - d.spot)
                 val pos = d.positions[w]
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Dot(c.world(w), 7.dp)

@@ -171,7 +171,12 @@ fun EventScreen(vm: AppViewModel, s: Snapshot, eventId: Long, onBack: () -> Unit
                         }
                         Spacer(Modifier.height(10.dp))
                         val imp = e.impact(s.spot(e.primaryAsset))
-                        if (imp != null) {
+                        if (imp != null && imp.first == 0L) {
+                            Text(
+                                "No branch trades yet, so the perps don't price this event. The first long or short in either world sets its impact on ${e.primaryAsset.symbol}.",
+                                style = If.type.small, color = c.ink2,
+                            )
+                        } else if (imp != null) {
                             Text(
                                 "The market prices this event at ${if (imp.first >= 0) "+" else "−"}${Fmt.price(abs(imp.first), e.primaryAsset)} on ${e.primaryAsset.symbol} (${Fmt.pct(imp.second, 1, signed = true)}). A gap between the two odds is an arbitrage signal.",
                                 style = If.type.small, color = c.ink2,

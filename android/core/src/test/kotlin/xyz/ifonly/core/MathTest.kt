@@ -155,7 +155,7 @@ class PerpTest {
         // π_yes = +3.8%, π_no = −2.3% → p = 0.023/0.061
         assertEquals(0.023 / 0.061, Perp.impliedP(0.038, -0.023)!!, 1e-12)
         assertNull(Perp.impliedP(0.01, 0.02))
-        assertNotNull(Perp.impliedP(0.0, -0.01))
+        assertNull(Perp.impliedP(0.0, -0.01))
         val (d, pct) = Perp.impact(S, scale * 38 / 1000, -scale * 23 / 1000, scale)
         assertTrue(kotlin.math.abs(S * 61 / 1000 - d) <= 2, "impact $d")
         assertEquals(0.061, pct, 1e-6)

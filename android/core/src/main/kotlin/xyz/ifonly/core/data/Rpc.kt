@@ -24,8 +24,14 @@ import java.util.Base64
 
 class RpcException(message: String, val logs: List<String> = emptyList()) : IOException(message)
 
-/** A small Solana JSON-RPC client (pure JVM, so it is testable off-device). */
-class Rpc(private val url: String) {
+/**
+ * A small Solana JSON-RPC client (pure JVM, so it is testable off-device). Takes a primary URL and
+ * fallbacks: if the primary can't be reached (not just rate-limited), later calls use the next one.
+ */
+class Rpc(vararg urls: String) {
+    private val urls = urls.filter { it.isNotBlank() }.distinct()
+    @Volatile private var current = 0
+    val url: String get() = urls[current]
     private val json = Json { ignoreUnknownKeys = true }
     private var nextId = 1
 
@@ -37,9 +43,11 @@ class Rpc(private val url: String) {
             } catch (e: RpcException) {
                 throw e
             } catch (e: IOException) {
-                // Public devnet RPC rate-limits bursts; back off and retry a few times.
-                if (++attempt >= 4) throw IOException("Can't reach Solana devnet. Check your connection and try again.", e)
-                delay(400L * attempt * attempt)
+                // Public devnet RPC rate-limits bursts (HTTP 429); back off and retry.
+                val limited = e.message?.contains("429") == true
+                if (!limited && current < urls.size - 1) { current++; continue }
+                if (++attempt >= if (limited) 6 else 4) throw IOException("Can't reach Solana devnet. Check your connection and try again.", e)
+                delay(if (limited) 900L * attempt else 400L * attempt * attempt)
             }
         }
         @Suppress("UNREACHABLE_CODE")
@@ -50,7 +58,7 @@ class Rpc(private val url: String) {
         val body = buildJsonObject {
             put("jsonrpc", "2.0"); put("id", nextId++); put("method", method); put("params", params)
         }
-        val conn = (URI(url).toURL().openConnection() as HttpURLConnection).apply {
+        val conn = (URI(urls[current]).toURL().openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 12_000
             readTimeout = 20_000
@@ -60,9 +68,9 @@ class Rpc(private val url: String) {
         try {
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
             val code = conn.responseCode
-            if (code == 429 || code >= 500) throw IOException("RPC HTTP $code")
+            if (code == 429 || code !in 200..299) throw IOException("RPC HTTP $code")
             val text = conn.inputStream.bufferedReader().use { it.readText() }
-            val o = json.parseToJsonElement(text).jsonObject
+            val o = try { json.parseToJsonElement(text).jsonObject } catch (e: Exception) { throw IOException("RPC answered with something other than JSON", e) }
             o["error"]?.takeIf { it !is JsonNull }?.jsonObject?.let { err ->
                 val logs = (err["data"] as? JsonObject)?.get("logs")?.let { l -> (l as? JsonArray)?.map { it.jsonPrimitive.content } } ?: emptyList()
                 throw RpcException(err["message"]?.jsonPrimitive?.contentOrNull ?: "RPC error", logs)
@@ -141,6 +149,24 @@ class Rpc(private val url: String) {
             .jsonObject["value"]!!.jsonObject["amount"]!!.jsonPrimitive.content.toLong()
     } catch (e: RpcException) {
         0L // no token account yet
+    }
+
+    data class Simulation(val err: String?, val logs: List<String>, val returnData: ByteArray?, val unitsConsumed: Long?)
+
+    /** Full simulation result, including the program's return data (used by quote_swap). */
+    suspend fun simulateDetailed(tx: ByteArray): Simulation {
+        val v = call(
+            "simulateTransaction",
+            buildJsonArray {
+                add(JsonPrimitive(Base64.getEncoder().encodeToString(tx)))
+                add(cfg("encoding" to "base64", "commitment" to "confirmed", "sigVerify" to false, "replaceRecentBlockhash" to true))
+            },
+        ).jsonObject["value"]!!.jsonObject
+        val err = v["err"]?.takeIf { it !is JsonNull }?.toString()
+        val logs = (v["logs"] as? JsonArray)?.map { it.jsonPrimitive.content } ?: emptyList()
+        val rd = (v["returnData"] as? JsonObject)?.get("data")?.jsonArray?.get(0)?.jsonPrimitive?.content?.let { b64(it) }
+        val units = v["unitsConsumed"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.long
+        return Simulation(err, logs, rd, units)
     }
 
     /** Simulates without signature checks, so failures surface with program logs before any wallet prompt. */

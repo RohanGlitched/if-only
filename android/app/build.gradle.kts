@@ -16,16 +16,18 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        // -Prpc=https://devnet.helius-rpc.com/?api-key=... (or http://10.0.2.2:8899 for a local validator).
-        val rpc = (project.findProperty("rpc") as String?) ?: "https://api.devnet.solana.com"
-        buildConfigField("String", "RPC_URL", "\"$rpc\"")
-        // The web app that hosts /api/relay and /api/faucet. -PapiBase=https://... to override.
+        // The web app that hosts /api/relay, /api/faucet and /api/rpc. -PapiBase=https://... to override.
         val apiBase = (project.findProperty("apiBase") as String?) ?: "https://ifonlymarkets.xyz"
         buildConfigField("String", "API_BASE", "\"$apiBase\"")
+        // Primary RPC: the site's /api/rpc proxy (keeps the Helius key on the server). Public devnet is the
+        // fallback when the proxy can't be reached. -Prpc=... (or http://10.0.2.2:8899) replaces the primary.
+        val rpc = (project.findProperty("rpc") as String?) ?: "$apiBase/api/rpc"
+        buildConfigField("String", "RPC_URL", "\"$rpc\"")
+        buildConfigField("String", "RPC_FALLBACK", "\"https://api.devnet.solana.com\"")
         val programId = (project.findProperty("programId") as String?) ?: "HnUBnTfGvLezvU7VgsZu9y6bb3yhzK8CaMWrCkwh8ngt"
         buildConfigField("String", "PROGRAM_ID", "\"$programId\"")
-        // "sim" runs the on-device simulator until the program is live; "devnet" reads the chain.
-        val source = (project.findProperty("source") as String?) ?: "sim"
+        // "devnet" reads the live program; "sim" starts on the on-device simulator (a debug toggle in Settings).
+        val source = (project.findProperty("source") as String?) ?: "devnet"
         buildConfigField("String", "DEFAULT_SOURCE", "\"$source\"")
     }
 
@@ -59,6 +61,7 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.systemProperty("roborazzi.test.record", "true")
+                it.systemProperty("devnet", (project.findProperty("devnet") as String?) ?: "false")
                 it.maxHeapSize = "3g"
             }
         }
@@ -83,6 +86,8 @@ dependencies {
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui-tooling-preview")
+    // Mona Sans from Google Fonts at runtime, through Play services (no font files in the APK).
+    implementation("androidx.compose.ui:ui-text-google-fonts")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     implementation("androidx.core:core-ktx:1.16.0")

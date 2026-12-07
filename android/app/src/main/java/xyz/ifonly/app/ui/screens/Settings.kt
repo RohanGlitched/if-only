@@ -125,22 +125,33 @@ fun SettingsScreen(vm: AppViewModel, s: Snapshot?, bottomPad: PaddingValues, onS
 
         Group("Network") {
             Text("Solana devnet", style = If.type.title, color = c.ink)
-            Spacer(Modifier.height(8.dp))
-            Segmented(listOf("Simulated markets", "Live devnet program"), source.ordinal) { vm.setSource(Source.entries[it]) }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
-                if (source == Source.Simulated) "Markets run on this phone with the program's own math, so everything works offline. Switch to the live program once it is deployed."
-                else "Reading the If Only program on devnet. Prices come from Pyth.",
+                if (source == Source.Simulated) "Showing simulated markets that run on this phone. Turn Simulated off to use the live program."
+                else "Live If Only program on devnet. Prices come from Pyth.",
                 style = If.type.small, color = c.ink2,
             )
             Spacer(Modifier.height(10.dp))
             Hairline()
             Spacer(Modifier.height(8.dp))
             Text("RPC", style = If.type.small, color = c.ink2)
-            Text(BuildConfig.RPC_URL.substringBefore("?"), style = If.type.code, color = c.ink)
+            Text(vm.graph.rpc.url.substringBefore("?"), style = If.type.code, color = c.ink)
             Spacer(Modifier.height(6.dp))
             Text("API", style = If.type.small, color = c.ink2)
             Text(BuildConfig.API_BASE, style = If.type.code, color = c.ink)
+        }
+
+        Group("Debug") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Simulated", style = If.type.title, color = c.ink)
+                    Text("Run the program's math on this phone against a simulated market, for demos without a network.", style = If.type.small, color = c.ink2)
+                }
+                Switch(
+                    source == Source.Simulated, { vm.setSource(if (it) Source.Simulated else Source.Devnet) },
+                    colors = SwitchDefaults.colors(checkedTrackColor = c.ink, checkedThumbColor = c.bg, uncheckedTrackColor = c.raised, uncheckedBorderColor = c.line),
+                )
+            }
         }
 
         Group("Verify it yourself") {

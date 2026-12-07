@@ -18,7 +18,7 @@ Native Kotlin and Jetpack Compose app for If Only, a perp exchange for markets t
   The **world seam** splits the panel at P(YES). Swipe across it to move between worlds, with a haptic tick on each switch. The ticket is a spring bottom sheet tinted to the world you are in. It shows side, margin, leverage, and the outcome in each world: P&L at a target, the liquidation price, and "voided if the other world happens". The screen also has split/merge and "Buy odds" (a pm-AMM swap).
 - **Reality.** Plain SOL, BTC and ETH perps, where winning worlds land.
 - **Portfolio.** Balances and equity per world per event, positions with liquidation distance, landed positions, and the Land button.
-- **Settings.** Theme (system, light or dark), wallet, notifications, network (simulated or live devnet program), and verify links.
+- **Settings.** Theme (system, light or dark), wallet, notifications, network, a debug "Simulated" toggle, and verify links.
 - **Notifications.** A periodic WorkManager check, plus a live check while the app is open. Examples: "Your YES world landed: +$12.40" or "NO world voided, your dollar is back".
 
 The app supports predictive back, edge-to-edge insets, and both themes. It opts out of OEM forced dark (`forceDarkAllowed=false`). With "remove animations" turned on, motion becomes crossfades.
@@ -42,7 +42,11 @@ You need JDK 21 and the Android SDK (platform 36, build-tools 36). `local.proper
 ./gw.sh :core:test               # math, Borsh, IDL cross-check, SDK golden vectors, simulator
 ./gw.sh :app:testDebugUnitTest   # renders every screen to app/build/shots/*.png (Robolectric + Roborazzi)
 ./gw.sh :app:assembleDebug
+./gw.sh :core:test -Pdevnet=true --tests '*DevnetSmoke*'                # live program: decoders, quote_swap vs our pm-AMM, trade/split/swap simulations
+./gw.sh :app:testDebugUnitTest -Pdevnet=true --tests '*DevnetScreens*'  # screens rendered from a live devnet snapshot
 ```
+
+The app reads devnet in one `getMultipleAccounts` call per refresh: config, oracles, Pyth updates, every event (ids from `config.next_event_id`), the owner's world account in each, the USDC account, and the owner's lamports. It never calls `getProgramAccounts`, which public devnet RPC throttles hard.
 
 When no SDK is found, `settings.gradle.kts` leaves `:app` out, so `:core` still builds anywhere.
 
@@ -50,10 +54,10 @@ Gradle properties:
 
 | Property | Default | What it sets |
 |---|---|---|
-| `-Prpc=` | `https://api.devnet.solana.com` | RPC URL. Use a Helius devnet URL for production. |
-| `-PapiBase=` | `https://ifonlymarkets.xyz` | Web app serving `/api/relay` and `/api/faucet`. |
+| `-PapiBase=` | `https://ifonlymarkets.xyz` | Web app serving `/api/relay`, `/api/faucet` and `/api/rpc`. |
+| `-Prpc=` | `{apiBase}/api/rpc` | Primary RPC (the site's proxy keeps the Helius key server-side). Public devnet is the automatic fallback. |
 | `-PprogramId=` | the Anchor.toml devnet ID | Program ID. |
-| `-Psource=devnet` | `sim` | Starts on the live program instead of the simulator. Users can switch in Settings. |
+| `-Psource=sim` | `devnet` | Starts on the simulator. Settings has the same switch, labelled "Simulated", under Debug. |
 
 ## API contract (served by the web app)
 
@@ -67,4 +71,4 @@ Signing uses `keys/ifonly-release.keystore` (alias `ifonly`) and `IFONLY_KEYSTOR
 
 ## Fonts
 
-Drop `MonaSans[wdth,wght].ttf` into `app/src/main/res/font/mona_sans.ttf` (OFL, github.com/github/mona-sans), and optionally `jetbrains_mono.ttf`. The theme picks them up at runtime: display text uses width 125 at weight 600. Without them, the system sans stands in.
+Mona Sans and JetBrains Mono load at runtime from Google Fonts through Play services (`ui-text-google-fonts`, the standard GMS certificates in `res/values/font_certs.xml`). The system sans shows until they arrive, or if Play services is missing. A bundled `res/font/mona_sans.ttf` takes precedence, because it carries the width axis for the Expanded display cut (width 125).

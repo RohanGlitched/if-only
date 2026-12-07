@@ -1,0 +1,150 @@
+package xyz.ifonly.core
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume
+import org.junit.Before
+import org.junit.Test
+import xyz.ifonly.core.data.Api
+import xyz.ifonly.core.data.ChainRepository
+import xyz.ifonly.core.data.Rpc
+import xyz.ifonly.core.math.Perp
+import xyz.ifonly.core.math.PmAmm
+import xyz.ifonly.core.model.Asset
+import xyz.ifonly.core.model.World
+import xyz.ifonly.core.program.IfOnlyProgram
+import xyz.ifonly.core.solana.Anchor
+import xyz.ifonly.core.solana.Base58
+import xyz.ifonly.core.solana.Message
+import xyz.ifonly.core.solana.Pubkey
+import kotlin.math.abs
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Reads the live program on devnet and checks our decoders and instruction builders against it.
+ * Off by default (needs the network): ./gw.sh :core:test -Pdevnet=true --tests '*DevnetSmoke*'
+ */
+class DevnetSmokeTest {
+    private val rpc = Rpc(System.getProperty("rpc") ?: "https://api.devnet.solana.com")
+    private val program = IfOnlyProgram(Pubkey(IfOnlyProgram.DEVNET_ID))
+    private val admin = Pubkey("7md5ecBazJtGoHEkRvQaVSdNz7pyJrbmrHgx1L5NVJb4")
+
+    @Before fun gate() = Assume.assumeTrue("set -Pdevnet=true", System.getProperty("devnet") == "true")
+
+    private fun log(s: String) = println("[devnet] $s")
+
+    @Test fun configOraclesAndPyth() = runBlocking {
+        val cfg = program.decodeConfig(rpc.account(program.config.toBase58())!!.data)
+        log("config admin=${cfg.admin} mint=${cfg.usdcMint} tokenProgram=${cfg.tokenProgram} staleness=${cfg.maxStaleness} params=${cfg.params}")
+        assertEquals("ACSyQ1j6MWxKKt37e1rt8yY97XR9bk8v3rZDgirFwC76", cfg.usdcMint.toBase58())
+        assertEquals("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", cfg.tokenProgram.toBase58())
+        assertEquals(admin, cfg.admin)
+        assertEquals(1000, cfg.params.imBps); assertEquals(500, cfg.params.imBpsReality)
+        Asset.entries.forEach { a ->
+            assertEquals(
+                mapOf(Asset.SOL to "2BrLVnZeJqVY3oEbM3pMBwjK3ctZ3puJw4Dhu5T45MWa", Asset.BTC to "BXNzkH1ywm382uxtvhs9U2d4LSjNM1JQcW5rz8dPs4oY", Asset.ETH to "DaRitAhKNUyAKaJ8UGvLumiAbZg4LLKNYaN5zsdsqCeG")[a],
+                program.oracle(a.id).toBase58(),
+            )
+            val o = program.decodeOracle(rpc.account(program.oracle(a.id).toBase58())!!.data)
+            val pyth = IfOnlyProgram.parsePyth(rpc.account(o.pythAccount.toBase58())!!.data)
+            log("${a.symbol}: oracle price=${o.price / 1e6} ts=${o.publishTs} samples=${o.history.size} symbol=${o.symbol} pyth=${pyth?.first?.div(1e6)} pythTs=${pyth?.third}")
+            assertEquals(a.id, o.assetId)
+            assertEquals(a.symbol, o.symbol)
+            assertEquals(IfOnlyProgram.PYTH_DEVNET[a], o.pythAccount)
+            assertNotNull(pyth)
+            assertTrue(o.price > 0 && abs(pyth.first - o.price).toDouble() / o.price < 0.05, "oracle and Pyth agree within 5%")
+            if (o.history.size > 1) assertTrue(o.history.zipWithNext().all { (x, y) -> y.ts >= x.ts }, "history oldest first")
+        }
+    }
+
+    @Test fun eventsDecodeAndQuoteMatchesProgram() = runBlocking {
+        val events = rpc.programAccounts(program.id.toBase58(), listOf(0 to Base58.encode(Anchor.accountDiscriminator("Event"))))
+            .map { (addr, d) -> program.decodeEvent(addr, d) }
+        events.sortedBy { it.model.id }.forEach { e ->
+            val m = e.model
+            log("event ${m.id} ${m.status} kind=${m.kind} markets=${m.markets.map { it.asset }} p=${m.pool?.let { "%.4f".format(it.price(0)) }} pPerp=${m.pPerp()} split=${m.totalSplit / 1e6} traders=${m.traders} \"${m.question}\"")
+            assertEquals(program.event(m.id).toBase58(), m.address, "event PDA")
+            assertEquals(program.escrow(m.id), e.escrow, "escrow PDA")
+        }
+        val reality = events.first { it.model.id == 0L }.model
+        assertTrue(reality.isReality)
+        assertEquals(listOf(Asset.SOL, Asset.BTC, Asset.ETH), reality.markets.map { it.asset })
+        assertEquals(listOf(408000000000L, 525000000L, 16900000000L), reality.markets.map { it.skewScale })
+
+        // The program's own quote_swap vs our pm-AMM on the decoded pool.
+        val open = events.map { it.model }.filter { it.isOpen && !it.isReality && it.tradingOpen(System.currentTimeMillis() / 1000) }
+        Assume.assumeTrue("no open event to quote", open.isNotEmpty())
+        val cfg = program.decodeConfig(rpc.account(program.config.toBase58())!!.data)
+        open.forEach { e ->
+            listOf(PmAmm.Dir.BuyYes to 25_000_000L, PmAmm.Dir.BuyNo to 1_000_000_000L).forEach { (dir, amt) ->
+                val msg = Message.compile(admin, rpc.latestBlockhash(), listOf(program.quoteSwap(e.id, dir, amt)))
+                val sim = rpc.simulateDetailed(msg.unsignedTx())
+                assertNull(sim.err, "quote_swap failed: ${sim.logs.takeLast(5)}")
+                val onChain = program.decodeSwapQuote(sim.returnData!!)
+                val ours = PmAmm.quote(e.pool!!, dir, amt, cfg.params.swapFeeBps, System.currentTimeMillis() / 1000)!!
+                log("event ${e.id} $dir ${amt / 1e6}: chain out=${onChain.amountOut} fee=${onChain.fee} L=${onChain.poolL} | ours out=${ours.out} fee=${ours.fee} L=${ours.pool.lastL} | ${sim.unitsConsumed} CU")
+                assertEquals(onChain.fee, ours.fee)
+                // L decays with the clock, so allow for the seconds between our clock and the bank's.
+                assertTrue(abs(onChain.amountOut - ours.out).toDouble() / onChain.amountOut < 2e-4, "out differs: chain ${onChain.amountOut} ours ${ours.out}")
+            }
+        }
+    }
+
+    @Test fun worldAccountsDecodeAndTradeSimulates() = runBlocking {
+        val raw = rpc.programAccounts(program.id.toBase58(), listOf(0 to Base58.encode(Anchor.accountDiscriminator("WorldAccount"))))
+        val accts = raw.map { (addr, d) -> addr to program.decodeWorldAccount(d).model }
+        log("${accts.size} world accounts")
+        accts.take(6).forEach { (addr, a) -> log("acct $addr event=${a.eventId} owner=${a.owner.take(6)} bal=${a.bal.map { it / 1e6 }} open=${a.hasPositions} landed=${a.landed}") }
+        accts.forEach { (addr, a) -> assertEquals(program.acct(a.eventId, Pubkey(a.owner)).toBase58(), addr, "acct PDA") }
+        // The owner sits at offset 10, where the app's memcmp filter looks.
+        raw.forEach { (_, d) -> assertEquals(program.decodeWorldAccount(d).model.owner, Pubkey(d.copyOfRange(10, 42)).toBase58()) }
+
+        // Events by PDA (one getMultipleAccounts), as the app reads them.
+        val now = System.currentTimeMillis() / 1000
+        val cfg = program.decodeConfig(rpc.account(program.config.toBase58())!!.data)
+        val ids = (0 until cfg.nextEventId).toList()
+        val events = rpc.accounts(ids.map { program.event(it).toBase58() }).mapIndexedNotNull { i, info ->
+            info?.let { program.decodeEvent(program.event(ids[i]).toBase58(), it.data).model }
+        }.associateBy { it.id }
+        val pick = accts.map { it.second }.firstOrNull { a -> events[a.eventId]?.let { (it.tradingOpen(now) || it.isReality) && !a.landed } == true && a.bal[0] > 5_000_000 }
+        Assume.assumeTrue("no funded account to simulate a trade for", pick != null)
+        val e = events[pick!!.eventId]!!
+        val o = program.decodeOracle(rpc.account(program.oracle(e.markets[0].asset.id).toBase58())!!.data)
+        val size = Perp.sizeFor(10_000_000, o.price) // $10 notional
+        val owner = Pubkey(pick.owner)
+        val ix = program.trade(owner, e.id, World.Yes, 0, size, 300, program.priceAccounts(e.markets) { IfOnlyProgram.PYTH_DEVNET[it]!! })
+        val msg = Message.compile(owner, rpc.latestBlockhash(), listOf(IfOnlyProgram.computeUnitLimit(400_000), ix))
+        val sim = rpc.simulateDetailed(msg.unsignedTx())
+        log("trade sim event=${e.id} owner=${owner.short()} size=${size / 1e6} ${e.markets[0].asset}: err=${sim.err} CU=${sim.unitsConsumed}")
+        sim.logs.takeLast(4).forEach { log("  $it") }
+        assertNull(sim.err, "trade simulation failed")
+
+        // Split $1 from the owner's Token-2022 USDC account, and a swap with price accounts.
+        val ata = Pubkey.ata(owner, cfg.usdcMint, cfg.tokenProgram)
+        val escrow = program.decodeEvent(e.address, rpc.account(e.address)!!.data).escrow
+        val usdcBal = rpc.tokenBalance(ata.toBase58())
+        log("owner USDC (Token-2022 ATA ${ata.short()}): ${usdcBal / 1e6}")
+        if (usdcBal >= 1_000_000) {
+            val split = program.split(owner, e.id, escrow, ata, cfg.usdcMint, cfg.tokenProgram, 1_000_000)
+            val sSim = rpc.simulateDetailed(Message.compile(owner, rpc.latestBlockhash(), listOf(split)).unsignedTx())
+            log("split sim: err=${sSim.err} CU=${sSim.unitsConsumed}")
+            assertNull(sSim.err, "split simulation failed: ${sSim.logs.takeLast(4)}")
+        }
+        if (!e.isReality && pick.bal[1] > 2_000_000) {
+            val swap = program.swap(owner, e.id, PmAmm.Dir.BuyYes, 1_000_000, 0, program.priceAccounts(e.markets) { IfOnlyProgram.PYTH_DEVNET[it]!! })
+            val wSim = rpc.simulateDetailed(Message.compile(owner, rpc.latestBlockhash(), listOf(IfOnlyProgram.computeUnitLimit(400_000), swap)).unsignedTx())
+            log("swap sim: err=${wSim.err} CU=${wSim.unitsConsumed}")
+            assertNull(wSim.err, "swap simulation failed: ${wSim.logs.takeLast(4)}")
+        }
+    }
+
+    @Test fun chainRepositorySnapshot() = runBlocking {
+        val repo = ChainRepository(rpc, Api("https://ifonlymarkets.xyz"))
+        val s = repo.snapshot("7md5ecBazJtGoHEkRvQaVSdNz7pyJrbmrHgx1L5NVJb4")
+        log("snapshot: ${s.events.size} events, oracles=${s.oracles.mapValues { it.value.price / 1e6 }}, admin usdc=${s.usdc / 1e6}, sol=${s.lamports / 1e9}, accounts=${s.accounts.keys}")
+        assertTrue(s.events.any { it.isReality })
+        assertEquals(3, s.oracles.size)
+    }
+}

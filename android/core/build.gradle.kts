@@ -22,6 +22,10 @@ dependencies {
 }
 
 tasks.test {
+    // ./gw.sh :core:test -Pdevnet=true runs DevnetSmokeTest against the live program.
+    systemProperty("devnet", (project.findProperty("devnet") as String?) ?: "false")
+    project.findProperty("rpc")?.let { systemProperty("rpc", it as String) }
+    outputs.upToDateWhen { false }
     testLogging {
         events("passed", "failed", "skipped")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
