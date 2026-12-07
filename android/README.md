@@ -43,6 +43,7 @@ You need JDK 21 and the Android SDK (platform 36, build-tools 36). `local.proper
 ./gw.sh :app:testDebugUnitTest   # renders every screen to app/build/shots/*.png (Robolectric + Roborazzi)
 ./gw.sh :app:assembleDebug
 ./gw.sh :core:test -Pdevnet=true --tests '*DevnetSmoke*'                # live program: decoders, quote_swap vs our pm-AMM (exact), swap cut-off, trade/split/swap simulations
+./gw.sh :core:test -Pdevnet=true --tests '*DevnetLand*'                 # v4 land_v2 paid to the wallet, simulated on a live resolved account
 ./gw.sh :core:test -Pdevnet=true --tests '*DevnetFlow*'                 # a fresh 0-SOL practice key: faucet (rent: false), then open_account_v2/split/trade_v2/swap/merge through the relayer
 ./gw.sh :app:testDebugUnitTest -Pdevnet=true --tests '*DevnetScreens*'  # screens rendered from a live devnet snapshot
 ```
@@ -75,6 +76,11 @@ Gradle properties:
   - Authorization uses chain `solana:devnet`.
   - A newly connected wallet with no USDC gets the faucet automatically.
   - The status pill reads "Approve in Solflare", then "Confirming on Solana". A rejection reads "Cancelled in Solflare. Nothing was sent."
+- **Program v4:**
+  - Liquidation distance follows the program's EMA curve: the premium EMA is advanced by dt/(dt+600 s), and a position is liquidatable when its equity on the curve at the EMA skew falls below maintenance.
+  - Landings with no winning positions pass the owner's USDC account and are paid straight to the wallet ("Paid $x to your wallet").
+  - Every trade is `trade_v2`; the legacy builder is gone.
+  - Swaps ask for 600k compute units, the relay's cap.
 - **Positions:** each card shows "If you close now: net", meaning the exit price with impact, less the fee, which is what Close pays. The mark P&L is shown underneath. Close takes two taps: "Close", then "Close for −$0.60?".
 - **Landing:** "Land now" lands your own account. For the first 10 minutes after resolution only the owner can land; after that the keeper lands every account. Reality's price accounts go along read-only.
 - **Margin (program v2):** checked at exit prices and against oracle equity minus closing impact. Liquidation is at the oracle price. Risk-increasing trades need a fresh feed (120 s) and at least $1 notional, so ETH is reduce-only while its devnet feed is stale. Oracle events stop odds swaps in the last quarter of the pool's life.

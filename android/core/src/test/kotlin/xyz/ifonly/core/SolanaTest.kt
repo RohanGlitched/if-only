@@ -97,10 +97,10 @@ class ProgramTest {
     private val owner = Pubkey("7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE")
 
     @Test fun tradeInstructionLayout() {
-        val ix = p.trade(owner, 3, World.No, 1, -2_500_000, 50, emptyList())
+        val ix = p.tradeV2(owner, 3, World.No, 1, -2_500_000, 61_000_000, emptyList())
         val r = BorshReader(ix.data)
-        assertContentEquals(Anchor.ixDiscriminator("trade"), r.raw(8))
-        assertEquals(1, r.u8()); assertEquals(1, r.u8()); assertEquals(-2_500_000, r.i64()); assertEquals(50, r.u16())
+        assertContentEquals(Anchor.ixDiscriminator("trade_v2"), r.raw(8))
+        assertEquals(1, r.u8()); assertEquals(1, r.u8()); assertEquals(-2_500_000, r.i64()); assertEquals(61_000_000, r.u64())
         assertEquals(0, r.remaining)
         assertEquals(listOf(owner, p.config, p.event(3), p.acct(3, owner)), ix.accounts.map { it.pubkey })
         assertTrue(ix.accounts[0].signer && !ix.accounts[0].writable)
@@ -168,10 +168,7 @@ class ProgramTest {
         }
         assertEquals(listOf("world", "market_idx", "size_delta", "max_slippage_bps"), idl.instructions["trade"]!!.args.map { it.name })
         assertEquals(listOf("dir", "amount_in", "min_out"), idl.instructions["swap"]!!.args.map { it.name })
-        assertEquals(
-            p.trade(owner, 3, World.No, 1, -2_500_000, 50, emptyList()).data.toList(),
-            idl.encodeArgs("trade", mapOf("world" to 1, "market_idx" to 1, "size_delta" to -2_500_000L, "max_slippage_bps" to 50)).toList(),
-        )
+
         val names = idl.instructions["land"]!!.accounts.map { it.name }
         assertEquals(listOf("cranker", "config", "event", "acct", "owner", "reality", "reality_acct", "escrow", "reality_escrow", "usdc_mint", "token_program", "system_program"), names)
         assertEquals(listOf("owner", "config", "event", "acct", "escrow", "owner_usdc", "usdc_mint", "token_program"), idl.instructions["split"]!!.accounts.map { it.name })

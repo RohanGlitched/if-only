@@ -95,23 +95,67 @@ class GoldenSdkTest {
         )
     }
 
-    /** perp.ts worldRisk / marginOk / liquidationPrice on the same two-market account. */
-    @Test fun v2WorldRiskMatchesSdk() {
-        val prices = listOf(61_430_000L, 47_915_000_000L)
-        val scales = listOf(408_000_000_000L, 525_000_000L)
-        val skews = listOf(listOf(25_000_000_000L, -40_000_000L), listOf(-9_000_000_000L, 3_000_000L))
-        val pos = listOf(listOf(8_000_000L to 61_200_000L, -3_000L to 47_900_000_000L), listOf(-5_000_000L to 61_500_000L, 0L to 0L))
-        val bal = listOf(120_000_000L, 80_000_000L)
-        val want = listOf(
-            listOf(162854509L, 121795000L, 63518500L, 31759250L, 5228L, 58271272L) to 49583756.52922115,
-            listOf(87123490L, 80350000L, 30715000L, 15357500L, 1882L, 49633118L) to 73809093.08419068,
-        )
-        for (w in 0..1) {
-            val hs = (0..1).map { m -> xyz.ifonly.core.math.Perp.Holding(pos[w][m].first, pos[w][m].second, prices[m], skews[w][m], scales[m]) }
-            val r = xyz.ifonly.core.math.Perp.worldRisk(bal[w], hs, 1000, 500)
-            assertEquals(want[w].first, listOf(r.equity, r.equityOracle, r.im, r.mm, r.impact, r.free), "world $w")
-            assertEquals(false, r.liquidatable); assertEquals(true, r.marginOk)
-            assertEquals(want[w].second, xyz.ifonly.core.math.Perp.liquidationSpot(bal[w], hs, 0, 500)!!, 1e-6)
+    // ---- v4 (sdk perp.ts emaSkewAt / worldRisk / liquidationPrice / liquidationFill), generated from the SDK.
+    private val v4Ema = listOf(
+        1796600000L to listOf(18360000000L, -31500000L, -8160000000L, 2625000L),
+        1796600090L to listOf(19226086080L, -32608695L, -8269564320L, 2673909L),
+        1796603600L to listOf(24051424560L, -38785708L, -8879997600L, 2946426L),
+    )
+    private val v4Risk = listOf(
+        Triple(1796600000L, 0, listOf(162854509L, 121795000L, 152529265L, 32433533L, 63518500L, 31759250L, 5228L, 58271272L)) to false,
+        Triple(1796600000L, 1, listOf(87123490L, 80350000L, 86491120L, 15050444L, 30715000L, 15357500L, 1882L, 49633118L)) to false,
+        Triple(1796600090L, 0, listOf(162854509L, 121795000L, 153876033L, 32470516L, 63518500L, 31759250L, 5228L, 58271272L)) to false,
+        Triple(1796600090L, 1, listOf(87123490L, 80350000L, 86573605L, 15046319L, 30715000L, 15357500L, 1882L, 49633118L)) to false,
+        Triple(1796603600L, 0, listOf(162854509L, 121795000L, 161379468L, 32676561L, 63518500L, 31759250L, 5228L, 58271272L)) to false,
+        Triple(1796603600L, 1, listOf(87123490L, 80350000L, 87033150L, 15023342L, 30715000L, 15357500L, 1882L, 49633118L)) to false,
+    )
+    private val v4Liq = listOf(
+        Triple(1796600000L, 0, 46308259.46289758),
+        Triple(1796600000L, 1, 75315369.71253859),
+        Triple(1796600090L, 0, 46174328.70973787),
+        Triple(1796600090L, 1, 75336013.18854856),
+        Triple(1796603600L, 0, 45437972.583045535),
+        Triple(1796603600L, 1, 75451234.97974367),
+    )
+    private val v4Fill = listOf(
+        Triple(1796600000L, 0, 64193747L),
+        Triple(1796600000L, 1, 60201776L),
+        Triple(1796600090L, 0, 64324148L),
+        Triple(1796600090L, 1, 60185279L),
+        Triple(1796603600L, 0, 65050669L),
+        Triple(1796603600L, 1, 60093370L),
+    )
+
+    private val v4Prices = listOf(61_430_000L, 47_915_000_000L)
+    private val v4Scales = listOf(408_000_000_000L, 525_000_000L)
+    private val v4Skews = listOf(listOf(25_000_000_000L, -40_000_000L), listOf(-9_000_000_000L, 3_000_000L))
+    private val v4Ema0 = listOf(listOf(4_500_000, -6_000_000), listOf(-2_000_000, 500_000))
+    private val v4Pos = listOf(listOf(8_000_000L to 61_200_000L, -3_000L to 47_900_000_000L), listOf(-5_000_000L to 61_500_000L, 0L to 0L))
+    private val v4Bal = listOf(120_000_000L, 80_000_000L)
+    private val v4Ts = 1_796_600_000L
+
+    private fun v4Holdings(w: Int, now: Long) = (0..1).map { m ->
+        val ema = xyz.ifonly.core.math.Perp.emaSkewAt(v4Skews[w][m], v4Scales[m], v4Ema0[w][m], v4Ts, now, 600)
+        xyz.ifonly.core.math.Perp.Holding(v4Pos[w][m].first, v4Pos[w][m].second, v4Prices[m], v4Skews[w][m], v4Scales[m], ema)
+    }
+
+    @Test fun v4EmaRiskAndLiquidationMatchSdk() {
+        v4Ema.forEach { (now, want) ->
+            val got = (0..1).flatMap { w -> (0..1).map { m -> xyz.ifonly.core.math.Perp.emaSkewAt(v4Skews[w][m], v4Scales[m], v4Ema0[w][m], v4Ts, now, 600) } }
+            assertEquals(want, got, "ema at $now")
+        }
+        assertEquals(25_000_000_000L, xyz.ifonly.core.math.Perp.emaSkewAt(25_000_000_000L, v4Scales[0], 4_500_000, 0, v4Ts, 600))
+        v4Risk.forEach { (key, liquidatable) ->
+            val (now, w, want) = key
+            val r = xyz.ifonly.core.math.Perp.worldRisk(v4Bal[w], v4Holdings(w, now), 1000, 500)
+            assertEquals(want, listOf(r.equity, r.equityOracle, r.equityEma, r.mmEma, r.im, r.mm, r.impact, r.free), "risk $now $w")
+            assertEquals(liquidatable, r.liquidatable)
+        }
+        v4Liq.forEach { (now, w, want) ->
+            assertEquals(want, xyz.ifonly.core.math.Perp.liquidationSpot(v4Bal[w], v4Holdings(w, now), 0, 500)!!, 1e-6, "liq $now $w")
+        }
+        v4Fill.forEach { (now, w, want) ->
+            assertEquals(want, xyz.ifonly.core.math.Perp.liquidationFill(v4Holdings(w, now)[0]), "fill $now $w")
         }
     }
 

@@ -55,7 +55,9 @@ object Ticket {
     fun holdings(s: Snapshot, e: Event, w: World, acct: WorldAccount?, m: Int = -1, replace: Perp.Position? = null, skewDelta: Long = 0): List<Perp.Holding> =
         e.markets.mapIndexed { k, mk ->
             val p = if (k == m && replace != null) replace else acct?.positions(w)?.getOrNull(k) ?: Perp.Position()
-            Perp.Holding(p.size, p.entry, s.spot(mk.asset), mk.skew[w.index] + if (k == m) skewDelta else 0, mk.skewScale)
+            // The program updates the EMA with the pre-trade skew before the trade moves it.
+            val ema = e.emaSkewAt(w, k, s.now, s.config.emaTau)
+            Perp.Holding(p.size, p.entry, s.spot(mk.asset), mk.skew[w.index] + if (k == m) skewDelta else 0, mk.skewScale, ema, e.conditionBounds(w, k))
         }
 
     fun risk(s: Snapshot, e: Event, w: World, acct: WorldAccount): Perp.WorldRisk =

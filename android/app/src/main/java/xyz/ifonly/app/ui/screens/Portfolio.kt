@@ -144,7 +144,10 @@ private fun EventHolding(vm: AppViewModel, s: Snapshot, e: Event, a: WorldAccoun
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text("${if (l.size > 0) "Long" else "Short"} ${Fmt.size(l.size, asset)} if ${l.world.label}", style = If.type.label, color = if (void) c.ink2 else c.ink)
-                    Text(if (void) "Voided" else "Entry ${Fmt.price(l.entry, asset)}", style = If.type.numTiny, color = c.ink2)
+                    Text(
+                        if (void) "Void (refunded): ${l.world.dollar} isn't redeemable; your ${l.world.other.dollar} lands" else "Entry ${Fmt.price(l.entry, asset)}",
+                        style = If.type.numTiny, color = c.ink2,
+                    )
                 }
                 if (void) Text("—", style = If.type.numSmall, color = c.ink2)
                 else Column(horizontalAlignment = Alignment.End) {

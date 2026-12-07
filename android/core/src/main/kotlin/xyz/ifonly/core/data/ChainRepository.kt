@@ -114,10 +114,11 @@ class ChainRepository(
 
     private suspend fun hasAccount(eventId: Long, owner: Pubkey) = rpc.account(program.acct(eventId, owner).toBase58()) != null
 
-    private suspend fun send(actor: Actor, label: String, ixs: List<Instruction>): String {
+    /** [cu]: compute limit; swaps get the relay's cap (600k) because the solver can run long near p ≈ 0 or 1. */
+    private suspend fun send(actor: Actor, label: String, ixs: List<Instruction>, cu: Int = 400_000): String {
         val sender = actor.sender ?: throw UserFacingException("Connect a wallet first.")
         return try {
-            sender.send(label, listOf(IfOnlyProgram.computeUnitLimit(400_000)) + ixs)
+            sender.send(label, listOf(IfOnlyProgram.computeUnitLimit(cu)) + ixs)
         } catch (e: RpcException) {
             throw UserFacingException(explain(e))
         }
@@ -180,7 +181,7 @@ class ChainRepository(
     override suspend fun swap(actor: Actor, eventId: Long, dir: PmAmm.Dir, amountIn: Long, minOut: Long): TxResult {
         val owner = Pubkey(actor.owner)
         val e = event(eventId)
-        val sig = send(actor, "Buy odds", openIfNeeded(actor, eventId, owner) + program.swap(owner, eventId, dir, amountIn, minOut, program.priceAccounts(e.markets, pyth = ::pyth)))
+        val sig = send(actor, "Buy odds", openIfNeeded(actor, eventId, owner) + program.swap(owner, eventId, dir, amountIn, minOut, program.priceAccounts(e.markets, pyth = ::pyth)), cu = 600_000)
         val (inW, outW) = if (dir == PmAmm.Dir.BuyYes) World.No to World.Yes else World.Yes to World.No
         return TxResult("Swapped ${Fmt.usd(amountIn)} ${inW.dollar} for ${outW.dollar}", sig)
     }
@@ -210,12 +211,23 @@ class ChainRepository(
         // land_v2: the owner cranks (only the owner may land in the first 10 minutes) and the relayer pays for a
         // new Reality account. Price accounts: Reality's, or the event's own for creator-funded events (cash-settled).
         val e = event(eventId)
+        val win = e.outcome ?: throw UserFacingException("This event hasn't resolved yet.")
         val payer = actor.sender?.feePayer()?.let { Pubkey(it) } ?: owner
-        val priced = if (e.creatorFunded) e.markets else event(0).markets
-        val sig = send(
-            actor, "Land",
-            listOf(program.landV2(owner, payer, owner, eventId, escrow(eventId), escrow(0), cfg.usdcMint, cfg.tokenProgram, program.priceAccounts(priced, pyth = ::pyth))),
-        )
+        val acct = rpc.account(program.acct(eventId, owner).toBase58())?.data?.let { program.decodeWorldAccount(it).model }
+            ?: throw UserFacingException("You have nothing in this event.")
+        val noPositions = acct.positions(win).none { it.isOpen }
+        // v4: with no winning positions, pass the owner's USDC account as remaining account 0 and the balance
+        // (less the land fee) is paid straight to the wallet; no Reality account is created.
+        val remaining = if (noPositions && acct.bal[win.index] > 0) {
+            listOf(xyz.ifonly.core.solana.AccountMeta.w(Pubkey.ata(owner, cfg.usdcMint, cfg.tokenProgram)))
+        } else {
+            program.priceAccounts(if (e.creatorFunded) e.markets else event(0).markets, pyth = ::pyth)
+        }
+        val sig = send(actor, "Land", listOf(program.landV2(owner, payer, owner, eventId, escrow(eventId), escrow(0), cfg.usdcMint, cfg.tokenProgram, remaining)))
+        if (noPositions && acct.bal[win.index] > 0) {
+            val paid = acct.bal[win.index] - Perp.bpsOf(acct.bal[win.index], cachedConfig?.params?.landFeeBps ?: 2)
+            return TxResult("Paid ${Fmt.usd(paid)} to your wallet", sig)
+        }
         return TxResult("Landed your winning world in Reality", sig)
     }
 }

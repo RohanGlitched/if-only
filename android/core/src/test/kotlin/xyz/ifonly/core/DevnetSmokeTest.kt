@@ -42,6 +42,10 @@ class DevnetSmokeTest {
         assertEquals("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", cfg.tokenProgram.toBase58())
         assertEquals(admin, cfg.admin)
         assertEquals(1000, cfg.params.imBps); assertEquals(500, cfg.params.imBpsReality)
+        log("v4 flags: legacy_trade_off=${cfg.params.legacyTradeOff} liq_ema_secs=${cfg.params.liqEmaSecs} reprice_max_bps=${cfg.params.repriceMaxBps}")
+        val vault = program.decodeVault(rpc.account(program.vault.toBase58())!!.data)
+        log("vault: free=${vault.freeUsdc / 1e6} allocated=${vault.allocated / 1e6} pending=${vault.pendingPnl / 1e6} donated=${vault.donated / 1e6}")
+        assertTrue(vault.freeUsdc > 0)
         Asset.entries.forEach { a ->
             assertEquals(
                 mapOf(Asset.SOL to "2BrLVnZeJqVY3oEbM3pMBwjK3ctZ3puJw4Dhu5T45MWa", Asset.BTC to "BXNzkH1ywm382uxtvhs9U2d4LSjNM1JQcW5rz8dPs4oY", Asset.ETH to "DaRitAhKNUyAKaJ8UGvLumiAbZg4LLKNYaN5zsdsqCeG")[a],
@@ -60,8 +64,21 @@ class DevnetSmokeTest {
     }
 
     @Test fun eventsDecodeAndQuoteMatchesProgram() = runBlocking {
-        val events = rpc.programAccounts(program.id.toBase58(), listOf(0 to Base58.encode(Anchor.accountDiscriminator("Event"))))
-            .map { (addr, d) -> program.decodeEvent(addr, d) }
+        val raw = rpc.programAccounts(program.id.toBase58(), listOf(0 to Base58.encode(Anchor.accountDiscriminator("Event"))))
+        val events = raw.map { (addr, d) -> program.decodeEvent(addr, d) }
+        // v4 tail: our hand decoder and the IDL's generic decoder agree on ema_prem / ema_ts for every live event.
+        val idlFile = listOf("../../sdk/idl/if_only.json").map { java.io.File(it) }.firstOrNull { it.exists() }
+        if (idlFile != null) {
+            val idl = xyz.ifonly.core.solana.Idl.parse(idlFile.readText())
+            raw.forEach { (addr, d) ->
+                val g = idl.decodeAccount("Event", d)
+                val ours = events.first { it.model.address == addr }.model
+                @Suppress("UNCHECKED_CAST") val ema = (g["ema_prem"] as List<List<Long>>).map { row -> row.map { it.toInt() } }
+                assertEquals(ema, ours.emaPrem, "ema_prem of ${ours.id}")
+                assertEquals(g["ema_ts"], ours.emaTs, "ema_ts of ${ours.id}")
+            }
+            log("v4 tail (ema_prem, ema_ts) matches the IDL decoder on ${raw.size} events; e.g. ${events.firstOrNull { it.model.emaTs > 0 }?.model?.let { "event ${it.id} ema=${it.emaPrem} ts=${it.emaTs}" }}")
+        }
         events.sortedBy { it.model.id }.forEach { e ->
             val m = e.model
             log("event ${m.id} ${m.status} kind=${m.kind} markets=${m.markets.map { it.asset }} p=${m.pool?.let { "%.4f".format(it.price(0)) }} pPerp=${m.pPerp()} split=${m.totalSplit / 1e6} traders=${m.traders} \"${m.question}\"")
@@ -79,8 +96,14 @@ class DevnetSmokeTest {
         val cfg = program.decodeConfig(rpc.account(program.config.toBase58())!!.data)
         open.forEach { e ->
             listOf(PmAmm.Dir.BuyYes to 25_000_000L, PmAmm.Dir.BuyNo to 1_000_000_000L).forEach { (dir, amt) ->
-                val msg = Message.compile(admin, rpc.latestBlockhash(), listOf(IfOnlyProgram.computeUnitLimit(400_000), program.quoteSwap(e.id, dir, amt)))
-                val sim = rpc.simulateDetailed(msg.unsignedTx())
+                var msg = Message.compile(admin, rpc.latestBlockhash(), listOf(IfOnlyProgram.computeUnitLimit(400_000), program.quoteSwap(e.id, dir, amt)))
+                var sim = rpc.simulateDetailed(msg.unsignedTx())
+                if (sim.err?.contains("ProgramFailedToComplete") == true) {
+                    // Some pools near the extremes need more than 400k CU in the solver; the app asks for 1.4M on swaps.
+                    msg = Message.compile(admin, rpc.latestBlockhash(), listOf(IfOnlyProgram.computeUnitLimit(1_400_000), program.quoteSwap(e.id, dir, amt)))
+                    sim = rpc.simulateDetailed(msg.unsignedTx())
+                    log("event ${e.id} $dir ${amt / 1e6}: over 400k CU; at 1.4M: err=${sim.err} CU=${sim.unitsConsumed} p=${e.pool?.price(0)}")
+                }
                 if (!e.swapsOpen(System.currentTimeMillis() / 1000, cfg.params.swapCutoffMin)) {
                     // Past our swapCutoff the program must refuse too (SwapsClosed).
                     log("event ${e.id} past swap cut-off ${e.swapCutoff(cfg.params.swapCutoffMin)}: ${sim.err}")
@@ -97,8 +120,11 @@ class DevnetSmokeTest {
                 assertNull(sim.err, "quote_swap failed: ${sim.logs.takeLast(5)}")
                 val onChain = program.decodeSwapQuote(sim.returnData!!)
                 // L decays with the clock; take the bank's L from the quote, then our decay + solver must match exactly.
-                val pool = e.pool!!
-                val d = PmAmm.decayInt(pool.x, pool.y, pool.lastL, onChain.poolL)
+                // Rebuild the decayed reserves the program swapped against from its own answer (bots may re-price the
+                // pool between our read and this simulation), then our solver must give the same output exactly.
+                val net = amt - onChain.fee
+                val d = if (dir == PmAmm.Dir.BuyYes) PmAmm.IntDecay(onChain.poolX + onChain.amountOut, onChain.poolY - net, onChain.poolL, 0, 0)
+                else PmAmm.IntDecay(onChain.poolX - net, onChain.poolY + onChain.amountOut, onChain.poolL, 0, 0)
                 // v3 fee ramp: our swapFeeAt at our clock must agree with the bank's fee to within 1 bp.
                 val bps = e.swapFeeAt(cfg.params, System.currentTimeMillis() / 1000)
                 assertTrue(abs(onChain.fee - amt * bps / 10_000) <= amt / 10_000, "fee: chain ${onChain.fee}, ours at $bps bps")

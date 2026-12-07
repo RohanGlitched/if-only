@@ -86,12 +86,20 @@ object ProgramErrors {
         6080 to ("SwapsClosed" to "Swaps have stopped for this event"),
         6081 to ("LiquidationCapped" to "Nothing could be liquidated within the premium cap"),
         6082 to ("RentPayerMismatch" to "The rent refund must go to the account's rent payer (pass it as remaining account 0)"),
-        6083 to ("LiquidationSameSlot" to "This market had a risk-increasing trade in this slot; liquidate in a later slot"),
+        6083 to ("LiquidationSameSlot" to "This market had a trade in this slot; liquidate in a later slot"),
         6084 to ("WorstPriceExceeded" to "The fill is worse than your worst acceptable price"),
         6085 to ("FallbackTooEarly" to "Without the canonical Pyth update, oracle events resolve from history only 300 s after resolve_ts"),
         6086 to ("VaultFreeFloor" to "The vault must keep its free USDC floor after an allocation"),
         6087 to ("NotRentPayer" to "Only the account's rent payer can reclaim its rent"),
         6088 to ("TradeAfterLiquidation" to "This market had a liquidation in this slot; trade in a later slot"),
+        6089 to ("LegacyTradeDisabled" to "The legacy trade instruction is disabled; use trade_v2"),
+        6090 to ("RepriceTooFar" to "The re-pricing moves the pool further than the per-call limit"),
+        6091 to ("RepriceNotAllowed" to "The pool cannot be re-priced now (open, vault-funded events before the swap cut-off only)"),
+        6092 to ("VaultNoShares" to "The vault has no shares to donate to"),
+        6093 to ("OwnerUsdcMismatch" to "The token account is not the owner's USDC account"),
+        6094 to ("SweepNotAllowed" to "The keeper may sweep only landed, resolved-event or long-idle accounts"),
+        6095 to ("BackstopNotReducing" to "The unwind must shrink the vault backstop's position"),
+        6096 to ("OracleAlreadyGrown" to "The oracle already has the history extension"),
     )
 
     fun message(code: Int): String? = messages[code]?.second

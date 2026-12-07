@@ -124,8 +124,43 @@ object Perp {
 
     // ------------------------------------------------------------------ v2 margin (perp.rs world_risk)
 
-    /** One position valued against the oracle and its market's skew. */
-    data class Holding(val size: Long, val entry: Long, val spot: Long, val skew: Long, val skewScale: Long)
+    /**
+     * One position valued against the oracle and its market's skew. v4: [emaSkew] is the time-weighted skew
+     * the liquidation trigger uses, and [bounds] the condition clamp of old events (null = none).
+     */
+    data class Holding(
+        val size: Long, val entry: Long, val spot: Long, val skew: Long, val skewScale: Long,
+        val emaSkew: Long = skew, val bounds: LongRange? = null,
+    ) {
+        fun clamp(px: Long) = bounds?.let { px.coerceIn(it.first, it.last) } ?: px
+    }
+
+    const val EMA_SCALE = 100_000_000L
+
+    private fun i32(v: BigInteger): BigInteger = v.max(b(Int.MIN_VALUE.toLong())).min(b(Int.MAX_VALUE.toLong()))
+
+    /** skew/skew_scale in EMA_SCALE fixed point (the program's ema_target). */
+    fun emaTarget(skew: Long, skewScale: Long): Long = if (skewScale == 0L) 0 else i32(b(skew) * b(EMA_SCALE) / b(skewScale)).toLong()
+
+    /** v4 sdk emaSkewAt: the stored EMA advanced to [now] by dt/(dt+τ) toward the current skew, as a skew. */
+    fun emaSkewAt(skew: Long, skewScale: Long, emaPrem: Int?, emaTs: Long, now: Long, tau: Long): Long {
+        if (emaPrem == null || emaTs == 0L) return skew
+        var ema = b(emaPrem.toLong())
+        if (now > emaTs) {
+            val dt = b(now - emaTs)
+            val t = b(maxOf(1L, tau))
+            val cur = b(emaTarget(skew, skewScale))
+            ema = i32(ema + (cur - ema) * dt / (dt + t))
+        }
+        return (ema * b(skewScale) / b(EMA_SCALE)).toLong()
+    }
+
+    /** v4: a liquidation's fill: the worse, for the account, of the live curve exit and the EMA curve exit. */
+    fun liquidationFill(h: Holding): Long {
+        val live = h.clamp(exitPrice(h.spot, h.skew, h.size, h.skewScale))
+        val ema = h.clamp(exitPrice(h.spot, h.emaSkew, h.size, h.skewScale))
+        return if (h.size > 0) minOf(live, ema) else maxOf(live, ema)
+    }
 
     /** Exit price of a position: the fill for −size at the current skew. */
     fun exitPrice(spot: Long, skew: Long, size: Long, skewScale: Long): Long = fill(spot, skew, skewScale, -size)
@@ -133,8 +168,11 @@ object Perp {
     data class WorldRisk(
         /** Equity at the price that closes each position now. */
         val equity: Long,
-        /** Equity at the oracle price. Liquidation uses this. */
+        /** Equity at the oracle price. */
         val equityOracle: Long,
+        /** v4: equity on the curve at the time-weighted skew; liquidation triggers when this is below [mmEma]. */
+        val equityEma: Long,
+        val mmEma: Long,
         val im: Long,
         val mm: Long,
         /** Impact of closing everything from zero skew: Σ notional·|size|/(2·skew_scale). */
@@ -142,7 +180,7 @@ object Perp {
         val bal: Long,
         val upnl: Long,
         val notional: Long,
-        /** min(equity − IM, equityOracle − impact − IM), or the balance when flat. */
+        /** min(equity − IM, equityOracle − impact − IM, equityEma − IM), or the balance when flat. */
         val free: Long,
         val liquidatable: Boolean,
     ) {
@@ -155,52 +193,63 @@ object Perp {
     fun worldRisk(bal: Long, holdings: List<Holding>, imBps: Int, mmBps: Int): WorldRisk {
         var upExit = BigInteger.ZERO
         var upOr = BigInteger.ZERO
+        var upEma = BigInteger.ZERO
         var im = BigInteger.ZERO
         var mm = BigInteger.ZERO
+        var mmEma = BigInteger.ZERO
         var impact = BigInteger.ZERO
         var tot = BigInteger.ZERO
         holdings.filter { it.size != 0L }.forEach { h ->
-            val ex = exitPrice(h.spot, h.skew, h.size, h.skewScale)
+            val ex = h.clamp(exitPrice(h.spot, h.skew, h.size, h.skewScale))
+            val so = h.clamp(h.spot)
+            val em = h.clamp(exitPrice(h.spot, h.emaSkew, h.size, h.skewScale))
             upExit += divFloor(b(h.size) * (b(ex) - b(h.entry)), b(ONE))
-            upOr += divFloor(b(h.size) * (b(h.spot) - b(h.entry)), b(ONE))
-            val n = b(abs(h.size)) * b(h.spot) / b(ONE)
+            upOr += divFloor(b(h.size) * (b(so) - b(h.entry)), b(ONE))
+            upEma += divFloor(b(h.size) * (b(em) - b(h.entry)), b(ONE))
+            val n = b(abs(h.size)) * b(so) / b(ONE)
             tot += n
             im += n * b(imBps.toLong()) / b(BPS)
             mm += n * b(mmBps.toLong()) / b(BPS)
+            mmEma += (b(abs(h.size)) * b(em) / b(ONE)) * b(mmBps.toLong()) / b(BPS)
             impact += n * b(abs(h.size)) / (b(2) * b(h.skewScale))
         }
         val equity = b(bal) + upExit
         val equityOracle = b(bal) + upOr
+        val equityEma = b(bal) + upEma
         val has = tot.signum() > 0
         val a = equity - im
         val c = equityOracle - impact - im
+        val d = equityEma - im
         return WorldRisk(
-            equity = equity.toLong(), equityOracle = equityOracle.toLong(), im = im.toLong(), mm = mm.toLong(),
-            impact = impact.toLong(), bal = bal, upnl = upExit.toLong(), notional = tot.toLong(),
-            free = if (has) minOf(a, c).toLong() else bal,
-            liquidatable = has && equityOracle < mm + impact,
+            equity = equity.toLong(), equityOracle = equityOracle.toLong(), equityEma = equityEma.toLong(), mmEma = mmEma.toLong(),
+            im = im.toLong(), mm = mm.toLong(), impact = impact.toLong(), bal = bal, upnl = upExit.toLong(), notional = tot.toLong(),
+            free = if (has) minOf(a, minOf(c, d)).toLong() else bal,
+            liquidatable = has && equityEma < mmEma,
         )
     }
 
     /**
-     * Oracle price of holding [i] at which the world becomes liquidatable (oracle equity = MM + impact),
-     * the other holdings fixed. Skew does not enter. Null if flat or no positive solution.
+     * v4 (sdk liquidationPrice): the oracle price of holding [i] at which the world becomes liquidatable, the
+     * other prices and every skew fixed. Liquidation values positions on the curve at the time-weighted skew,
+     * so the answer includes the premium. Null if flat or no positive solution.
      */
     fun liquidationSpot(bal: Long, holdings: List<Holding>, i: Int, mmBps: Int): Double? {
         val h = holdings[i]
         if (h.size == 0L) return null
         val mmr = mmBps / 10_000.0
+        // Exit price at the EMA skew as a multiple of S: k = 1 + (2·e − size)/(2·ss).
+        fun kOf(o: Holding) = 1 + (2.0 * o.emaSkew - o.size) / (2.0 * o.skewScale)
         var other = 0.0
         var otherReq = 0.0
         holdings.forEachIndexed { k, o ->
             if (k == i || o.size == 0L) return@forEachIndexed
-            val n = abs(o.size) * o.spot.toDouble() / 1e6
-            other += o.size * (o.spot.toDouble() - o.entry) / 1e6
-            otherReq += n * mmr + n * abs(o.size) / (2.0 * o.skewScale)
+            val px = o.spot * kOf(o)
+            other += o.size * (px - o.entry) / 1e6
+            otherReq += abs(o.size) * px / 1e6 * mmr
         }
         val size = h.size.toDouble()
-        val k = abs(size) / 1e6 * (mmr + abs(size) / (2.0 * h.skewScale))
-        val denom = size / 1e6 - k
+        val k = kOf(h)
+        val denom = k * (size - abs(size) * mmr) / 1e6
         if (denom == 0.0) return null
         val s = (otherReq - bal - other + size * h.entry / 1e6) / denom
         return if (s > 0) s else null

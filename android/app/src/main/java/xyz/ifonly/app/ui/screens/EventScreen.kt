@@ -315,7 +315,8 @@ private fun WorldPanel(vm: AppViewModel, s: Snapshot, e: Event, w: World, market
                     l.liqSpot?.let { Text("Liquidation ${Fmt.price(it, a)}  ${Fmt.pct(l.liqDistance ?: 0.0, 1, signed = true)}", style = If.type.numTiny, color = c.ink2) }
                 }
                 if (voided) {
-                    Text("Voided", style = If.type.label, color = c.ink2)
+                    // No close quote for a void position: it has no value, and the other world's dollars are what land.
+                    Text("Void (refunded)", style = If.type.label, color = c.ink2)
                 } else {
                     // Closing only reduces risk, so it stays open after close_ts and in the winning world.
                     val canClose = e.isOpen || e.outcome == w && !acct.landed || e.isReality
@@ -335,8 +336,11 @@ private fun LandPanel(vm: AppViewModel, s: Snapshot, e: Event) {
     Panel(Modifier.fillMaxWidth(), tint = c.tint(win, 0.12f)) {
         Text("Your ${win.label} world is real now", style = If.type.title, color = c.ink)
         Spacer(Modifier.height(4.dp))
+        val acct = s.accounts[e.id]
+        val noPositions = acct?.positions(win)?.none { it.isOpen } ?: true
         Text(
-            "Landing moves your ${win.dollar} and ${win.label} world positions into Reality at their entry prices, less a 0.02% landing fee. The ${win.other.label} world's balance and positions are void.",
+            if (noPositions) "You had no ${win.label} world positions, so landing pays your ${Fmt.usd(acct?.bal?.get(win.index) ?: 0)} ${win.dollar} straight to your wallet as USDC, less a 0.02% landing fee. The ${win.other.label} world's balance and positions are void."
+            else "Landing moves your ${win.dollar} and ${win.label} world positions into Reality at their entry prices, less a 0.02% landing fee. The ${win.other.label} world's balance and positions are void.",
             style = If.type.small, color = c.ink2,
         )
         Spacer(Modifier.height(6.dp))

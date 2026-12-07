@@ -37,6 +37,12 @@ enum class WalletApp(val title: String, val pkg: String, val store: String) {
     } catch (e: PackageManager.NameNotFoundException) {
         false
     }
+
+    /** True if this installed wallet answers Mobile Wallet Adapter (solana-wallet:) intents. */
+    fun supportsMwa(context: Context): Boolean {
+        val i = android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("solana-wallet:/v1/associate/local?association=x&port=1")).setPackage(pkg)
+        return i.resolveActivity(context.packageManager) != null
+    }
 }
 
 class NoWalletException : IOException("No Solana wallet app found on this phone. Install Solflare, or use a practice wallet.")
@@ -270,9 +276,9 @@ class Wallet(context: Context, private val rpc: Rpc, private val api: Api) {
             is TransactionResult.NoWalletFound -> throw NoWalletException()
             is TransactionResult.Failure -> {
                 Log.w("IfOnlyWallet", "signTransactions failed: ${signed.message}", signed.e)
-                if (signed.e is InterruptedException || signed.message.contains("declin", true) || signed.message.contains("reject", true)) {
-                    throw UserDeclinedException(walletTitle)
-                }
+                val c = classify(signed.e, signed.message)
+                // A real rejection stops here; other failures let the caller fall back to self-pay.
+                if (c is UserDeclinedException) throw c
                 throw IOException(signed.message)
             }
         }
@@ -314,7 +320,7 @@ class Wallet(context: Context, private val rpc: Rpc, private val api: Api) {
             is TransactionResult.NoWalletFound -> throw NoWalletException()
             is TransactionResult.Failure -> {
                 Log.w("IfOnlyWallet", "signAndSend failed: ${sent.message}", sent.e)
-                if (sent.e is InterruptedException || sent.message.contains("declin", true) || sent.message.contains("reject", true)) throw UserDeclinedException(walletTitle)
+                if (classify(sent.e, sent.message) is UserDeclinedException) throw UserDeclinedException(walletTitle)
             }
         }
         val signed = transactFresh(s) { signTransactions(arrayOf(build())) }
@@ -329,10 +335,18 @@ class Wallet(context: Context, private val rpc: Rpc, private val api: Api) {
             is TransactionResult.NoWalletFound -> throw NoWalletException()
             is TransactionResult.Failure -> {
                 Log.w("IfOnlyWallet", "signTransactions failed: ${signed.message}", signed.e)
-                throw UserDeclinedException(walletTitle)
+                throw classify(signed.e, signed.message)
             }
         }
     }
+
+    /** A real rejection reads "Cancelled"; anything else says what went wrong. */
+    private fun classify(e: Throwable?, message: String): IOException =
+        if (e is InterruptedException || message.contains("declin", true) || message.contains("reject", true) || message.contains("cancel", true)) {
+            UserDeclinedException(walletTitle)
+        } else {
+            IOException("$walletTitle couldn't sign: ${message.ifBlank { "no answer" }}. Nothing was sent. Open the wallet app and try again.")
+        }
 
     private fun walletName(auth: AuthorizationResult, fallback: String?, picked: WalletApp?): String {
         val host = auth.walletUriBase?.host.orEmpty() + " " + (fallback ?: "")

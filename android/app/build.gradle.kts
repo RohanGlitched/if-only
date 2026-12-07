@@ -15,8 +15,8 @@ android {
         applicationId = "xyz.ifonly.app"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         // The web app that hosts /api/relay, /api/faucet and /api/rpc/devnet. -PapiBase=https://... to override.
         // If it doesn't resolve or answer, the app falls back to API_FALLBACK by itself.

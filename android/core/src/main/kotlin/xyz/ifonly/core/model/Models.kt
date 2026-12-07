@@ -53,7 +53,14 @@ data class ProgramConfig(
     val swapFeeMaxBps: Int = 0,
     /** v3: shortest lead between an oracle event's swap cut-off and resolve_ts. */
     val swapCutoffMin: Long = 0,
+    /** v4: legacy `trade` refused (trade_v2 only). */
+    val legacyTradeOff: Boolean = false,
+    /** v4: time constant of the liquidation premium EMA, seconds (0 means 600). */
+    val liqEmaSecs: Int = 0,
+    /** v4: largest pool re-price per call, bps (0 means 1,000). */
+    val repriceMaxBps: Int = 0,
 ) {
+    val emaTau: Long get() = if (liqEmaSecs > 0) liqEmaSecs.toLong() else 600L
     val maxLeverage get() = 10_000.0 / imBps
     val maxLeverageReality get() = 10_000.0 / imBpsReality
     fun im(reality: Boolean) = if (reality) imBpsReality else imBps
@@ -116,7 +123,25 @@ data class Event(
     val resolvedTs: Long = 0,
     /** Creator-funded events cash-settle positions inside the event at landing. */
     val creatorFunded: Boolean = false,
+    /** v4: premium EMA per [world][market] (1e8 = 100%) and its last update (0 = not started). */
+    val emaPrem: List<List<Int>>? = null,
+    val emaTs: Long = 0,
 ) {
+    /**
+     * v4: the time-weighted skew the program will use for market [m] in world [w] if touched at [now]
+     * (perp.rs update_ema + ema_skew; sdk emaSkewAt).
+     */
+    fun emaSkewAt(w: World, m: Int, now: Long, tau: Long): Long =
+        Perp.emaSkewAt(markets[m].skew[w.index], markets[m].skewScale, emaPrem?.getOrNull(w.index)?.getOrNull(m), emaTs, now, tau)
+
+    /** Old events with a branch market on their condition asset clamp valuations to the world's side (sdk clampToCondition). */
+    fun conditionBounds(w: World, m: Int): LongRange? {
+        if (kind != EventKind.Oracle || status != EventStatus.Open || condAsset == null) return null
+        if (markets[m].asset != condAsset) return null
+        val above = (w == World.Yes) == (condCmp == 0)
+        return if (above) condThreshold..Long.MAX_VALUE else 0L..maxOf(condThreshold - 1, 1)
+    }
+
     val isReality get() = kind == EventKind.Reality
     val isOpen get() = status == EventStatus.Open
     fun tradingOpen(now: Long) = isOpen && now < closeTs

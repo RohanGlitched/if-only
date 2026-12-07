@@ -178,9 +178,13 @@ private fun WalletChoice(vm: AppViewModel, onDone: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         WalletApp.entries.forEach { app ->
             val installed = remember(app) { app.installed(ctx) }
-            WalletRow(app, installed, featured = app == WalletApp.Solflare, busy = busy != null) {
-                if (installed) vm.connect(app, onDone)
-                else ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(app.store)))
+            val mwa = remember(app) { installed && app.supportsMwa(ctx) }
+            WalletRow(app, installed, mwa, featured = app == WalletApp.Solflare, busy = busy != null) {
+                when {
+                    mwa -> vm.connect(app, onDone)
+                    installed -> vm.toast("${app.title} on this phone doesn't answer Mobile Wallet Adapter yet. Update it, or use Solflare or Phantom.")
+                    else -> ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(app.store)))
+                }
             }
             Spacer(Modifier.height(10.dp))
         }
@@ -201,7 +205,7 @@ private fun WalletChoice(vm: AppViewModel, onDone: () -> Unit) {
 }
 
 @Composable
-private fun WalletRow(app: WalletApp, installed: Boolean, featured: Boolean, busy: Boolean, onClick: () -> Unit) {
+private fun WalletRow(app: WalletApp, installed: Boolean, mwa: Boolean, featured: Boolean, busy: Boolean, onClick: () -> Unit) {
     val c = If.colors
     val brand = when (app) {
         WalletApp.Solflare -> androidx.compose.ui.graphics.Color(0xFFFC7227)
@@ -221,7 +225,14 @@ private fun WalletRow(app: WalletApp, installed: Boolean, featured: Boolean, bus
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(app.title, style = if (featured) If.type.h2 else If.type.title, color = c.ink)
-            Text(if (installed) "Installed" else "Get it on Google Play", style = If.type.small, color = c.ink2)
+            Text(
+                when {
+                    mwa -> "Installed, approve in the app"
+                    installed -> "Installed, no Mobile Wallet Adapter in this version"
+                    else -> "Get it on Google Play"
+                },
+                style = If.type.small, color = c.ink2,
+            )
         }
         if (featured) Chip("Recommended", color = c.ink, selected = true)
     }

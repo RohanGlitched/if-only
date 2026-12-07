@@ -69,6 +69,18 @@ class IfOnlyProgram(val id: Pubkey) {
         val history: List<PriceSample>,
     )
 
+    data class VaultAccount(val totalShares: BigInteger, val freeUsdc: Long, val allocated: Long, val pendingPnl: Long, val donated: Long)
+
+    fun decodeVault(data: ByteArray): VaultAccount {
+        val r = reader("Vault", data)
+        r.u8(); r.u8()
+        val shares = r.u128(); val free = r.u64(); val alloc = r.u64()
+        r.u64(); r.u64(); r.u64(); r.i64(); r.u64(); r.u64() // bonds_held, fees yes/no, pnl_realized, deposited, withdrawn
+        val pending = r.i64()
+        val donated = r.u64()
+        return VaultAccount(shares, free, alloc, pending, donated)
+    }
+
     data class EventAccount(val model: Event, val escrow: Pubkey, val creator: Pubkey, val resolver: Pubkey, val nOpen: Int)
 
     data class WorldAccountData(val model: WorldAccount, val createdTs: Long)
@@ -99,6 +111,7 @@ class IfOnlyProgram(val id: Pubkey) {
         r.u64(); r.pubkey() // max_alloc_keeper, resolver_allow
         r.u16() // min_free_bps
         val rampPct = r.u16(); val feeMax = r.u16(); val cutoffMin = r.u16()
+        val legacyOff = r.bool(); val liqEma = r.u16(); val repriceMax = r.u16()
         val stalenessRisk = (if (stalenessRiskRaw > 0) stalenessRiskRaw else 120L).coerceAtMost(staleness)
         return ConfigAccount(
             admin, keeper, protocol, mint, tokenProgram, vaultUsdc,
@@ -108,6 +121,7 @@ class IfOnlyProgram(val id: Pubkey) {
                 usdcMint = mint.toBase58(), maxStaleness = staleness, stalenessRisk = stalenessRisk,
                 maxConfBps = if (confBpsRaw > 0) confBpsRaw else 200,
                 swapFeeRampPct = rampPct, swapFeeMaxBps = feeMax, swapCutoffMin = cutoffMin.toLong(),
+                legacyTradeOff = legacyOff, liqEmaSecs = liqEma, repriceMaxBps = repriceMax,
             ),
             staleness, next, paused,
         )
@@ -166,6 +180,10 @@ class IfOnlyProgram(val id: Pubkey) {
         val fees = listOf(r.u64(), r.u64())
         val trades = r.u64()
         val creatorFunded = r.bool()
+        r.u64(); r.i64() // creator_alloc, res_vault_pnl
+        repeat(3) { r.u32() } // last_risk_slot (low 32 bits)
+        val emaPrem = List(2) { List(3) { r.i32() } }
+        val emaTs = r.u32()
         val k = when (kind) { 0 -> EventKind.Oracle; 1 -> EventKind.Manual; else -> EventKind.Reality }
         val st = when (status) { 0 -> EventStatus.Open; 1 -> EventStatus.Resolved; else -> EventStatus.Landed }
         val model = Event(
@@ -176,7 +194,7 @@ class IfOnlyProgram(val id: Pubkey) {
             markets = markets, vaultBal = vaultBal,
             pool = if (k == EventKind.Reality) null else PmAmm.Pool(poolX, poolY, l0, t0, lLast, resolveTs),
             totalSplit = totalSplit, poolVolume = poolVolume, traders = nAccounts, trades = trades, feesTotal = fees,
-            resolvedTs = resolvedTs, creatorFunded = creatorFunded,
+            resolvedTs = resolvedTs, creatorFunded = creatorFunded, emaPrem = emaPrem, emaTs = emaTs,
         )
         return EventAccount(model, escrow, creator, resolver, nOpen)
     }
@@ -240,8 +258,7 @@ class IfOnlyProgram(val id: Pubkey) {
     fun swap(owner: Pubkey, eventId: Long, dir: PmAmm.Dir, amountIn: Long, minOut: Long, prices: List<AccountMeta>) =
         Instruction(id, userAction(owner, eventId) + prices, data("swap") { u8(dir.code); u64(amountIn); u64(minOut) })
 
-    fun trade(owner: Pubkey, eventId: Long, world: World, marketIdx: Int, sizeDelta: Long, maxSlippageBps: Int, prices: List<AccountMeta>) =
-        Instruction(id, userAction(owner, eventId) + prices, data("trade") { u8(world.index); u8(marketIdx); i64(sizeDelta); u16(maxSlippageBps) })
+    // The legacy `trade` (slippage from the pre-trade mark) is not built: v4 disables it. Use [tradeV2].
 
     /** Read-only quote; simulate it and read SwapQuote from the return data. */
     fun quoteSwap(eventId: Long, dir: PmAmm.Dir, amountIn: Long) =
