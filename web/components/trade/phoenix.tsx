@@ -58,7 +58,7 @@ export function usePhoenixMark(symbol: string | undefined): PhoenixMark | null {
 }
 
 export const PHOENIX_TIP =
-  "The live mark of the same perp on Phoenix, a Solana mainnet perps exchange, from its public market-data API. If Only uses practice dollars and Pyth prices, so this is a reference, not a quote you can trade here.";
+  "The live mark of the same perp on Phoenix, a Solana mainnet perps exchange, from its public market-data API. If Only trades on Pyth prices, so this is a reference, not a quote you can trade here.";
 
 /** "Phoenix (mainnet) $62.62" */
 export function PhoenixLine({ symbol, className = "" }: { symbol: string; className?: string }) {

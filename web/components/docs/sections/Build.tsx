@@ -317,11 +317,11 @@ export function SdkSection() {
 
 export function PracticeWalletSection() {
   return (
-    <DocSection id="practice-wallet" title="Practice wallet and fee relayer" lede="Every flow in under a minute, with nothing to install.">
-      <H3 id="pw-how">How the practice wallet works</H3>
+    <DocSection id="instant-wallet" title="Instant wallet and fee relayer" lede="Every flow in under a minute, with nothing to install.">
+      <H3 id="pw-how">How the instant wallet works</H3>
       <UL>
-        <LI>Choosing the practice wallet creates a new Solana keypair in your browser. The secret key is kept in this browser&apos;s local storage and never sent to our servers.</LI>
-        <LI>A new practice wallet receives 1,000 practice USDC from the faucet. The faucet mints our own test token, which has no cash value, and paces requests per wallet.</LI>
+        <LI>Choosing the instant wallet creates a new Solana keypair in your browser. The secret key is kept in this browser&apos;s local storage and never sent to our servers.</LI>
+        <LI>A new instant wallet receives 1,000 USDC from the faucet. The faucet paces requests per wallet.</LI>
         <LI>Solflare, Phantom and Backpack work the same way: you sign as the owner, and the relayer pays the network fee and the rent for new trader accounts, within its hourly budgets.</LI>
       </UL>
       <H3 id="pw-relay">What the relayer checks</H3>
@@ -336,7 +336,7 @@ export function PracticeWalletSection() {
       <P>
         Every event has a Blink at <C>ifonlymarkets.xyz/blink/&lt;id&gt;</C>, hosted on this site. It draws the same Solana Action that any Blink client reads (<C>/api/actions/trade</C>, which
         defaults to the first flagship event when no <C>?event</C> is given): one-tap long-if-YES and short-if-NO buttons, plus your own world, direction and amount. You sign once with Solflare or a
-        one-tap practice wallet. One transaction funds a new wallet with practice USDC, splits the dollars and opens the position, and the relayer pays the fee and rent, so a wallet with 0 SOL can trade. On a
+        one-tap instant wallet. One transaction funds a new wallet with USDC, splits the dollars and opens the position, and the relayer pays the fee and rent, so a wallet with 0 SOL can trade. On a
         phone, Share as Blink opens the system share sheet.
       </P>
       <H3 id="pw-backup">Back up or move your key</H3>
@@ -344,7 +344,7 @@ export function PracticeWalletSection() {
         Open the wallet menu and choose <strong className="font-medium text-ink">Back up secret key</strong>. It copies the key in base58, which Solflare, Phantom and Backpack can import. Clearing site data removes the key from this
         browser, so back it up first if you want to keep the account.
       </P>
-      <Note>The practice wallet is for practice dollars only. and use a wallet such as Solflare for anything you hold with real value.</Note>
+      <Note>The instant wallet lives in this browser. Use a wallet such as Solflare for anything you hold with real value.</Note>
     </DocSection>
   );
 }
@@ -357,7 +357,6 @@ export function RisksSection() {
         nameLabel="Topic"
         typeLabel="Area"
         fields={[
-          { name: "Practice money", type: "Network", desc: "If Only runs on Solana devnet with practice USDC. Balances have no cash value." },
           { name: "Leverage", type: "Trading", desc: "Positions can be liquidated per world when equity, valued on the curve at a 10-minute average of the world's premium, falls below 5% maintenance. Up to 10x before an event and 20x after landing." },
           { name: "Landing", type: "Trading", desc: "Landed positions are marked to spot at once. A winning-world position already under maintenance can be liquidated as it lands." },
           { name: "Losing world", type: "Trading", desc: "Balances and positions in the world that does not happen are void. The refund comes from the dollars you kept in the other world." },

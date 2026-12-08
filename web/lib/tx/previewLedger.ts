@@ -68,7 +68,7 @@ export function previewSplit(owner: string, snap: Snapshot, eventId: number, usd
   const ev = getEvent(snap, eventId);
   const l = loadLedger(owner);
   if (usd <= 0) throw new LedgerError("Enter an amount above zero.");
-  if (l.usdc + 1e-9 < usd) throw new LedgerError(`You have ${l.usdc.toFixed(2)} USDC. Get practice USDC from the faucet first.`);
+  if (l.usdc + 1e-9 < usd) throw new LedgerError(`You have ${l.usdc.toFixed(2)} USDC. Get USDC from the faucet first.`);
   const a = l.accounts[eventId] ?? emptyAccount(owner, ev);
   l.usdc -= usd;
   if (ev.kind === "reality" || ev.status !== "open") a.bal[ev.outcome ?? 0] += usd;

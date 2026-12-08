@@ -92,10 +92,10 @@ export function CommandPalette() {
       {
         id: "a-faucet",
         group: "Actions",
-        label: "Get 1,000 practice USDC",
+        label: "Get 1,000 USDC",
         run: () => {
           setOpen(false);
-          run({ kind: "faucet" }, { pending: "Sending 1,000 practice USDC…", done: "Added 1,000 practice USDC" });
+          run({ kind: "faucet" }, { pending: "Sending 1,000 USDC…", done: "Added 1,000 USDC" });
         },
       },
       { id: "a-create", group: "Actions", label: "Create an event", run: go("/events#create") },

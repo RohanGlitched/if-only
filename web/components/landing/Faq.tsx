@@ -13,11 +13,7 @@ const QA: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "Do I need a wallet?",
-    a: `No. Start with a practice wallet in one click: a key is created in your browser, our relayer pays the network fees${RELAYER_PAYS_RENT ? " and account rent" : ""}, and you get practice USDC${RELAYER_PAYS_RENT ? "" : " plus a little SOL for account rent while the faucet's hourly budget lasts"}. You can also connect Solflare, Phantom or Backpack.`,
-  },
-  {
-    q: "Is this real money?",
-    a: "No. If Only runs on Solana with practice USDC that has no cash value. The program, prices and trades are real on-chain activity.",
+    a: `No. Start with an instant wallet in one click: a key is created in your browser, our relayer pays the network fees${RELAYER_PAYS_RENT ? " and account rent" : ""}, and you get USDC${RELAYER_PAYS_RENT ? "" : " plus a little SOL for account rent while the faucet's hourly budget lasts"}. You can also connect Solflare, Phantom or Backpack.`,
   },
   {
     q: "Who resolves events?",
@@ -121,14 +117,14 @@ export function ClosingCta() {
           <h2 id="cta-title" className="display text-[31px] text-balance text-ink md:text-[49px]">
             If only you&apos;d known? Now you can trade it.
           </h2>
-          <p className="mt-3 text-base text-ink-2 md:text-lg md:leading-[30px]">One click for a practice wallet with practice USDC.</p>
+          <p className="mt-3 text-base text-ink-2 md:text-lg md:leading-[30px]">One click for an instant wallet with USDC.</p>
         </div>
         <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
           <ButtonLink href={href} size="lg">
             Open the terminal
           </ButtonLink>
           <Button size="lg" variant="secondary" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>
-            Start with a practice wallet
+            Start with an instant wallet
           </Button>
         </div>
       </div>

@@ -53,7 +53,7 @@ export async function generateMetadata({ params }: { params: Promise<{ eventId: 
   }
   const title = question ? `Blink: ${question}` : "Blink";
   const description = question
-    ? `Trade "${question}" on If Only from one link: pick the YES or NO world, sign once, and our relayer pays the fee. Practice dollars, no SOL needed.`
+    ? `Trade "${question}" on If Only from one link: pick the YES or NO world, sign once, and our relayer pays the fee. No SOL needed.`
     : "Trade an If Only event from one link: pick a world, sign once, and our relayer pays the fee.";
   return {
     title,
@@ -65,7 +65,7 @@ export async function generateMetadata({ params }: { params: Promise<{ eventId: 
 
 const STEPS: { title: string; body: string }[] = [
   { title: "Pick a world", body: "Long or short that only counts if YES, or only if NO." },
-  { title: "Sign once", body: "One transaction splits and opens. New wallets get 1,000 practice USDC." },
+  { title: "Sign once", body: "One transaction splits and opens. New wallets get 1,000 USDC." },
   { title: "No SOL needed", body: "The relayer pays fee and rent. The world that doesn't happen refunds you." },
 ];
 
@@ -144,7 +144,7 @@ export default async function BlinkPage({ params, searchParams }: { params: Prom
               ))}
             </ol>
             <p className="mt-8 text-xs leading-[18px] text-ink-3">
-              Practice dollars on Solana. Opens at the world&apos;s price with the button&apos;s leverage; close on the trade page any time before the event.
+              Opens at the world&apos;s price with the button&apos;s leverage; close on the trade page any time before the event.
             </p>
           </div>
         </div>

@@ -61,7 +61,7 @@ export const RELAYER_LOW_MESSAGE =
   "Our fee helper is low on SOL, so sponsored transactions are paused for now. Nothing in your wallet is affected. Please try again a little later.";
 /** Shown with a faucet mint that went through without the rent top-up. */
 export const RENT_SKIPPED_NOTICE =
-  "Our fee helper is low on SOL, so this wallet did not get SOL for account rent this time. Please try again later, or add a little devnet SOL from faucet.solana.com.";
+  "Our fee helper is low on SOL, so this wallet did not get SOL for account rent this time. Please try again later, or add a little SOL to the wallet.";
 
 let relayer: Keypair | null | undefined;
 export function relayerKeypair(): Keypair | null {

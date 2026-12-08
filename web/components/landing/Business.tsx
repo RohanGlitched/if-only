@@ -146,7 +146,7 @@ export function Business() {
         <div className="min-w-0">
           <div className="flex items-center justify-between gap-4">
             <h3 className="text-base font-semibold text-ink">Live from the chain</h3>
-            <span className="text-xs text-ink-3">{mode === "chain" ? "Practice USDC" : "Preview data"}</span>
+            <span className="text-xs text-ink-3">{mode === "chain" ? "USDC" : "Preview data"}</span>
           </div>
           <div className="mt-5">
             <div className="text-sm text-ink-2">

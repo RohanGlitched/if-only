@@ -176,7 +176,7 @@ export async function buildBlinkTx(p: BlinkParams, ownerStr: string, authorize: 
 
   const usdcMint = new PublicKey(snap.config.usdcMint);
   const tokenProgram = (await conn.getAccountInfo(usdcMint, "confirmed"))?.owner ?? TOKEN_2022_PROGRAM_ID;
-  if (!tokenProgram.equals(TOKEN_2022_PROGRAM_ID) && !tokenProgram.equals(TOKEN_PROGRAM_ID)) throw new Error("Unknown token program for practice USDC.");
+  if (!tokenProgram.equals(TOKEN_2022_PROGRAM_ID) && !tokenProgram.equals(TOKEN_PROGRAM_ID)) throw new Error("Unknown token program for USDC.");
   const ownerUsdc = getAssociatedTokenAddressSync(usdcMint, owner, true, tokenProgram);
   const [ataInfo, rent] = await Promise.all([
     conn.getAccountInfo(ownerUsdc, "confirmed"),
@@ -210,7 +210,7 @@ export async function buildBlinkTx(p: BlinkParams, ownerStr: string, authorize: 
   let ataPaid = false;
   if (bal + 1e-9 < p.usd) {
     const authority = faucetKeypair();
-    if (!authority) throw new Error(`This wallet has $${bal.toFixed(2)} of practice USDC and the faucet is not configured. Get practice USDC at ifonlymarkets.xyz.`);
+    if (!authority) throw new Error(`This wallet has $${bal.toFixed(2)} of USDC and the faucet is not configured. Get USDC at ifonlymarkets.xyz.`);
     // the USDC account only when it does not exist yet (a once-per-wallet relayer grant, counted after simulation)
     if (!ataInfo) {
       ixs.push(createAssociatedTokenAccountIdempotentInstruction(relayer.publicKey, ownerUsdc, owner, usdcMint, tokenProgram));
@@ -289,7 +289,7 @@ export async function buildBlinkTx(p: BlinkParams, ownerStr: string, authorize: 
   const world = p.world === 0 ? "YES" : "NO";
   const sym = snap.oracles.find((x) => x.assetId === mk.assetId)?.symbol ?? "";
   const message = `${p.side === "long" ? "Long" : "Short"} ${Math.abs(size).toFixed(size >= 1 || size <= -1 ? 2 : 4)} ${sym} at ${p.lev}x in the ${world} world, with $${p.usd} split into YES$ and NO$.${
-    minted ? " Includes 1,000 practice USDC." : ""
-  } Practice dollars; If Only pays the fee.`;
+    minted ? " Includes 1,000 USDC." : ""
+  } If Only pays the fee.`;
   return { tx, message, minted };
 }

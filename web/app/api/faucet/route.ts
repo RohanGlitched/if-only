@@ -62,7 +62,7 @@ const RENT_ONCE = (w: string): Limit => ({ key: `rent-w:${w}`, max: 1, windowSec
 export async function POST(req: Request) {
   const authority = faucetKeypair();
   const mint = usdcMint();
-  if (!authority || !mint) return json({ error: "The practice USDC faucet is not configured on this server yet." }, 503);
+  if (!authority || !mint) return json({ error: "The USDC faucet is not configured on this server yet." }, 503);
   const payer = relayerKeypair() ?? authority;
 
   let owner: PublicKey;
@@ -92,7 +92,7 @@ export async function POST(req: Request) {
     const mins = Math.max(1, Math.ceil(wait / 60));
     const error =
       over.key.startsWith("faucet-w:")
-        ? `This wallet got practice USDC in the last 30 minutes. You can ask again in ${mins} min.`
+        ? `This wallet got USDC from the faucet in the last 30 minutes. You can ask again in ${mins} min.`
         : over.key.startsWith("faucet-ip:")
           ? `This network has used the faucet ${over.max} times this hour. It resets in ${mins} min.`
           : `The faucet has sent its hourly budget. It resets in ${mins} min.`;
@@ -104,7 +104,7 @@ export async function POST(req: Request) {
   let undoAta: (() => Promise<void>) | null = null;
   try {
     const mintInfo = await conn.getAccountInfo(mint, "confirmed");
-    if (!mintInfo) throw new Error("The practice USDC mint was not found on this cluster.");
+    if (!mintInfo) throw new Error("The USDC mint was not found on this network.");
     const tokenProgram = mintInfo.owner.equals(TOKEN_2022_PROGRAM_ID) ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
     const ata = getAssociatedTokenAddressSync(mint, owner, true, tokenProgram);
     const [{ blockhash, lastValidBlockHeight }, ownerLamports, payerLamports, ataInfo] = await Promise.all([
@@ -175,11 +175,11 @@ export async function POST(req: Request) {
     console.error("faucet failed", e instanceof Error ? e.message : e);
     await refund(topUpClaimed ? [...limits, RENT_ONCE(owner.toBase58())] : limits, req);
     await undoAta?.();
-    const msg = e instanceof Error && /^The /.test(e.message) ? e.message : "The faucet could not send practice USDC right now. Try again in a minute.";
+    const msg = e instanceof Error && /^The /.test(e.message) ? e.message : "The faucet could not send USDC right now. Try again in a minute.";
     return json({ error: msg }, 502);
   }
 }
 
 export function GET() {
-  return json({ error: "Request practice USDC with POST { owner }." }, 405);
+  return json({ error: "Request USDC with POST { owner }." }, 405);
 }

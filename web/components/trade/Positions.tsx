@@ -208,7 +208,7 @@ export function Positions({ view }: { view: EventView }) {
       ) : !account.address ? (
         <EmptyState
           title="Connect to see your positions"
-          body="One click, practice USDC included."
+          body="One click, USDC included."
           action={
             <Button size="sm" variant="secondary" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>
               Connect

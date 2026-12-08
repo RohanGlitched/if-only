@@ -7,7 +7,7 @@ import { APK_URL, APK_SHA256, APK_CERT_SHA256, APK_VERSION, APK_RELEASE_URL, REP
 export const metadata: Metadata = {
   title: "Android app",
   description:
-    "If Only for Android: a native Kotlin and Jetpack Compose app on the same Solana program, with Mobile Wallet Adapter for Solflare, Phantom and Backpack, or a one-tap practice wallet.",
+    "If Only for Android: a native Kotlin and Jetpack Compose app on the same Solana program, with Mobile Wallet Adapter for Solflare, Phantom and Backpack, or a one-tap instant wallet.",
 };
 
 /** Colon form, as Android tools print it: 66:FA:08:… */
@@ -44,7 +44,7 @@ const SHOTS: { title: string; body: string; dark: string; light?: string }[] = [
   },
   {
     title: "Wallet and network",
-    body: "A Keystore-sealed practice wallet, theme and notifications.",
+    body: "A Keystore-sealed instant wallet, theme and notifications.",
     dark: "devnet-10-settings",
   },
 ];
@@ -60,7 +60,7 @@ const STEPS: { title: string; body: React.ReactNode }[] = [
   },
   {
     title: "Pick a wallet",
-    body: "A practice wallet in one tap, or Solflare, Phantom or Backpack. You get 1,000 practice USDC; the relayer pays fees.",
+    body: "An instant wallet in one tap, or Solflare, Phantom or Backpack. You get 1,000 USDC; the relayer pays fees.",
   },
   {
     title: "Trade a world",
@@ -208,7 +208,7 @@ export default function AndroidPage() {
               Every screen, read from the chain.
             </h2>
             <p className="mt-4 text-base text-ink-2 md:text-lg md:leading-[30px]">
-              Captured live, with a practice wallet the app&apos;s own flow test funded.
+              Captured live, with an instant wallet the app&apos;s own flow test funded.
             </p>
           </div>
           <ul className="scroll-quiet -mx-4 mt-12 flex snap-x snap-mandatory gap-6 overflow-x-auto px-4 pb-4 md:mx-0 md:mt-16 md:grid md:grid-cols-3 md:gap-x-10 md:gap-y-16 md:overflow-visible md:px-0 md:pb-0">
@@ -248,7 +248,7 @@ export default function AndroidPage() {
             ))}
           </ol>
           <p className="mt-12 max-w-[72ch] border-t border-line pt-6 text-sm text-ink-2">
-            Runs with practice dollars that have no cash value. Built from the{" "}
+            Built from the{" "}
             <a href={`${REPO_URL}/tree/main/android`} target="_blank" rel="noreferrer" className="link">
               android folder of the public repo
             </a>

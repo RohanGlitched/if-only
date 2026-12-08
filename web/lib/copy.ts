@@ -268,14 +268,14 @@ export function rentLine(sol: number | null, usd: number | null, relayerPays: bo
   const amt = sol === null ? "a small rent deposit" : `about ${sol.toFixed(4)} SOL of rent${usd !== null ? ` (about $${usd.toFixed(2)})` : ""}`;
   return relayerPays
     ? `A trader account in an event needs ${amt}. The relayer pays it and gets it back on close, so a trader needs no SOL.`
-    : `A trader account in an event needs ${amt}, refunded on close. The faucet tops up rent for practice wallets while its hourly budget lasts.`;
+    : `A trader account in an event needs ${amt}, refunded on close. The faucet tops up rent for instant wallets while its hourly budget lasts.`;
 }
 
 /** The devnet-SOL answer, which depends on whether the program has sponsored rent (open_account_v2). */
 export function devnetSolAnswer(relayerPays: boolean): string {
   return relayerPays
-    ? "No. The relayer pays network fees and trader-account rent, for the practice wallet and for Solflare, Phantom or Backpack. The rent returns to the relayer when an account closes."
-    : "Not for fees: the relayer pays them for the practice wallet and for Solflare, Phantom or Backpack. A trader account needs a small rent deposit, refunded on close; the faucet tops it up for practice wallets while its hourly budget lasts, and past that a wallet needs a little SOL.";
+    ? "No. The relayer pays network fees and trader-account rent, for the instant wallet and for Solflare, Phantom or Backpack. The rent returns to the relayer when an account closes."
+    : "Not for fees: the relayer pays them for the instant wallet and for Solflare, Phantom or Backpack. A trader account needs a small rent deposit, refunded on close; the faucet tops it up for instant wallets while its hourly budget lasts, and past that a wallet needs a little SOL.";
 }
 
 /** Relayed fee, from chain. */

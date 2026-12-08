@@ -32,7 +32,7 @@ export async function grantAta(owner: string, ip: string, req?: Request): Promis
     return {
       ok: false,
       status: 400,
-      error: "We already set up this wallet's USDC account, and it was closed since. Add a little devnet SOL to the wallet to open it again.",
+      error: "We already set up this wallet's USDC account, and it was closed since. Add a little SOL to the wallet to open it again.",
     };
   const limits = ataLimits(ip);
   const over = await checkLimits(limits, req, { failClosed: true });

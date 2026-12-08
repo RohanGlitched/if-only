@@ -68,7 +68,7 @@ export async function POST(req: Request) {
   const tokenProgram = mintInfo?.owner.equals(TOKEN_2022_PROGRAM_ID) ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
   const ata = getAssociatedTokenAddressSync(mint, owner, true, tokenProgram);
   const usdc = await conn.getTokenAccountBalance(ata, "confirmed").then((b) => Number(b.value.uiAmount ?? 0)).catch(() => 0);
-  if (usdc < MIN_USDC) return json({ error: `Hold at least $${MIN_USDC} of practice USDC to deposit to the vault. Get practice dollars first.` }, 400);
+  if (usdc < MIN_USDC) return json({ error: `Hold at least $${MIN_USDC} of USDC to deposit to the vault. Get USDC from the faucet first.` }, 400);
   if (payerLamports < RESERVE_LAMPORTS + need) return json({ error: RELAYER_LOW_MESSAGE, relayerLow: true }, 503);
 
   const once = await claimStrict(`vault-rent-w:${w}`, req);
@@ -83,7 +83,7 @@ export async function POST(req: Request) {
   if (over) {
     await unclaim(`vault-rent-w:${w}`, req);
     if (over === LIMITS_DOWN) return json({ error: LIMITS_DOWN_MESSAGE, retryAfter: 60 }, 503);
-    return json({ error: "Vault rent sponsoring is at its limit for now. Try again later, or add a little devnet SOL to the wallet.", retryAfter: 1800 }, 429);
+    return json({ error: "Vault rent sponsoring is at its limit for now. Try again later, or add a little SOL to the wallet.", retryAfter: 1800 }, 429);
   }
   try {
     const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");

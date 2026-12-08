@@ -158,7 +158,7 @@ export function WhySolana() {
         <Line title="Pyth in every trade" tip={STALENESS_LINE}>
           The program checks the price account&apos;s owner, feed and verification first.
         </Line>
-        <Line title="Token-2022 collateral">Practice USDC is a Token-2022 mint, so a real one drops straight in.</Line>
+        <Line title="Token-2022 collateral">The USDC collateral is a Token-2022 mint, so another stablecoin drops straight in.</Line>
         <Line title="Conditional tokens">YES and NO dollars in the style of Gnosis and MetaDAO, plus a pm-AMM and perps inside each world.</Line>
         <Line title="Solflare on mobile">
           One link opens If Only in Solflare.{" "}

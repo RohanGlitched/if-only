@@ -206,7 +206,7 @@ export function useTrader() {
   const run = useCallback(
     async (a: Action, copy: ActionCopy): Promise<string | null> => {
       if (!acct.address) {
-        toast({ tone: "info", title: "Connect a wallet first", body: "Use the practice wallet to start in one click." });
+        toast({ tone: "info", title: "Connect a wallet first", body: "Use the instant wallet to start in one click." });
         window.dispatchEvent(new Event("ifonly:open-wallet"));
         return null;
       }
@@ -261,7 +261,7 @@ export function useTrader() {
           const wait = (e as RateLimitedError).retryAfterS ?? 0;
           if (wait > 0) faucetWait.set(Date.now() + wait * 1000);
           const mins = Math.max(1, Math.ceil(wait / 60));
-          update(id, { tone: "info", title: wait > 0 ? `Practice USDC resets in ${mins} min` : "Practice USDC is resting", body: e.message, duration: 10_000 });
+          update(id, { tone: "info", title: wait > 0 ? `The faucet resets in ${mins} min` : "The faucet is resting", body: e.message, duration: 10_000 });
           return null;
         }
         const msg = e instanceof Error ? e.message : "Something went wrong. Try again.";

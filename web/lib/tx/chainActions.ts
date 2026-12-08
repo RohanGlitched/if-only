@@ -58,7 +58,7 @@ export const chainActions = {
       });
       const j = (await res.json().catch(() => ({}))) as { signature?: string; error?: string; notice?: string; usdc?: number | null; retryAfter?: number };
       if (res.status === 429) throw new RateLimitedError(j.error ?? "The faucet is resting for a few minutes.", Number(j.retryAfter ?? res.headers.get("retry-after") ?? 0) || 0);
-      if (!res.ok || !j.signature) throw new Error(j.error ?? "The faucet could not send practice USDC right now.");
+      if (!res.ok || !j.signature) throw new Error(j.error ?? "The faucet could not send USDC right now.");
       return { sig: j.signature, notice: j.notice, usdc: typeof j.usdc === "number" ? j.usdc : undefined };
     }
     try {

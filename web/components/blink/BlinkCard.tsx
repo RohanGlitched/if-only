@@ -148,12 +148,12 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
     async (href: string, label: string) => {
       if (!acct.address || !acct.signTransaction) {
         pendingHref.current = href;
-        setNote("Pick a wallet below first. The practice wallet takes one tap, and your trade starts when it is ready.");
+        setNote("Pick a wallet below first. The instant wallet takes one tap, and your trade starts when it is ready.");
         return;
       }
       setNote(null);
       const t0 = performance.now();
-      const who = acct.kind === "wallet" ? acct.label : "the practice wallet";
+      const who = acct.kind === "wallet" ? acct.label : "the instant wallet";
       try {
         setStage({ k: "build", label });
         const need = Number(new URL(href, window.location.origin).searchParams.get("usd")) || 0;
@@ -163,7 +163,7 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
         if (!res.ok || !j.transaction) throw new Error(j.message || "Could not build this trade right now. Try again.");
         const tx = Transaction.from(base64ToBytes(j.transaction));
 
-        setStage({ k: "sign", label: acct.kind === "wallet" ? `Approve in ${acct.label}…` : "Signing with the practice wallet…" });
+        setStage({ k: "sign", label: acct.kind === "wallet" ? `Approve in ${acct.label}…` : "Signing with the instant wallet…" });
         let signed: Transaction;
         try {
           signed = await acct.signTransaction(tx);
@@ -300,7 +300,7 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
                   }}
                   className="inline-flex h-8 items-center rounded-[8px] bg-ink px-3 text-sm font-semibold text-bg hover:bg-[color:color-mix(in_srgb,var(--ink)_88%,var(--bg))] disabled:opacity-45"
                 >
-                  Start with a practice wallet
+                  Start with an instant wallet
                 </button>
                 <button
                   type="button"

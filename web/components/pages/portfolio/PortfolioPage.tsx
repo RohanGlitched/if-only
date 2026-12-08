@@ -51,7 +51,7 @@ function rowsFor(acct: WorldAccount, v: EventView, _av: AccountView, w: World): 
 }
 
 const TIPS = {
-  total: "Everything this wallet holds today: practice USDC in the wallet, plus each event at its odds (p × YES-world equity + (1 − p) × NO-world equity), plus Reality. Splitting moves dollars into an event; it does not spend them.",
+  total: "Everything this wallet holds today: USDC in the wallet, plus each event at its odds (p × YES-world equity + (1 − p) × NO-world equity), plus Reality. Splitting moves dollars into an event; it does not spend them.",
   ev: "What your event balances are worth today, weighting each world by its odds: p times your YES-world equity plus (1 − p) times your NO-world equity, plus Reality.",
   equity: "Your dollars in this world plus the profit or loss on open positions, marked at this world's price.",
   margin: "The part of this balance your open positions use: 10% of their size at the oracle price, the price impact of closing them and any loss at the oracle price. Margin used plus what is free is the balance; it is the same In use the trade ticket shows.",
@@ -116,11 +116,11 @@ export function PortfolioPage() {
           </svg>
           <h2 className="display mt-6 text-[25px] text-ink md:text-[31px]">Connect to see your portfolio</h2>
           <p className="mx-auto mt-3 max-w-[460px] text-sm text-ink-2 md:text-base">
-            One click, no install. 1,000 practice USDC, and fees paid for you.
+            One click, no install. 1,000 USDC, and fees paid for you.
           </p>
           <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
             <Button size="lg" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>
-              {practice.keypair ? "Use your practice wallet" : "Start with a practice wallet"}
+              {practice.keypair ? "Use your instant wallet" : "Start with an instant wallet"}
             </Button>
             <ButtonLink href="/trade/1" variant="secondary" size="lg">
               Look around the terminal
@@ -155,7 +155,7 @@ export function PortfolioPage() {
         lead={{ label: <Term tip={TIPS.total}>Total value</Term>, value: usd(usdc + totals.ev, 2), sub: `${usd(usdc, 2)} USDC plus ${usd(totals.ev, 2)} in events and Reality` }}
         rest={[
           { label: <Term tip={TIPS.ev}>In events and Reality</Term>, value: usd(totals.ev, 2), sub: `${eventRows.length} ${eventRows.length === 1 ? "event" : "events"}, odds-weighted` },
-          { label: "Practice USDC in wallet", value: usd(usdc, 2), sub: "Ready to split into worlds" },
+          { label: "USDC in wallet", value: usd(usdc, 2), sub: "Ready to split into worlds" },
           { label: <Term tip={TIPS.upnl}>Unrealized P&amp;L</Term>, value: <PnlText v={totals.upnl} format={(n) => signedUsd(n, 2)} />, sub: `Odds-weighted. Fees paid ${usd(totals.fees, 2)}` },
         ]}
       />
@@ -170,7 +170,7 @@ export function PortfolioPage() {
           <Surface>
             <EmptyState
               title="You are not in any event yet"
-              body={usdc > 0 ? "Split USDC into an event, then trade the world you expect." : "Get practice USDC from the wallet menu, then split it into an event."}
+              body={usdc > 0 ? "Split USDC into an event, then trade the world you expect." : "Get USDC from the wallet menu, then split it into an event."}
               action={<ButtonLink href="/events">Browse events</ButtonLink>}
             />
           </Surface>

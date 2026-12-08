@@ -105,13 +105,13 @@ export function checkRelayPolicy(tx: Transaction, relayer: PublicKey, programId:
       if (!usdcMint) return bad("The relayer is not set up to create token accounts.");
       if (ix.data.length !== 1 || ix.data[0] !== 1 || ix.keys.length !== 6) return bad("Only creating your own USDC account is relayed.");
       const [payer, ata, owner, mint, , tokenProg] = ix.keys.map((k) => k.pubkey);
-      if (!mint.equals(usdcMint)) return bad("Only accounts for practice USDC are created by the relayer.");
+      if (!mint.equals(usdcMint)) return bad("Only accounts for USDC are created by the relayer.");
       if (!tokenProg.equals(TOKEN_2022_PROGRAM_ID) && !tokenProg.equals(TOKEN_PROGRAM_ID)) return bad("Unknown token program.");
       if (!signers.has(owner.toBase58())) return bad("The relayer only creates token accounts for the wallet that signs.");
       if (!getAssociatedTokenAddressSync(mint, owner, true, tokenProg).equals(ata)) return bad("That is not the wallet's own USDC account.");
       if (ix.keys.slice(1).some((k) => k.pubkey.equals(relayer))) return bad("The relayer can only pay for this account.");
       // The relayer never pays token-account rent (the faucet creates the account once, with its own budget).
-      if (payer.equals(relayer)) return bad("The relayer does not pay for token accounts. Get practice dollars from the faucet first: it sets up your USDC account.");
+      if (payer.equals(relayer)) return bad("The relayer does not pay for token accounts. Get USDC from the faucet first: it sets up your USDC account.");
       if (!signers.has(payer.toBase58())) return bad("The account's payer must sign.");
       continue;
     }

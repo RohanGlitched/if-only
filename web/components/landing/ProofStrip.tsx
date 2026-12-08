@@ -76,7 +76,7 @@ export function ProofStrip() {
   return (
     <section aria-label="Live figures from the chain" className="border-y border-line bg-surface/40">
       <dl className="mx-auto grid max-w-[1280px] grid-cols-2 divide-line px-0 md:grid-cols-5 md:divide-x md:px-2 [&>div]:border-line max-md:[&>div:nth-child(odd)]:border-r max-md:[&>div:nth-child(-n+4)]:border-b">
-        <Cell label={<Term tip={TIP.volume}>{LABEL.volume}</Term>} value={proof ? compactUsd(proof.volume) : sk} sub="Practice USDC" />
+        <Cell label={<Term tip={TIP.volume}>{LABEL.volume}</Term>} value={proof ? compactUsd(proof.volume) : sk} sub="USDC" />
         <Cell
           label={proof?.wallets?.split ? <Term tip={PEOPLE_TIP}>People who traded</Term> : <Term tip={TIP.wallets}>{LABEL.wallets}</Term>}
           value={proof?.wallets ? walletValue(proof.wallets) : sk}

@@ -19,7 +19,7 @@ import { VAULT_KEYS_TEXT, vaultReading } from "@/lib/vaultCopy";
 import { useCallback, useEffect } from "react";
 
 const TIPS = {
-  tvl: "All practice USDC the vault holds: the free part plus what is allocated to open events.",
+  tvl: "All USDC the vault holds: the free part plus what is allocated to open events.",
   share: "What one vault share is worth: total value divided by shares. It rises as the vault books fees.",
   free: "USDC not tied to any event. Withdrawals are paid from this part.",
   allocated: "USDC the vault put into events so it can take the other side of trades in both worlds.",
@@ -383,7 +383,7 @@ function DepositPanel({ sharePrice }: { sharePrice: number | null }) {
   const err =
     side === "deposit"
       ? acct.address && n > usdc
-        ? `You have ${usd(usdc, 2)} practice USDC.`
+        ? `You have ${usd(usdc, 2)} USDC.`
         : null
       : n > myShares + 1e-9
         ? myShares > 0

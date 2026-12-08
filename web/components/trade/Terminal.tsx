@@ -320,7 +320,7 @@ function StatusLine({ className = "", lens = true }: { className?: string; lens?
     <div className={`num items-center gap-x-4 gap-y-1 text-xs text-ink-3 ${className}`}>
       <span className="inline-flex items-center gap-1.5">
         <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${fresh ? "bg-up shadow-[0_0_6px_var(--up)]" : "bg-ink-3"}`} />
-        {mode === "chain" ? "Practice dollars on Solana" : "Preview data"}
+        {mode === "chain" ? "On Solana" : "Preview data"}
       </span>
       {programId && (
         <a href={explorerAddr(programId)} target="_blank" rel="noreferrer" className="hover:text-ink-2">

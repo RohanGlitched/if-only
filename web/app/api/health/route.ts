@@ -75,7 +75,7 @@ export async function GET(req: Request) {
         ...(paused
           ? { message: "The relayer is below its reserve, so sponsored transactions are paused until it is refilled." }
           : !rentOn
-            ? { message: "The relayer is low: fees are still paid, but practice wallets get no SOL for rent until it is refilled." }
+            ? { message: "The relayer is low: fees are still paid, but instant wallets get no SOL for rent until it is refilled." }
             : {}),
       };
     } catch {

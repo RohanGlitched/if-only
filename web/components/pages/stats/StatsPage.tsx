@@ -31,7 +31,7 @@ const TIPS = {
   feesReality: "Fees from Reality perps. Reality already happened, so these are final.",
   expected: "p × fees in YES worlds + (1 − p) × fees in NO worlds, summed over events, plus Reality fees. This is the fee income the business expects to keep.",
   creator: "Event creators earn 10% of their event's fees. Today the If Only team creates every event, so this share goes to the team.",
-  outside: "Distinct wallets that traded at least once and are not one of our labelled market-making bots. Many of these are our own test runs and judges' practice wallets.",
+  outside: "Distinct wallets that traded at least once and are not one of our labelled market-making bots. Many of these are our own test runs and judges' instant wallets.",
   peopleSplit:
     "Distinct wallets that traded at least once and are neither one of our labelled market-making bots nor one of the team's own test wallets. Both of those are labelled in the indexer and counted apart.",
   protocol: "The protocol keeps 20% of fees. The World Vault keeps 70%.",
@@ -551,7 +551,7 @@ function UnitEconomics() {
       <p className="mt-3 text-xs text-ink-3">
         {RELAYER_PAYS_RENT
           ? "The relayer pays this rent inside the trade (open_account_v2, program v4) and gets it back on close, within hourly budgets, so a trader needs no SOL."
-          : "The faucet tops up rent for practice wallets while its hourly budget lasts; past it, a first trade in a new event needs a little SOL."}{" "}
+          : "The faucet tops up rent for instant wallets while its hourly budget lasts; past it, a first trade in a new event needs a little SOL."}{" "}
         Source:{" "}
         <a href="/api/facts" className="link text-ink-2">
           /api/facts
@@ -787,7 +787,7 @@ function Ledgers() {
   const items: { k: string; a: string | null; note: string }[] = [
     { k: "Protocol fee recipient", a: snapshot.config.protocol, note: "Team key, claims the 20% share" },
     { k: "World Vault account", a: vault, note: "Shares, USDC, allocations, fees" },
-    { k: "Practice USDC mint", a: snapshot.config.usdcMint, note: "Token-2022" },
+    { k: "USDC mint", a: snapshot.config.usdcMint, note: "Token-2022" },
   ];
   return (
     <dl className="mt-8 grid border-y border-line sm:grid-cols-3 max-sm:[&>*+*]:border-t sm:[&>*+*]:border-l [&>*]:border-line">

@@ -72,12 +72,12 @@ export function explainError(e: unknown): string {
   if (code !== null) {
     const msg = PROGRAM_ERRORS.get(code);
     if (msg) return sentence(msg);
-    if (code === 1) return "Your wallet does not have enough practice USDC for this. Get some from the faucet.";
+    if (code === 1) return "Your wallet does not have enough USDC for this. Get some from the faucet.";
     if (code === 3012 || code === 3007) return "An account this action needs is missing. Refresh and try again.";
     if (code === 2006 || code === 2003) return "An account did not match what the program expected. Refresh and try again.";
   }
   if (/insufficient lamports|insufficient funds for rent|Attempt to debit an account but found no record of a prior credit/i.test(text))
-    return "This wallet needs a little devnet SOL to open its account for this event.";
+    return "This wallet needs a little SOL to open its account for this event.";
   if (/User rejected|rejected the request|declined/i.test(text)) return "The wallet did not sign. Nothing was sent.";
   if (/Blockhash not found|block height exceeded|expired/i.test(text)) return "The transaction expired before it landed. Try again.";
   if (/Failed to fetch|NetworkError|fetch failed/i.test(text)) return "Could not reach the network. Check your connection and try again.";

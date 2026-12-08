@@ -27,7 +27,7 @@ const TOC: TocItem[] = [
   { id: "impact-api", label: "Event Impact API", group: "Build" },
   { id: "api", label: "API reference", group: "Build" },
   { id: "sdk", label: "Branch Engine SDK", group: "Build" },
-  { id: "practice-wallet", label: "Practice wallet", group: "Build" },
+  { id: "instant-wallet", label: "Instant wallet", group: "Build" },
   { id: "risks", label: "Risks and limits", group: "Reference" },
   { id: "faq", label: "FAQ", group: "Reference" },
 ];

@@ -71,7 +71,7 @@ export async function GET(req: Request) {
   const description = [
     `If Only splits this event into a YES world and a NO world. Odds YES ${pct(v.pAmm)}.`,
     m ? `${sym} is ${money(m.worlds[0].mark)} in the YES world and ${money(m.worlds[1].mark)} in the NO world (spot ${money(m.spot)}).` : "",
-    `Your dollars are split into YES$ and NO$ and trade at ${p.lev}x in the world you pick; the world that does not happen refunds you. Practice dollars: a new wallet gets practice USDC and our relayer pays the fee.`,
+    `Your dollars are split into YES$ and NO$ and trade at ${p.lev}x in the world you pick; the world that does not happen refunds you. A new wallet gets USDC and our relayer pays the fee.`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -138,7 +138,7 @@ export async function POST(req: Request) {
       if (over === LIMITS_DOWN) return LIMITS_DOWN_MESSAGE;
       if (over)
         return over.key.startsWith("faucet-w:")
-          ? "This wallet got practice USDC in the last 30 minutes. Try a smaller amount, or come back later."
+          ? "This wallet got USDC from the faucet in the last 30 minutes. Try a smaller amount, or come back later."
           : over.key === "blink-all" || over.key === "faucet-all"
             ? "Blinks are at their hourly budget. Try again in a few minutes."
             : "This wallet or network has asked for many trades this hour. Try again later.";

@@ -204,12 +204,12 @@ function Balances({ view, acct, av, world }: TicketProps) {
       )}
       {account.address && !loading && usdc < 1 && !(acct && (acct.bal[0] > 0 || acct.bal[1] > 0)) && (
         <div className="col-span-3 mt-1 flex items-center justify-between rounded-[8px] bg-raised px-3 py-2 text-xs text-ink-2">
-          <span>No practice USDC yet.</span>
+          <span>No USDC yet.</span>
           <button
             type="button"
             className="inline-flex items-center gap-1.5 font-medium text-ink hover:underline disabled:opacity-60"
             disabled={busy === "faucet" || cooldown > 0}
-            onClick={() => run({ kind: "faucet" }, { pending: "Sending 1,000 practice USDC…", done: "Added 1,000 practice USDC" })}
+            onClick={() => run({ kind: "faucet" }, { pending: "Sending 1,000 USDC…", done: "Added 1,000 USDC" })}
           >
             {busy === "faucet" ? "Sending…" : cooldown > 0 ? `Get 1,000 in ${waitClock(cooldown)}` : "Get 1,000"}
           </button>
@@ -246,8 +246,8 @@ function FundingGate({ usdNeeded, needsAccount, children }: { usdNeeded: number;
   if (action.kind === "get-usdc") {
     return (
       <div className="flex flex-col gap-2">
-        <Button size="lg" loading={busy === "faucet"} disabled={cooldown > 0} onClick={() => faucet("Sending 1,000 practice USDC…", "Added 1,000 practice USDC")}>
-          {cooldown > 0 ? `Get practice USDC in ${waitClock(cooldown)}` : "Get 1,000 practice USDC"}
+        <Button size="lg" loading={busy === "faucet"} disabled={cooldown > 0} onClick={() => faucet("Sending 1,000 USDC…", "Added 1,000 USDC")}>
+          {cooldown > 0 ? `Get USDC in ${waitClock(cooldown)}` : "Get 1,000 USDC"}
         </Button>
         <p className="num text-xs leading-[18px] text-ink-3">
           Needs {usd(usdNeeded, 2)}, wallet has {usd(usdc, 2)}.{" "}
