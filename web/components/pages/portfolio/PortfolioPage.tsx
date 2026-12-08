@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo } from "react";
 import { useData } from "@/components/data/DataProvider";
-import { useActiveAccount, usePractice } from "@/components/wallet/WalletProviders";
+import { useActiveAccount } from "@/components/wallet/WalletProviders";
 import { landSummary } from "@/lib/tx/landSummary";
 import { useTrader, useUserState } from "@/lib/tx/useTrader";
 import { deriveAccount, type AccountView, type EventView } from "@/lib/data/derive";
@@ -61,7 +61,6 @@ const TIPS = {
 
 export function PortfolioPage() {
   const acct = useActiveAccount();
-  const practice = usePractice();
   const { views, snapshot, mode } = useData();
   const { usdc, accounts, loading } = useUserState();
 
@@ -114,13 +113,13 @@ export function PortfolioPage() {
             <path d="M10.5 10C16 10 16.5 3 25.5 3" stroke="var(--yes)" strokeWidth="1.6" strokeLinecap="round" />
             <path d="M10.5 10C16 10 16.5 17 25.5 17" stroke="var(--no)" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
-          <h2 className="display mt-6 text-[25px] text-ink md:text-[31px]">Connect to see your portfolio</h2>
+          <h2 className="display mt-6 text-[25px] text-ink md:text-[31px]">Sign in to see your portfolio</h2>
           <p className="mx-auto mt-3 max-w-[460px] text-sm text-ink-2 md:text-base">
-            One click, no install. 1,000 USDC, and fees paid for you.
+            Email, Google or a Solana wallet. 1,000 USDC, and fees paid for you.
           </p>
           <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
             <Button size="lg" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>
-              {practice.keypair ? "Use your instant wallet" : "Start with an instant wallet"}
+              Sign in
             </Button>
             <ButtonLink href="/trade/1" variant="secondary" size="lg">
               Look around the terminal

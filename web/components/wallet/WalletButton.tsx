@@ -57,17 +57,23 @@ export function WalletButton({ compact = false }: { compact?: boolean }) {
     run({ kind: "faucet" }, { pending: "Sending 1,000 USDC…", done: "Your wallet has 1,000 USDC" });
   }, [acct.address, loading, usdc, value.total, run]);
 
+  const privy = usePrivyBridge();
+  // Privy is the sign-in. The one-click browser wallet stays reachable for scripted demos and tests (?instant).
+  const signIn = () => {
+    if (privy.enabled && !new URLSearchParams(window.location.search).has("instant")) privy.login();
+    else setOpen(true);
+  };
+
   useEffect(() => {
-    const o = () => setOpen(true);
-    window.addEventListener("ifonly:open-wallet", o);
-    return () => window.removeEventListener("ifonly:open-wallet", o);
-  }, []);
+    window.addEventListener("ifonly:open-wallet", signIn);
+    return () => window.removeEventListener("ifonly:open-wallet", signIn);
+  });
 
   if (!acct.address) {
     return (
       <>
-        <Button size="sm" onClick={() => setOpen(true)} loading={acct.connecting}>
-          Connect
+        <Button size="sm" onClick={signIn} loading={acct.connecting || (privy.enabled && !privy.ready)}>
+          Sign in
         </Button>
         {open && <ConnectDialog onClose={() => setOpen(false)} />}
       </>
@@ -95,7 +101,7 @@ export function WalletButton({ compact = false }: { compact?: boolean }) {
           ))}
         <span className="num text-ink-2 max-sm:hidden">{shortAddr(acct.address)}</span>
       </button>
-      {menu && <AccountMenu onClose={() => setMenu(false)} onSwitch={() => { setMenu(false); setOpen(true); }} />}
+      {menu && <AccountMenu onClose={() => setMenu(false)} onSwitch={() => { setMenu(false); signIn(); }} />}
       {open && <ConnectDialog onClose={() => setOpen(false)} />}
     </div>
   );
@@ -193,7 +199,7 @@ function AccountMenu({ onClose, onSwitch }: { onClose: () => void; onSwitch: () 
         {mode === "chain" && acct.address && (
           <MenuItem href={explorerAddr(acct.address)}>View on Solana Explorer</MenuItem>
         )}
-        <MenuItem onClick={onSwitch}>Switch wallet</MenuItem>
+        {acct.kind !== "privy" && <MenuItem onClick={onSwitch}>Switch wallet</MenuItem>}
         {acct.kind === "practice" && (
           <MenuItem onClick={() => copy(practice.exportSecret() ?? "", "key")}>
             {copied === "key" ? "Secret key copied. Keep it private." : "Back up secret key"}
@@ -340,7 +346,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
       >
         <div className="flex items-start justify-between">
           <h2 id="connect-title" className="display text-lg">
-            Connect to If Only
+            Sign in to If Only
           </h2>
           <button type="button" onClick={onClose} aria-label="Close" className="-m-1 rounded-md p-1 text-ink-3 hover:text-ink">
             <svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true">

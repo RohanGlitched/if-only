@@ -317,12 +317,12 @@ export function SdkSection() {
 
 export function PracticeWalletSection() {
   return (
-    <DocSection id="instant-wallet" title="Instant wallet and fee relayer" lede="Every flow in under a minute, with nothing to install.">
-      <H3 id="pw-how">How the instant wallet works</H3>
+    <DocSection id="instant-wallet" title="Sign-in and fee relayer" lede="Every flow in under a minute, with nothing to install.">
+      <H3 id="pw-how">How sign-in works</H3>
       <UL>
-        <LI>Choosing the instant wallet creates a new Solana keypair in your browser. The secret key is kept in this browser&apos;s local storage and never sent to our servers.</LI>
-        <LI>A new instant wallet receives 1,000 USDC from the faucet. The faucet paces requests per wallet.</LI>
-        <LI>Solflare, Phantom and Backpack work the same way: you sign as the owner, and the relayer pays the network fee and the rent for new trader accounts, within its hourly budgets.</LI>
+        <LI>Sign-in runs on Privy: email, Google or a Solana wallet such as Solflare, Phantom or Backpack. If you sign in without a wallet, Privy creates an embedded Solana wallet for you, and it signs your trades.</LI>
+        <LI>A new account receives 1,000 USDC from the faucet. The faucet paces requests per wallet.</LI>
+        <LI>Whichever wallet signs, you sign as the owner, and the relayer pays the network fee and the rent for new trader accounts, within its hourly budgets.</LI>
       </UL>
       <H3 id="pw-relay">What the relayer checks</H3>
       <P>The browser builds each transaction with the relayer as fee payer and signs it as the owner. Before co-signing, the relayer at <C>/api/relay</C>:</P>
@@ -335,16 +335,10 @@ export function PracticeWalletSection() {
       <H3 id="pw-blink">Trade from a Blink</H3>
       <P>
         Every event has a Blink at <C>ifonlymarkets.xyz/blink/&lt;id&gt;</C>, hosted on this site. It draws the same Solana Action that any Blink client reads (<C>/api/actions/trade</C>, which
-        defaults to the first flagship event when no <C>?event</C> is given): one-tap long-if-YES and short-if-NO buttons, plus your own world, direction and amount. You sign once with Solflare or a
-        one-tap instant wallet. One transaction funds a new wallet with USDC, splits the dollars and opens the position, and the relayer pays the fee and rent, so a wallet with 0 SOL can trade. On a
+        defaults to the first flagship event when no <C>?event</C> is given): one-tap long-if-YES and short-if-NO buttons, plus your own world, direction and amount. You sign once, with the wallet you signed in with. One transaction funds a new wallet with USDC, splits the dollars and opens the position, and the relayer pays the fee and rent, so a wallet with 0 SOL can trade. On a
         phone, Share as Blink opens the system share sheet.
       </P>
-      <H3 id="pw-backup">Back up or move your key</H3>
-      <P>
-        Open the wallet menu and choose <strong className="font-medium text-ink">Back up secret key</strong>. It copies the key in base58, which Solflare, Phantom and Backpack can import. Clearing site data removes the key from this
-        browser, so back it up first if you want to keep the account.
-      </P>
-      <Note>The instant wallet lives in this browser. Use a wallet such as Solflare for anything you hold with real value.</Note>
+      <Note>Your Privy account keeps the same wallet on every device you sign in from.</Note>
     </DocSection>
   );
 }

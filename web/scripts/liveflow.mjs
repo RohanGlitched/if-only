@@ -52,13 +52,14 @@ async function step(name, fn) {
   }
 }
 
-await page.goto(`${base}/trade/${eventId}`, { waitUntil: "networkidle" });
+await page.goto(`${base}/trade/${eventId}?instant`, { waitUntil: "networkidle" });
 await page.waitForTimeout(2500);
 
 await step("practice wallet + faucet", async () => {
-  await page.getByRole("button", { name: "Connect", exact: true }).first().click();
-  await page.getByRole("button", { name: /^(Start with|Use your) a? ?practice wallet/i }).first().click();
-  await settle("practice wallet + faucet", /1,000 practice USDC/);
+  // Privy is the public sign-in; ?instant keeps the one-click browser wallet for scripted runs
+  await page.getByRole("button", { name: "Sign in", exact: true }).first().click();
+  await page.getByRole("button", { name: /Instant wallet|Use your instant wallet/i }).first().click();
+  await settle("practice wallet + faucet", /1,000 USDC/);
 });
 await page.waitForTimeout(3000);
 

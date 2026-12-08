@@ -13,7 +13,7 @@ const QA: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "Do I need a wallet?",
-    a: `No. Start with an instant wallet in one click: a key is created in your browser, our relayer pays the network fees${RELAYER_PAYS_RENT ? " and account rent" : ""}, and you get USDC${RELAYER_PAYS_RENT ? "" : " plus a little SOL for account rent while the faucet's hourly budget lasts"}. You can also connect Solflare, Phantom or Backpack.`,
+    a: `No. Sign in with email, Google or a Solana wallet through Privy. A Solana wallet is created for you if you need one, our relayer pays the network fees${RELAYER_PAYS_RENT ? " and account rent" : ""}, and you get USDC${RELAYER_PAYS_RENT ? "" : " plus a little SOL for account rent while the faucet's hourly budget lasts"}.`,
   },
   {
     q: "Who resolves events?",
@@ -117,14 +117,14 @@ export function ClosingCta() {
           <h2 id="cta-title" className="display text-[31px] text-balance text-ink md:text-[49px]">
             If only you&apos;d known? Now you can trade it.
           </h2>
-          <p className="mt-3 text-base text-ink-2 md:text-lg md:leading-[30px]">One click for an instant wallet with USDC.</p>
+          <p className="mt-3 text-base text-ink-2 md:text-lg md:leading-[30px]">Sign in with email or Google and get 1,000 USDC.</p>
         </div>
         <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
           <ButtonLink href={href} size="lg">
             Open the terminal
           </ButtonLink>
           <Button size="lg" variant="secondary" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}>
-            Start with an instant wallet
+            Sign in
           </Button>
         </div>
       </div>

@@ -52,8 +52,8 @@ export function OverviewSection() {
       <H3 id="quick-start">Quick start</H3>
       <Steps
         items={[
-          { title: "Connect", body: <>Choose the instant wallet in the top bar. It is created in this browser in one click, and fees are paid for you.</> },
-          { title: "Get USDC", body: <>A new instant wallet receives 1,000 USDC. You can ask for more from the wallet menu.</> },
+          { title: "Sign in", body: <>Sign in from the top bar with email, Google or a Solana wallet, through Privy. A Solana wallet is created for you if you need one, and fees are paid for you.</> },
+          { title: "Get USDC", body: <>A new account receives 1,000 USDC. You can ask for more from the wallet menu.</> },
           { title: "Split into an event", body: <>Open an event in the terminal and split dollars. Each dollar becomes one YES$ and one NO$.</> },
           { title: "Trade a world", body: <>Pick the YES or NO world, choose long or short, size and leverage. The ticket shows what happens in each world before you confirm.</> },
         ]}

@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { ConnectionProvider, WalletProvider, useWallet } from "@solana/wallet-adapter-react";
 import { PrivyProvider, usePrivy } from "@privy-io/react-auth";
-import { useWallets as usePrivySolanaWallets } from "@privy-io/react-auth/solana";
+import { useWallets as usePrivySolanaWallets, toSolanaWalletConnectors } from "@privy-io/react-auth/solana";
 import { Keypair, Transaction, VersionedTransaction } from "@solana/web3.js";
 import bs58 from "bs58";
 
@@ -111,7 +111,9 @@ export const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID ?? "";
 function PrivyBridge({ children }: { children: React.ReactNode }) {
   const privy = usePrivy();
   const { wallets } = usePrivySolanaWallets();
-  const embedded = wallets.find((w) => /privy/i.test(w.standardWallet?.name ?? "")) ?? null;
+  // the Privy embedded wallet when there is one, else the Solana wallet the user signed in with
+  const embedded = wallets.find((w) => /privy/i.test(w.standardWallet?.name ?? "")) ?? wallets[0] ?? null;
+  const walletName = embedded && !/privy/i.test(embedded.standardWallet?.name ?? "") ? embedded.standardWallet?.name ?? null : null;
   const address = privy.authenticated ? (embedded?.address ?? null) : null;
   // a fresh sign-in makes Privy the active account
   useEffect(() => {
@@ -127,7 +129,7 @@ function PrivyBridge({ children }: { children: React.ReactNode }) {
       enabled: true,
       ready: privy.ready,
       authenticated: privy.authenticated,
-      email: privy.user?.email?.address ?? privy.user?.google?.email ?? null,
+      email: privy.user?.email?.address ?? privy.user?.google?.email ?? walletName,
       address,
       login: () => {
         localStorage.setItem(ACTIVE_KEY, "privy-pending");
@@ -151,15 +153,18 @@ function PrivyBridge({ children }: { children: React.ReactNode }) {
   return <PrivyBridgeContext.Provider value={value}>{children}</PrivyBridgeContext.Provider>;
 }
 
+const SOLANA_CONNECTORS = toSolanaWalletConnectors();
+
 function MaybePrivy({ children }: { children: React.ReactNode }) {
   if (!PRIVY_APP_ID) return <>{children}</>;
   return (
     <PrivyProvider
       appId={PRIVY_APP_ID}
       config={{
-        loginMethods: ["email", "google"],
-        appearance: { theme: "#10172e", accentColor: "#6e8bff", walletChainType: "solana-only", landingHeader: "Sign in to If Only", showWalletLoginFirst: false },
-        embeddedWallets: { solana: { createOnLogin: "all-users" }, ethereum: { createOnLogin: "off" }, showWalletUIs: false },
+        // login methods (email, Google, wallets...) come from the Privy dashboard
+        appearance: { theme: "#10172e", accentColor: "#6e8bff", walletChainType: "solana-only", landingHeader: "Sign in to If Only", logo: "/icon-512.png" },
+        externalWallets: { solana: { connectors: SOLANA_CONNECTORS } },
+        embeddedWallets: { solana: { createOnLogin: "users-without-wallets" }, ethereum: { createOnLogin: "off" }, showWalletUIs: false },
       }}
     >
       <PrivyBridge>{children}</PrivyBridge>
@@ -217,11 +222,11 @@ export function useActiveAccount(): ActiveAccount {
     };
   }, []);
 
-  if (privy.address && privy.sign && (pref === "privy" || pref === "privy-pending")) {
+  if (privy.address && privy.sign && pref !== "practice" && pref !== "wallet") {
     return {
       kind: "privy",
       address: privy.address,
-      label: privy.email ? `Signed in as ${privy.email}` : "Signed in with Privy",
+      label: privy.email ? `Signed in as ${privy.email}` : "Signed in",
       connecting: false,
       signTransaction: privy.sign,
       disconnect: () => {

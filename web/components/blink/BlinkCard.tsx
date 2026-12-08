@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Transaction } from "@solana/web3.js";
 import { useConnection } from "@solana/wallet-adapter-react";
-import { setActivePreference, useActiveAccount, usePractice } from "@/components/wallet/WalletProviders";
+import { useActiveAccount } from "@/components/wallet/WalletProviders";
 import { explorerTx } from "@/components/ui/Toast";
 import { Spinner } from "@/components/ui/primitives";
 import { refreshUserState, useUserState } from "@/lib/tx/useTrader";
@@ -109,11 +109,10 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
   const [stage, setStage] = useState<Stage>({ k: "idle" });
   const [note, setNote] = useState<string | null>(null);
   const acct = useActiveAccount();
-  const practice = usePractice();
   const { connection } = useConnection();
   const busy = stage.k === "build" || stage.k === "sign" || stage.k === "send";
   const pendingHref = useRef<string | null>(null);
-  // the wallet button funds an empty wallet with practice USDC once per session; a trade waits for that to land
+  // the wallet button funds an empty wallet with USDC once per session; a trade waits for that to land
   // instead of racing it (the Blink would otherwise try to mint into the same wallet within the faucet's limit)
   const user = useUserState();
   const funds = useRef({ usdc: 0, loading: true });
@@ -148,7 +147,7 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
     async (href: string, label: string) => {
       if (!acct.address || !acct.signTransaction) {
         pendingHref.current = href;
-        setNote("Pick a wallet below first. The instant wallet takes one tap, and your trade starts when it is ready.");
+        setNote("Sign in first with email, Google or a Solana wallet. Your trade starts when it is ready.");
         return;
       }
       setNote(null);
@@ -202,7 +201,7 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
     [acct, connection, waitForFunds],
   );
 
-  // a tap on a trade button before any wallet existed runs once the practice wallet is made
+  // a tap on a trade button before sign-in runs once the wallet is ready
   useEffect(() => {
     if (acct.address && pendingHref.current) {
       const h = pendingHref.current;
@@ -283,7 +282,7 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
                 Signing as <span className="text-ink">{acct.label}</span> <span className="num text-ink-3">{shortAddr(acct.address)}</span>
               </span>
               <button type="button" onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))} className="text-ink underline decoration-[color:var(--line-2)] underline-offset-4 hover:decoration-[color:var(--ink-2)]">
-                Change wallet
+                Switch account
               </button>
             </>
           ) : (
@@ -292,22 +291,13 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
               <span className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  disabled={!practice.ready}
                   onClick={() => {
-                    practice.create();
-                    setActivePreference("practice");
                     setNote(null);
+                    window.dispatchEvent(new Event("ifonly:open-wallet"));
                   }}
                   className="inline-flex h-8 items-center rounded-[8px] bg-ink px-3 text-sm font-semibold text-bg hover:bg-[color:color-mix(in_srgb,var(--ink)_88%,var(--bg))] disabled:opacity-45"
                 >
-                  Start with an instant wallet
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.dispatchEvent(new Event("ifonly:open-wallet"))}
-                  className="inline-flex h-8 items-center rounded-[8px] px-3 text-sm font-semibold text-ink shadow-[inset_0_0_0_1px_var(--line-2)] hover:shadow-[inset_0_0_0_1px_var(--ink-3)]"
-                >
-                  Connect Solflare
+                  Sign in to trade
                 </button>
               </span>
             </>
