@@ -558,3 +558,19 @@
 [data-theme="light"] .text-no {
   color: var(--no-ink);
 }
+
+/* sign-in mark: the fork draws itself, stem first, then both worlds */
+.signin-mark .signin-stem { stroke-dasharray: 10; stroke-dashoffset: 10; animation: signin-draw 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.1s forwards; }
+.signin-mark .signin-arm { stroke-dasharray: 20; stroke-dashoffset: 20; animation: signin-draw 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.42s forwards; }
+@keyframes signin-draw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .signin-mark .signin-stem, .signin-mark .signin-arm { animation: none; stroke-dashoffset: 0; }
+}
+
+/* sign-in brand pane: the seam breathes; the done check pops */
+.signin-seam { background: linear-gradient(180deg, transparent, var(--yes) 30%, #f4f7ff 50%, var(--no) 70%, transparent); box-shadow: 0 0 18px rgb(234 240 255 / 0.45); animation: signin-breathe 3.2s ease-in-out infinite; }
+@keyframes signin-breathe { 50% { opacity: 0.55; } }
+.signin-done { animation: signin-pop 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes signin-pop { from { transform: scale(0.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .signin-seam, .signin-done { animation: none; } }
+.signin-notch { box-shadow: 0 0 0 3px var(--bg), 0 0 14px rgb(234 240 255 / 0.6); }

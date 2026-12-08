@@ -11,6 +11,7 @@ import { explorerAddr } from "@/components/ui/Toast";
 import { shortAddr, usd } from "@/lib/format";
 import { useData } from "@/components/data/DataProvider";
 import { useTotalValue } from "./useTotalValue";
+import { SignInDialog } from "./SignInDialog";
 
 const KNOWN = [
   { name: "Solflare", url: "https://solflare.com/download", logo: "/wallets/solflare.svg", note: "Browser extension and mobile app" },
@@ -42,6 +43,7 @@ function platform(): "ios" | "android" | "desktop" {
 
 export function WalletButton({ compact = false }: { compact?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [signin, setSignin] = useState(false);
   const [menu, setMenu] = useState(false);
   const acct = useActiveAccount();
   const { usdc, loading } = useUserState();
@@ -60,7 +62,7 @@ export function WalletButton({ compact = false }: { compact?: boolean }) {
   const privy = usePrivyBridge();
   // Privy is the sign-in. The one-click browser wallet stays reachable for scripted demos and tests (?instant).
   const signIn = () => {
-    if (privy.enabled && !new URLSearchParams(window.location.search).has("instant")) privy.login();
+    if (privy.enabled && !new URLSearchParams(window.location.search).has("instant")) setSignin(true);
     else setOpen(true);
   };
 
@@ -76,6 +78,7 @@ export function WalletButton({ compact = false }: { compact?: boolean }) {
           Sign in
         </Button>
         {open && <ConnectDialog onClose={() => setOpen(false)} />}
+        {signin && <SignInDialog onClose={() => setSignin(false)} />}
       </>
     );
   }
