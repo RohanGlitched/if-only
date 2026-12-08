@@ -141,7 +141,7 @@ export function ImpactApiSection() {
           <C>c_no</C> the same in the NO world.
         </LI>
         <LI>
-          <strong className="font-medium text-ink">Where the numbers come from today</strong>: on devnet the branch prices and the odds are quoted by house market makers toward a published fair-value model (reference odds from Kalshi
+          <strong className="font-medium text-ink">Where the numbers come from today</strong>: the branch prices and the odds are quoted by house market makers toward a published fair-value model (reference odds from Kalshi
           and Polymarket for macro events, a lognormal model on Binance volatility for price events). The model for any event is at <C>/api/indexer/model?event=ID</C>. The traded impact can sit away from the model while the book catches up, so each row
           also carries the model&apos;s own figure (<C>model_impact_usd</C>) and a <C>source</C> field, and pages show both side by side.
         </LI>
@@ -157,7 +157,7 @@ export function ImpactApiSection() {
           <strong className="font-medium text-ink">Pricing</strong>: {IMPACT_API_PRICING}
         </LI>
         <LI>
-          <strong className="font-medium text-ink">Provenance</strong>: every response carries the time and slot it was read at, and <C>data</C> says whether it is <C>live</C> devnet data or the site&apos;s <C>preview</C> simulator.
+          <strong className="font-medium text-ink">Provenance</strong>: every response carries the time and slot it was read at, and <C>data</C> says whether it is <C>live</C> chain data or the site&apos;s <C>preview</C> simulator.
         </LI>
       </UL>
       <Endpoint path="/api/v1/impact" />
@@ -344,7 +344,7 @@ export function PracticeWalletSection() {
         Open the wallet menu and choose <strong className="font-medium text-ink">Back up secret key</strong>. It copies the key in base58, which Solflare, Phantom and Backpack can import. Clearing site data removes the key from this
         browser, so back it up first if you want to keep the account.
       </P>
-      <Note>The practice wallet is for devnet only. Use it with practice dollars, and use a wallet such as Solflare for anything you hold with real value.</Note>
+      <Note>The practice wallet is for practice dollars only. and use a wallet such as Solflare for anything you hold with real value.</Note>
     </DocSection>
   );
 }
@@ -357,7 +357,7 @@ export function RisksSection() {
         nameLabel="Topic"
         typeLabel="Area"
         fields={[
-          { name: "Devnet only", type: "Network", desc: "If Only runs on Solana devnet with practice USDC. Balances have no cash value, and devnet itself can be reset or slow at times." },
+          { name: "Practice money", type: "Network", desc: "If Only runs on Solana devnet with practice USDC. Balances have no cash value." },
           { name: "Leverage", type: "Trading", desc: "Positions can be liquidated per world when equity, valued on the curve at a 10-minute average of the world's premium, falls below 5% maintenance. Up to 10x before an event and 20x after landing." },
           { name: "Landing", type: "Trading", desc: "Landed positions are marked to spot at once. A winning-world position already under maintenance can be liquidated as it lands." },
           { name: "Losing world", type: "Trading", desc: "Balances and positions in the world that does not happen are void. The refund comes from the dollars you kept in the other world." },
@@ -366,7 +366,7 @@ export function RisksSection() {
             type: "Prices",
             desc: (
               <>
-                Prices come from Pyth. The program rejects prices older than <Staleness />, and actions that add risk also need a confidence interval within 2% of the price. While the devnet ETH feed runs stale, ETH branch markets are reduce-only.
+                Prices come from Pyth. The program rejects prices older than <Staleness />, and actions that add risk also need a confidence interval within 2% of the price. While the ETH feed runs stale, ETH branch markets are reduce-only.
               </>
             ),
           },
@@ -385,7 +385,7 @@ export function RisksSection() {
             type: "Trust",
             desc: (
               <>
-                On devnet the admin key <AdminKey /> sets parameters and oracles, resolves macro events, can slash a creator&apos;s bond and can move vault allocations. {ADMIN_FALLBACK} These powers have no timelock today. The program&apos;s upgrade
+                Today the admin key <AdminKey /> sets parameters and oracles, resolves macro events, can slash a creator&apos;s bond and can move vault allocations. {ADMIN_FALLBACK} These powers have no timelock today. The program&apos;s upgrade
                 authority is <UpgradeAuthority />. For mainnet: a multisig with a timelock, and an external audit.
               </>
             ),
@@ -393,7 +393,7 @@ export function RisksSection() {
           {
             name: "House market makers",
             type: "Liquidity",
-            desc: "On devnet, house market makers quote every market toward a published model so there is always a price. Their wallets are labelled on the stats page, and their volume is included in every figure. Where the traded book is still off the model, pages show both.",
+            desc: "House market makers quote every market toward a published model so there is always a price. Their wallets are labelled on the stats page, and their volume is included in every figure. Where the traded book is still off the model, pages show both.",
           },
           { name: "World Vault", type: "Liquidity", desc: "The vault takes the other side of trades in both worlds. Its per-world solvency guard pauses new risk when traders' profits approach its balance." },
           { name: "pm-AMM liquidity", type: "Odds", desc: "Pool depth shrinks toward resolution, so the same trade moves the odds more late in an event. Quotes show the price impact first." },
@@ -405,7 +405,7 @@ export function RisksSection() {
           {
             name: "Sponsored fees",
             type: "Network",
-            desc: "A relayer pays devnet fees and the rent of new accounts within shared hourly and daily budgets, and the program returns most of that rent to it. If it runs low, sponsored transactions pause for a while and the site shows a notice; nothing in your wallet is affected.",
+            desc: "A relayer pays network fees and the rent of new accounts within shared hourly and daily budgets, and the program returns most of that rent to it. If it runs low, sponsored transactions pause for a while and the site shows a notice; nothing in your wallet is affected.",
           },
         ]}
       />
@@ -428,7 +428,7 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "Where do the odds come from?",
-    a: "The headline odds come from the pm-AMM pool that trades YES$ against NO$. The branch perp prices give a second reading, shown as odds from perps once both worlds are priced. On devnet, house market makers quote both from a published model.",
+    a: "The headline odds come from the pm-AMM pool that trades YES$ against NO$. The branch perp prices give a second reading, shown as odds from perps once both worlds are priced. House market makers quote both from a published model.",
   },
   {
     q: "Who resolves events?",
@@ -439,7 +439,7 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
     a: "You can propose one on the events page. Listings are curated during the beta. On chain, a public creator funds their own pool and posts a bond that can be slashed for a bad resolution, and earns 10% of the event's fees.",
   },
   {
-    q: "Do I need devnet SOL?",
+    q: "Do I need SOL?",
     a: devnetSolAnswer(RELAYER_PAYS_RENT),
   },
   ...COMPARE_FAQ,

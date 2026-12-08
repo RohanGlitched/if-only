@@ -145,7 +145,7 @@ export function LiveExample() {
         <div className="aspect-[16/11] w-full px-1 pt-2 pb-2 sm:aspect-[16/9]">{flag ? <LiveFork view={flag} variant="card" /> : <div className="skeleton m-4 h-[calc(100%-2rem)]" />}</div>
       </div>
       <figcaption className="mt-3 max-w-[68ch] text-sm leading-[1.6] text-ink-2">
-        {mode === "mock" ? "Preview data from the built-in simulator." : "Live from the devnet program."} The line arrives from the left, forks at now, and each branch ends at that world&apos;s price. Hover for readouts.
+        {mode === "mock" ? "Preview data from the built-in simulator." : "Live from the program."} The line arrives from the left, forks at now, and each branch ends at that world&apos;s price. Hover for readouts.
         {flag?.m0 && Math.abs(flag.m0.impactPct) >= 0.0005 && (
           <>
             {" "}

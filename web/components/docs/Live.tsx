@@ -24,7 +24,7 @@ export function Staleness() {
   const { snapshot } = useData();
   const st = stalenessText(snapshot?.config);
   if (st.risk && st.loose) return <>{`${st.risk} for anything that adds risk, and ${st.loose} for closing and liquidations`}</>;
-  if (st.loose) return <>{`${st.loose} on devnet`}</>;
+  if (st.loose) return <>{`${st.loose}`}</>;
   return <>the limit set in the Config account</>;
 }
 

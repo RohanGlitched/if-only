@@ -157,7 +157,7 @@ export function InstructionsSection() {
           { name: "sample", type: "Anyone", desc: "Reads the Pyth account and appends to the oracle's history. The keeper calls it about every 10 s." },
           { name: "quote_swap", type: "View", desc: "Returns the exact swap result at the current time, for simulation." },
           { name: "init_config, set_params, init_oracle, set_oracle, vault_allocate, vault_reclaim, create_reality", type: "Admin", desc: "Setup and parameter changes." },
-          { name: "post_price", type: "Keeper", desc: "Fallback price source for local validators and tests. Disabled on devnet by config." },
+          { name: "post_price", type: "Keeper", desc: "Fallback price source for local validators and tests. Disabled by config." },
         ]}
       />
       <Note>
@@ -176,7 +176,7 @@ const PYTH = [
 
 export function OracleSection() {
   return (
-    <DocSection id="oracle" title="Oracle" lede="Pyth's sponsored price accounts on devnet, with no API key.">
+    <DocSection id="oracle" title="Oracle" lede="Pyth's sponsored price accounts, with no API key.">
       <div className="my-6 border-y border-line">
         {PYTH.map((p) => (
           <div key={p.sym} className="grid gap-1.5 border-b border-line py-4 last:border-b-0 md:grid-cols-[72px_1fr] md:gap-5">
@@ -196,7 +196,7 @@ export function OracleSection() {
           decimals using the exponent.
         </LI>
         <LI>
-          A price older than the configured limit is rejected: <Staleness />. Actions that add risk also need a confidence interval within 2% of the price. On devnet the sponsored ETH feed often runs 120 to 170 seconds old, so while it does, ETH branch markets are reduce-only.
+          A price older than the configured limit is rejected: <Staleness />. Actions that add risk also need a confidence interval within 2% of the price. The sponsored ETH feed often runs 120 to 170 seconds old, so while it does, ETH branch markets are reduce-only.
         </LI>
         <LI>
           Each oracle keeps a ring buffer of the last 128 samples. A new sample is added when the publish time is more than 5 seconds after the last one, during any instruction that reads the price and through the permissionless{" "}

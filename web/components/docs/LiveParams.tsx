@@ -25,7 +25,7 @@ export function LiveParams() {
     <div className="my-7 min-w-0">
       <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5">
         <span className="text-sm font-medium text-ink">Parameters in force</span>
-        <span className="flex items-center gap-2 text-xs text-ink-2">{mode !== "mock" && <span className="live-dot" aria-hidden="true" />}{mode === "mock" ? "Preview data" : "Read from the Config account on devnet"}</span>
+        <span className="flex items-center gap-2 text-xs text-ink-2">{mode !== "mock" && <span className="live-dot" aria-hidden="true" />}{mode === "mock" ? "Preview data" : "Read from the Config account"}</span>
       </div>
       <dl className="grid border-t border-line sm:grid-cols-3">
         {(rows.length ? rows : Array.from({ length: 9 }, () => ["", ""] as [string, string])).map(([k, v], i) => (

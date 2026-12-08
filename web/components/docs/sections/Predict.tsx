@@ -37,7 +37,7 @@ export function PredictSection() {
         </LI>
         <LI>
           <strong className="font-medium text-ink">Twin markets.</strong> Each flagship event has a binary market on PREDICT&apos;s program with the event&apos;s own question, an end time equal to
-          the event&apos;s trading close, and a seed price equal to the model&apos;s fair odds when it was created. Twins exist for events 17, 18, 8, 9 and 24. Liquidity comes from PREDICT&apos;s devnet faucet
+          the event&apos;s trading close, and a seed price equal to the model&apos;s fair odds when it was created. Twins exist for events 17, 18, 8, 9 and 24. Liquidity comes from PREDICT&apos;s faucet
           (mock USDC), which pays about 20 mUSDC a day, so the twins are awaiting liquidity: the keeper claims daily and funds 17 and 18 first, toward 40 mUSDC each.
         </LI>
         <LI>
@@ -66,7 +66,7 @@ export function PredictSection() {
         the model&apos;s fair odds and If Only&apos;s pool odds next to it. Without <C>event</C> it lists every twin. It updates every 90 seconds.
       </P>
       <Note>
-        Everything here runs on Solana devnet with PREDICT&apos;s mock USDC. PREDICT&apos;s program id is the same on mainnet; the twins use only the devnet mint.
+        Everything here runs with PREDICT&apos;s mock USDC. PREDICT&apos;s program id is the same on mainnet; the twins use only the mock mint.
       </Note>
     </DocSection>
   );

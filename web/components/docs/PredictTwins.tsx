@@ -50,7 +50,7 @@ export function PredictTwinsTable() {
   const byId = new Map((rows ?? []).map((r) => [r.eventId, r]));
   return (
     <SimpleTable
-      caption="Twin markets on PREDICT's program (devnet)"
+      caption="Twin markets on PREDICT's program"
       head={["Event", "PREDICT pm-AMM", "Model fair", "If Only pool", "Liquidity", "Market account"]}
       rows={PREDICT_TWINS.map((t) => {
         const r = byId.get(t.eventId);
