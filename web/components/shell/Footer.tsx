@@ -107,7 +107,7 @@ export function Footer() {
 
         <div className="mt-12 grid gap-4 border-t border-line pt-6 text-xs text-ink-3 md:grid-cols-[1fr_auto] md:items-center">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <span>If Only runs on Solana devnet. Practice dollars have no cash value.</span>
+            <span>If Only runs on Solana with practice dollars that have no cash value.</span>
             {programId ? (
               <a href={explorerAddr(programId)} target="_blank" rel="noreferrer" className="hover:text-ink-2">
                 Program <span className="font-mono">{shortAddr(programId, 6)}</span>

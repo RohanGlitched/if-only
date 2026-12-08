@@ -26,7 +26,7 @@ export function RelayerNotice() {
   return (
     <div role="status" aria-live="polite" className="border-b border-line bg-raised">
       <p className="mx-auto max-w-[1520px] px-4 py-2 text-xs text-ink-2 md:px-6">
-        Our devnet fee helper is running low on SOL, so sponsored transactions may pause for a short while. Nothing in your wallet is affected.
+        Our fee helper is running low on SOL, so sponsored transactions may pause for a short while. Nothing in your wallet is affected.
       </p>
     </div>
   );

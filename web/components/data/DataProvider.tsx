@@ -56,7 +56,7 @@ export function DataProvider({ mode, children }: { mode: DataMode; children: Rea
         }
       } catch (e) {
         failures.current++;
-        if (!stop && failures.current >= 2) setError(e instanceof Error ? e.message : "Could not reach devnet");
+        if (!stop && failures.current >= 2) setError(e instanceof Error ? e.message : "Could not reach the network");
       }
       if (!stop) timer = setTimeout(load, document.hidden ? POLL_MS * 4 : POLL_MS);
     };

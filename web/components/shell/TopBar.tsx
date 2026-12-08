@@ -24,13 +24,13 @@ export function DataBadge({ className = "" }: { className?: string }) {
     return (
       <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-2.5 py-1 text-xs text-ink-2 ${className}`}>
         <span className="h-1.5 w-1.5 rounded-full bg-ink-3" aria-hidden="true" />
-        <Term tip="These numbers come from a built-in simulator used while designing. They are not live devnet data, and nothing is sent to a chain.">Preview data</Term>
+        <Term tip="These numbers come from a built-in simulator used while designing. They are not live data, and nothing is sent to a chain.">Preview data</Term>
       </span>
     );
   return (
     <span className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-line px-2.5 py-1 text-xs text-ink-2 ${className}`}>
       {error ? <span className="h-1.5 w-1.5 rounded-full bg-down" aria-hidden="true" /> : <span className="live-dot" aria-hidden="true" />}
-      {error ? "Reconnecting to devnet" : "Devnet. Practice dollars"}
+      {error ? "Reconnecting" : "Practice dollars"}
     </span>
   );
 }

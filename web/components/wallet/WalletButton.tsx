@@ -391,7 +391,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
                     {logo}
                     <span className="min-w-0 flex-1">
                       {title}
-                      <span className="block text-xs text-ink-2">{featured ? "Detected. Signs on devnet; our relayer pays the fees" : "Detected"}</span>
+                      <span className="block text-xs text-ink-2">{featured ? "Detected. Our relayer pays the fees" : "Detected"}</span>
                     </span>
                     {pending === found.adapter.name ? <Spinner /> : <span className="text-xs text-ink-2">Connect</span>}
                   </button>
@@ -462,7 +462,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
           </p>
         )}
         <p className="mt-5 text-xs text-ink-3">
-          If Only runs on Solana devnet with practice dollars. Your wallet is asked to sign on devnet, and our relayer pays the network fees.
+          Your wallet signs on Solana devnet with practice dollars, and our relayer pays the network fees.
         </p>
       </div>
     </div>,
