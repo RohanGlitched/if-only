@@ -35,7 +35,7 @@ export async function GET(req: Request) {
     const { blockhash, lastValidBlockHeight } = await connection().getLatestBlockhash("confirmed");
     return json({ feePayer: relayer.publicKey.toBase58(), blockhash, lastValidBlockHeight }, 200, { "cache-control": "no-store" });
   } catch {
-    return json({ error: "Devnet did not answer. Try again in a moment." }, 503);
+    return json({ error: "The network did not answer. Try again in a moment." }, 503);
   }
 }
 
@@ -123,7 +123,7 @@ export async function POST(req: Request) {
       }
     }
     let post = sim.value.accounts?.[0]?.lamports;
-    if (typeof post !== "number") return json({ error: "Devnet did not return the simulation result. Try again." }, 503);
+    if (typeof post !== "number") return json({ error: "The network did not return the simulation result. Try again." }, 503);
     let spend = pre - post;
     if (spend > fee + allowedRent) {
       // Another relayed transaction may have landed between the two reads: measure once more, back to back.

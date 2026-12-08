@@ -8,6 +8,6 @@ export async function GET() {
     const snap = await serverSnapshot();
     return json(snap, 200, { "cache-control": "public, s-maxage=2, stale-while-revalidate=8", "x-ifonly-data": snap.mode === "chain" ? "live" : "preview" });
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : "Could not read devnet right now." }, 503, { "cache-control": "no-store" });
+    return json({ error: e instanceof Error ? e.message : "Could not read the chain right now." }, 503, { "cache-control": "no-store" });
   }
 }

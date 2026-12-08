@@ -74,7 +74,7 @@ export function chainConfig(): Promise<ChainConfig> {
   if (!cfgCache) {
     cfgCache = (async () => {
       const c = await accounts().config.fetchNullable(configPda());
-      if (!c) throw new Error("The If Only program is not set up on devnet yet. Try again later.");
+      if (!c) throw new Error("The If Only program is not set up yet. Try again later.");
       return { usdcMint: c.usdcMint, tokenProgram: c.tokenProgram, vaultUsdc: c.vaultUsdc, admin: c.admin };
     })().catch((e) => {
       cfgCache = null;
@@ -99,7 +99,7 @@ export interface ChainEventLite {
 /** Fresh read of the event (status and markets change, so this is not cached). */
 export async function fetchEventLite(eventId: number): Promise<ChainEventLite> {
   const e = await accounts().event.fetchNullable(eventPda(eventId));
-  if (!e) throw new Error("This event does not exist on devnet.");
+  if (!e) throw new Error("This event does not exist.");
   const n = Number(e.nMarkets);
   const mk = (e.markets as { assetId: number; skewScale: { toString(): string }; worlds: { skew: { toString(): string } }[] }[]).slice(0, n);
   return {

@@ -219,6 +219,6 @@ export async function GET(req: Request) {
     if (!cache || Date.now() - cache.at > TTL) cache = { at: Date.now(), v: await measure() };
     return json(cache.v, 200, { "cache-control": "public, s-maxage=300, stale-while-revalidate=600" });
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : "Could not read devnet right now." }, 503, { "cache-control": "no-store" });
+    return json({ error: e instanceof Error ? e.message : "Could not read the chain right now." }, 503, { "cache-control": "no-store" });
   }
 }

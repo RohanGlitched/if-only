@@ -73,7 +73,7 @@ export async function POST(req: Request) {
 
   const once = await claimStrict(`vault-rent-w:${w}`, req);
   if (once === "down") return json({ error: LIMITS_DOWN_MESSAGE, retryAfter: 60 }, 503);
-  if (once === "used") return json({ error: "This wallet already got devnet SOL for vault rent once." }, 429);
+  if (once === "used") return json({ error: "This wallet already got SOL for vault rent once." }, 429);
   const budget: Limit[] = [
     { key: `vault-rent-ip:${ip}`, max: 3, windowSec: 86400 },
     { key: "vault-rent-all", max: 6, windowSec: 3600 },

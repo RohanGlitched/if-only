@@ -123,7 +123,7 @@ export async function POST(req: Request) {
     }
   } catch (e) {
     const aborted = e instanceof Error && e.name === "AbortError";
-    return json(rpcError(null, aborted ? "Devnet took too long to answer. Try again." : "Could not read that request.", -32700), aborted ? 504 : 400);
+    return json(rpcError(null, aborted ? "The network took too long to answer. Try again." : "Could not read that request.", -32700), aborted ? 504 : 400);
   }
 }
 

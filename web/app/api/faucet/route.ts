@@ -145,9 +145,9 @@ export async function POST(req: Request) {
         : null;
       topUp = first && !budget;
       if (first && budget) await unclaim(`rent-w:${w}`, req);
-      if (once === "used") notice = "This wallet already got devnet SOL for account rent once, so this time it got USDC only.";
+      if (once === "used") notice = "This wallet already got SOL for account rent once, so this time it got USDC only.";
       else if (once === "down" || budget === LIMITS_DOWN) notice = RENT_SKIPPED_NOTICE;
-      else if (budget) notice = "Devnet SOL for account rent is at its limit for now, so this wallet got USDC only. Ask again later for the rent.";
+      else if (budget) notice = "SOL for account rent is at its limit for now, so this wallet got USDC only. Ask again later for the rent.";
     } else if (needsRent) notice = RENT_SKIPPED_NOTICE;
     topUpClaimed = topUp;
     if (topUp) tx.add(SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: owner, lamports: need }));
@@ -155,7 +155,7 @@ export async function POST(req: Request) {
     tx.sign(...signers);
     const signature = await conn.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
     const conf = await conn.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
-    if (conf.value.err) throw new Error("The mint transaction failed on devnet.");
+    if (conf.value.err) throw new Error("The mint transaction failed.");
     const hash = ipHash(ip, authority.secretKey);
     after(() => recordWallet(w, hash, "faucet", req).catch(() => {}));
     const usdc = await conn
