@@ -5,7 +5,7 @@ export const PRICE_EVENT_RESOLUTION =
 
 /** The keys row on the vault page: who can do what on devnet. */
 export const VAULT_KEYS_TEXT =
-  "On devnet one admin key resolves the Fed and CPI events, sets parameters and holds the upgrade authority. It may also resolve a price event by hand if nobody has an hour after its resolve time. Mainnet plan: a multisig with a timelock.";
+  "Today one admin key resolves the Fed and CPI events, sets parameters and holds the upgrade authority. It may also resolve a price event by hand if nobody has an hour after its resolve time. Mainnet plan: a multisig with a timelock.";
 
 /** Why short flash events cost LPs, and what changes it. Plain, neutral wording for the vault page. */
 export const VAULT_FLASH_COST = {
@@ -23,9 +23,9 @@ export const VAULT_FLASH_COST = {
   ],
 } as const;
 
-/** "House net": the vault and the house market makers are both the team on devnet, so their results add up. */
+/** "House net": the vault and the house market makers are both the team today, so their results add up. */
 export const HOUSE_NET_NOTE =
-  "On devnet the house market makers and the vault are both run by the team, so the house net adds the bots' result in each event to the vault's.";
+  "The house market makers and the vault are both run by the team, so the house net adds the bots' result in each event to the vault's.";
 
 /** The /vault "Reading these figures" paragraph, from /api/vault/breakdown totals. Each line is a real figure. */
 export function vaultReading(t: { vaultResult: number; vaultFees: number; branchResult: number; liquidationPenalties: number; poolResult: number; houseBotsResult: number | null; houseNet: number | null }, fmt: (v: number) => string): string {
@@ -35,7 +35,7 @@ export function vaultReading(t: { vaultResult: number; vaultFees: number; branch
   ];
   if (t.houseBotsResult !== null && t.houseNet !== null) {
     parts.push(
-      `On devnet our own house market makers did most of that arbitrage and made ${fmt(t.houseBotsResult)}, so the house net, bots plus vault, is ${fmt(t.houseNet)}. Before program v4 the keeper swept that profit back with an ordinary deposit, which issued shares to the bots, so the share price did not show it.`,
+      `Our own house market makers did most of that arbitrage and made ${fmt(t.houseBotsResult)}, so the house net, bots plus vault, is ${fmt(t.houseNet)}. Before program v4 the keeper swept that profit back with an ordinary deposit, which issued shares to the bots, so the share price did not show it.`,
     );
   }
   parts.push("Program v4 is live: the vault re-prices its own pools with reprice_pool, so that arbitrage value stays with LPs, and house profit comes back through vault_donate, which issues no shares and lifts the share price for every LP.");

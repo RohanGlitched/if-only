@@ -414,7 +414,7 @@ export function CreateEvent() {
             <summary className="cursor-pointer text-xs text-ink-2 hover:text-ink">Why listings are curated</summary>
             <p className="mt-2 text-xs leading-[18px] text-ink-2">
               In the program, a public creator funds the pool and allocation from their own USDC (the World Vault puts in nothing), a manual event names an allowlisted resolver, and the creator posts the bond. Public creation is
-              off on devnet, so events list by curation and proposals are reviewed.
+              off for now, so events list by curation and proposals are reviewed.
             </p>
           </details>
         </div>

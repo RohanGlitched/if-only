@@ -44,10 +44,10 @@ export function Verify() {
               <a href={explorerAddr(programId)} target="_blank" rel="noreferrer" className="link break-all font-mono text-xs">
                 {programId}
               </a>
-              <p className="mt-2">An Anchor program on devnet. Every account and trade is on the explorer.</p>
+              <p className="mt-2">An Anchor program on Solana. Every account and trade is on the explorer.</p>
             </>
           ) : (
-            <p>The program address appears here once the program is live on devnet. Until then this page shows preview data from a built-in simulator, and says so in the top bar.</p>
+            <p>The program address appears here once the program is live. Until then this page shows preview data from a built-in simulator, and says so in the top bar.</p>
           )}
         </Row>
         <Row label="Conservation">
@@ -78,7 +78,7 @@ export function Verify() {
           </details>
         </Row>
         <Row label="Prices">
-          <p>Pyth&apos;s sponsored devnet accounts, read directly. Prices older than the limit are refused{st.risk ? ` (${st.risk} for trades that add risk, ${st.loose} for closing and liquidations)` : st.loose ? ` (${st.loose} on devnet)` : ""}.</p>
+          <p>Pyth&apos;s sponsored price accounts, read directly. Prices older than the limit are refused{st.risk ? ` (${st.risk} for trades that add risk, ${st.loose} for closing and liquidations)` : st.loose ? ` (${st.loose})` : ""}.</p>
           <ul className="mt-3 flex flex-col gap-2">
             {PYTH.map((p) => (
               <li key={p.symbol} className="flex flex-wrap items-baseline gap-x-4 gap-y-1">

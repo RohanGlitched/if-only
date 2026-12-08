@@ -30,7 +30,7 @@ export const TIPS = {
   gap: "Odds from perps minus the headline odds. A wide gap means one side looks cheap, which traders can close for profit.",
   impact: "How much the event is worth to the asset: the YES-world price minus the NO-world price.",
   volume:
-    "Odds-weighted volume: each world's perp volume times the odds of that world, plus the odds pool. Only the world that happens settles. It includes the house market makers, which trade most of today's volume on devnet.",
+    "Odds-weighted volume: each world's perp volume times the odds of that world, plus the odds pool. Only the world that happens settles. It includes the house market makers, which trade most of today's volume.",
 };
 
 /**

@@ -259,11 +259,11 @@ function FundingGate({ usdNeeded, needsAccount, children }: { usdNeeded: number;
   if (action.kind === "get-rent") {
     return (
       <div className="flex flex-col gap-2">
-        <Button size="lg" loading={busy === "faucet"} onClick={() => faucet("Asking for devnet SOL for account rent…", "Sent devnet SOL for account rent")}>
-          Add devnet SOL for account rent
+        <Button size="lg" loading={busy === "faucet"} onClick={() => faucet("Asking for SOL for account rent…", "Sent SOL for account rent")}>
+          Add SOL for account rent
         </Button>
         <p className="num text-xs leading-[18px] text-ink-3">
-          <Term tip="Your first trade in an event opens an account for it, which holds this much devnet SOL as rent. Our faucet sends it once per wallet.">Account rent</Term> about{" "}
+          <Term tip="Your first trade in an event opens an account for it, which holds this much SOL as rent. Our faucet sends it once per wallet.">Account rent</Term> about{" "}
           {(WORLD_ACCOUNT_RENT_LAMPORTS / 1e9).toFixed(4)} SOL, wallet has {((rent.lamports ?? 0) / 1e9).toFixed(4)}. Or use{" "}
           <a href="https://faucet.solana.com" target="_blank" rel="noreferrer" className="link">
             faucet.solana.com

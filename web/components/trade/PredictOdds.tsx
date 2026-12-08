@@ -54,7 +54,7 @@ export function usePredictTwin(eventId: number | null): PredictTwin | null {
 }
 
 const TIP =
-  "The same question as a twin market on PREDICT's pm-AMM program on Solana devnet, which runs the same Paradigm pm-AMM curve as our odds pool. It closes with this event and is resolved with the same outcome.";
+  "The same question as a twin market on PREDICT's pm-AMM program on Solana, which runs the same Paradigm pm-AMM curve as our odds pool. It closes with this event and is resolved with the same outcome.";
 
 /** Header fact: "PREDICT pm-AMM" over "YES X%", linking to the twin market. */
 export function PredictOdds({ eventId }: { eventId: number }) {
@@ -64,7 +64,7 @@ export function PredictOdds({ eventId }: { eventId: number }) {
     return (
       <div className="min-w-0">
         <dt className="text-xs text-ink-2">
-          <Term tip={`${TIP} The twin is created and awaiting liquidity from PREDICT's devnet faucet, so it has no price yet.`}>PREDICT twin</Term>
+          <Term tip={`${TIP} The twin is created and awaiting liquidity from PREDICT's faucet, so it has no price yet.`}>PREDICT twin</Term>
         </dt>
         <dd className="mt-1 text-sm font-medium whitespace-nowrap">
           <a href={t.appUrl} target="_blank" rel="noreferrer" className="link text-ink-2" aria-label="PREDICT pm-AMM twin market, awaiting liquidity. Opens the market on PREDICT.">
@@ -98,7 +98,7 @@ export function PredictOddsLine({ eventId }: { eventId: number }) {
         <a href={t.appUrl} target="_blank" rel="noreferrer" className="link text-ink">
           created, awaiting liquidity
         </a>{" "}
-        <span className="text-ink-3">(no price until PREDICT&apos;s devnet faucet funds it)</span>
+        <span className="text-ink-3">(no price until PREDICT&apos;s faucet funds it)</span>
       </span>
     );
   return (

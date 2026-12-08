@@ -104,7 +104,7 @@ export function WhySolana() {
         <Fact
           title="Slot time"
           figure={loading ? null : f?.slot_time_s ? `${f.slot_time_s.toFixed(2)} s` : "—"}
-          sub={f?.slot_time_s ? "Devnet slot time, measured from the cluster's recent performance samples." : undefined}
+          sub={f?.slot_time_s ? "Slot time, measured from the cluster's recent performance samples." : undefined}
         >
           Every split, trade, swap and merge is one transaction.
         </Fact>

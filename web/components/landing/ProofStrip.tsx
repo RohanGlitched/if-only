@@ -74,7 +74,7 @@ export function ProofStrip() {
   const programId = process.env.NEXT_PUBLIC_IFONLY_PROGRAM_ID || (mode === "chain" ? snapshot?.programId : undefined);
   const sk = <span className="skeleton block h-6 w-20" />;
   return (
-    <section aria-label="Live figures from devnet" className="border-y border-line bg-surface/40">
+    <section aria-label="Live figures from the chain" className="border-y border-line bg-surface/40">
       <dl className="mx-auto grid max-w-[1280px] grid-cols-2 divide-line px-0 md:grid-cols-5 md:divide-x md:px-2 [&>div]:border-line max-md:[&>div:nth-child(odd)]:border-r max-md:[&>div:nth-child(-n+4)]:border-b">
         <Cell label={<Term tip={TIP.volume}>{LABEL.volume}</Term>} value={proof ? compactUsd(proof.volume) : sk} sub="Practice USDC" />
         <Cell
@@ -85,7 +85,7 @@ export function ProofStrip() {
         <Cell label={<Term tip={TIP.landed}>{LABEL.landed}</Term>} value={proof ? proof.landed.toLocaleString("en-US") : sk} sub={proof ? `${proof.open} open now` : undefined} />
         <Cell label={<Term tip="Run against the compiled program with anchor-bankrun.">Program tests</Term>} value={TEST_COUNT} />
         <div className="col-span-2 min-w-0 px-4 py-4 md:col-span-1 md:px-6 md:py-5">
-          <dt className="text-xs text-ink-2">Program on devnet</dt>
+          <dt className="text-xs text-ink-2">Program on Solana</dt>
           <dd className="mt-1">{programId ? <CopyProgram id={programId} /> : sk}</dd>
           <dd className="mt-0.5 text-xs text-ink-3">The source of every figure</dd>
         </div>

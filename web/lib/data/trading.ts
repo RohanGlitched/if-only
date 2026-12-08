@@ -61,7 +61,7 @@ export function landWindow(ev: Pick<EventAccount, "resolveTs" | "resolvedTs">): 
 export function resolveTimingLine(): string {
   const r = Math.round(RESOLVE_FALLBACK_S / 60);
   const l = Math.round(LAND_OWNER_WINDOW_S / 60);
-  return `Resolves about ${r} minutes after the deadline on devnet, then lands within about ${l} minutes.`;
+  return `Resolves about ${r} minutes after the deadline, then lands within about ${l} minutes.`;
 }
 
 /* ------------------------------------------------------------------ paused markets */

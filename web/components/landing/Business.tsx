@@ -145,7 +145,7 @@ export function Business() {
 
         <div className="min-w-0">
           <div className="flex items-center justify-between gap-4">
-            <h3 className="text-base font-semibold text-ink">Live from devnet</h3>
+            <h3 className="text-base font-semibold text-ink">Live from the chain</h3>
             <span className="text-xs text-ink-3">{mode === "chain" ? "Practice USDC" : "Preview data"}</span>
           </div>
           <div className="mt-5">
@@ -331,7 +331,7 @@ function BreakEvenBand() {
             <BeRow k="Break-even volume a month" v={be ? compactUsd(be * 30) : monthly === 0 ? "$0" : "…"} />
           </dl>
           <p className="mt-4 text-xs leading-[18px] text-ink-3">
-            <Term tip="Odds-weighted fees over all volume traded on devnet, read live from the program. It lifts later with an event-day taker fee on macro events and an integrator fee once the SDK ships.">The take is measured live.</Term>
+            <Term tip="Odds-weighted fees over all volume traded, read live from the program. It lifts later with an event-day taker fee on macro events and an integrator fee once the SDK ships.">The take is measured live.</Term>
           </p>
         </form>
       </div>

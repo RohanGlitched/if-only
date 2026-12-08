@@ -121,7 +121,7 @@ export function PreviewNote() {
   if (mode !== "mock") return null;
   return (
     <p className="mt-4 text-xs text-ink-3">
-      Preview data from the built-in simulator. Live devnet figures replace it once the program is connected.
+      Preview data from the built-in simulator. Live figures replace it once the program is connected.
     </p>
   );
 }

@@ -27,7 +27,7 @@ const TIPS = {
     "The vault's 70% of the fees of events that have landed. The program's fees_earned counters hold all fees of landed events (vault, protocol and creator), so this shows 70% of them.",
   pnl: "For landed events: what the vault got back minus what it put in. It already includes the vault's fees, its result as the other side of the branch perps, and what the odds pools paid out as their odds were repriced toward the outcome.",
   houseNet:
-    "The vault's result on landed events plus the house market makers' result in the same events. On devnet both are run by the team, and the bots do most of the odds-pool repricing the vault pays for, so together they show the economic result.",
+    "The vault's result on landed events plus the house market makers' result in the same events. Both are run by the team, and the bots do most of the odds-pool repricing the vault pays for, so together they show the economic result.",
   vbal: "The vault's conditional dollars inside the event, one balance per world.",
   value: "What the vault's stake in the event is worth today: p times its YES-world balance plus (1 − p) times its NO-world balance.",
 };
@@ -403,7 +403,7 @@ function DepositPanel({ sharePrice }: { sharePrice: number | null }) {
     }
     if (!(n > 0) || err || busy) return;
     if (!live) {
-      toast({ tone: "info", title: "Vault deposits run on devnet", body: "This page is showing preview data, so nothing was sent." });
+      toast({ tone: "info", title: "Vault deposits run on chain", body: "This page is showing preview data, so nothing was sent." });
       return;
     }
     setBusy(true);

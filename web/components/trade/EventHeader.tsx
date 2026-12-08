@@ -530,7 +530,7 @@ function PhoenixFacts({ symbol, mark }: { symbol: string; mark: number }) {
     <>
       <Fact label={<Term tip={PHOENIX_TIP}>Phoenix (mainnet)</Term>} value={<Num value={p.mark} format={(v) => usd(v)} />} />
       <Fact
-        label={<Term tip="How far this Reality mark sits from Phoenix's live mainnet mark for the same perp. Our prices come from Pyth on devnet, so a small gap is normal.">Reality vs Phoenix</Term>}
+        label={<Term tip="How far this Reality mark sits from Phoenix's live mainnet mark for the same perp. Our prices come from Pyth, so a small gap is normal.">Reality vs Phoenix</Term>}
         value={<SpreadText spread={realityVsPhoenix(mark, p)} />}
       />
     </>

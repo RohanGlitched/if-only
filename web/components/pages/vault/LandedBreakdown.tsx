@@ -161,7 +161,7 @@ export function LandedBreakdown({ data, error }: { data: VaultBreakdown | null; 
             </ul>
             {data?.sweepsSource && <p className="mt-3 text-xs text-ink-3">{HOUSE_NET_NOTE}</p>}
             <p className="mt-3 text-xs text-ink-3">
-              Read from each event&apos;s own program events on devnet (EventCreated, Resolved, VaultLanded, Liquidated). Branch perps is the remainder after fees, the odds pool and liquidations. Source:{" "}
+              Read from each event&apos;s own program events (EventCreated, Resolved, VaultLanded, Liquidated). Branch perps is the remainder after fees, the odds pool and liquidations. Source:{" "}
               <a href="/api/vault/breakdown" className="link text-ink-2">
                 /api/vault/breakdown
               </a>

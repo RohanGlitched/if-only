@@ -13,18 +13,18 @@ const QA: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "Do I need a wallet?",
-    a: `No. Start with a practice wallet in one click: a key is created in your browser, our relayer pays the network fees${RELAYER_PAYS_RENT ? " and account rent" : ""}, and you get practice USDC${RELAYER_PAYS_RENT ? "" : " plus a little devnet SOL for account rent while the faucet's hourly budget lasts"}. You can also connect Solflare, Phantom or Backpack.`,
+    a: `No. Start with a practice wallet in one click: a key is created in your browser, our relayer pays the network fees${RELAYER_PAYS_RENT ? " and account rent" : ""}, and you get practice USDC${RELAYER_PAYS_RENT ? "" : " plus a little SOL for account rent while the faucet's hourly budget lasts"}. You can also connect Solflare, Phantom or Backpack.`,
   },
   {
     q: "Is this real money?",
-    a: "No. If Only runs on Solana devnet with practice USDC that has no cash value. The program, prices and trades are real on-chain activity on devnet.",
+    a: "No. If Only runs on Solana with practice USDC that has no cash value. The program, prices and trades are real on-chain activity.",
   },
   {
     q: "Who resolves events?",
     a: (
       <>
         {RESOLUTION_RULE} {ADMIN_FALLBACK} Events such as the Fed decision are resolved by an allowlisted resolver, the If Only admin or keeper key;
-        the admin key also holds the program&apos;s upgrade authority on devnet, with no timelock yet. The{" "}
+        the admin key also holds the program&apos;s upgrade authority, with no timelock yet. The{" "}
         <Link href="/docs#risks" className="link">
           risks page
         </Link>{" "}
@@ -42,7 +42,7 @@ const QA: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "How are odds set?",
-    a: "By trading in the odds pool, which swaps YES dollars for NO dollars; its price is the probability of YES. On devnet, house market makers quote every market toward a published model so there is always a price, and their wallets are labelled. Odds swaps stop shortly before resolution; after that the page shows the pool's closing odds next to the model's current odds. The perps in the two worlds give a second reading of the odds, shown only when it is within 15 points of the pool.",
+    a: "By trading in the odds pool, which swaps YES dollars for NO dollars; its price is the probability of YES. House market makers quote every market toward a published model so there is always a price, and their wallets are labelled. Odds swaps stop shortly before resolution; after that the page shows the pool's closing odds next to the model's current odds. The perps in the two worlds give a second reading of the odds, shown only when it is within 15 points of the pool.",
   },
   {
     q: "What are the fees?",

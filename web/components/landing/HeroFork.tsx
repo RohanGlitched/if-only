@@ -120,7 +120,7 @@ export function HeroFork({ view, marketIdx, href }: { view: EventView; marketIdx
         : t < T.resolve
           ? "Example run: odds move as traders take a view"
           : `Example run: ${winner === 0 ? phr.yes : phr.no}, that world lands`
-      : "Live on devnet";
+      : "Live on Solana";
 
   return (
     <div className="rounded-[12px] border border-line bg-surface">

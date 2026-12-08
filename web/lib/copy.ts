@@ -176,7 +176,7 @@ export const RESOLUTION_RULE =
  * the rule until program v4 resolves at the deadline itself.
  */
 export const RESOLUTION_PATH_NOTE =
-  "Program v4 resolves at once when it has stored Pyth's canonical update as a sample. Devnet's sponsored Pyth feeds push every 10 to 20 seconds, so that update is often missing; then, from 5 minutes after the resolve time, the earliest stored sample at or after it decides.";
+  "Program v4 resolves at once when it has stored Pyth's canonical update as a sample. The sponsored Pyth feeds push every 10 to 20 seconds, so that update is often missing; then, from 5 minutes after the resolve time, the earliest stored sample at or after it decides.";
 
 /** The same, short, for a card that already states the rule. */
 export const RESOLUTION_PATH_SHORT = "It resolves at once when the program has stored Pyth's update for that second; otherwise from the earliest stored sample, 5 minutes after.";
@@ -225,7 +225,7 @@ export const STALENESS_LINE =
 
 /** Bonds: public creators post a slashable bond; public listing is off on devnet. */
 export const BOND_LINE =
-  "A public creator posts a bond the admin can slash for 24 hours after a bad resolution. On devnet public listing is off (max_alloc_public = 0), so proposals are reviewed before they go live.";
+  "A public creator posts a bond the admin can slash for 24 hours after a bad resolution. Public listing is off for now (max_alloc_public = 0), so proposals are reviewed before they go live.";
 
 /** The team's share of fees today. */
 export const TEAM_CUT =
@@ -246,7 +246,7 @@ export const ECOSYSTEM_LINES = [
   "Solflare (integrated): an Open in Solflare link opens If Only in Solflare's in-app browser on phones.",
   "Phoenix (live): trade pages show Phoenix's mainnet mark next to each world's price.",
   "Solana Actions (live): every event has a Blink at ifonlymarkets.xyz/blink/<id> that any wallet can sign, with no SOL needed.",
-  "PREDICT (twins created): events 17, 18 and the macro events 8, 9 and 24 have twin markets on PREDICT's pm-AMM, awaiting liquidity from its devnet faucet (about 20 mUSDC a day).",
+  "PREDICT (twins created): events 17, 18 and the macro events 8, 9 and 24 have twin markets on PREDICT's pm-AMM, awaiting liquidity from its faucet (about 20 mUSDC a day).",
   "Planned: the SDK inside perp venues, and a World Vault that hedges its net exposure on Phoenix.",
 ];
 /** Kept for callers that cite Phoenix in one line. */
@@ -275,7 +275,7 @@ export function rentLine(sol: number | null, usd: number | null, relayerPays: bo
 export function devnetSolAnswer(relayerPays: boolean): string {
   return relayerPays
     ? "No. The relayer pays network fees and trader-account rent, for the practice wallet and for Solflare, Phantom or Backpack. The rent returns to the relayer when an account closes."
-    : "Not for fees: the relayer pays them for the practice wallet and for Solflare, Phantom or Backpack. A trader account needs a small rent deposit, refunded on close; the faucet tops it up for practice wallets while its hourly budget lasts, and past that a wallet needs a little devnet SOL.";
+    : "Not for fees: the relayer pays them for the practice wallet and for Solflare, Phantom or Backpack. A trader account needs a small rent deposit, refunded on close; the faucet tops it up for practice wallets while its hourly budget lasts, and past that a wallet needs a little SOL.";
 }
 
 /** Relayed fee, from chain. */

@@ -420,7 +420,7 @@ function Activity({ owner, mode }: { owner: string; mode: string }) {
             error
               ? error
               : mode === "mock"
-                ? "Preview trades are not indexed. On devnet, each one appears here with an explorer link."
+                ? "Preview trades are not indexed. On chain, each one appears here with an explorer link."
                 : "Each trade, split, swap and landing appears here with an explorer link."
           }
         />

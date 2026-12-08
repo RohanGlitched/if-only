@@ -7,7 +7,7 @@ import { APK_URL, APK_SHA256, APK_CERT_SHA256, APK_VERSION, APK_RELEASE_URL, REP
 export const metadata: Metadata = {
   title: "Android app",
   description:
-    "If Only for Android: a native Kotlin and Jetpack Compose app on the same devnet program, with Mobile Wallet Adapter for Solflare, Phantom and Backpack, or a one-tap practice wallet.",
+    "If Only for Android: a native Kotlin and Jetpack Compose app on the same Solana program, with Mobile Wallet Adapter for Solflare, Phantom and Backpack, or a one-tap practice wallet.",
 };
 
 /** Colon form, as Android tools print it: 66:FA:08:… */
@@ -74,7 +74,7 @@ const FEATURES: { title: string; body: string }[] = [
   { title: "Result notifications", body: "Your world landed, or your dollar came back." },
   { title: "Same program, same math", body: "Mirrors the on-chain math line for line, tested against the SDK's golden vectors." },
   { title: "Light and dark", body: "Both themes, edge to edge, predictive back. Animations off means crossfades." },
-  { title: "Live devnet", body: "One getMultipleAccounts read per refresh covers everything." },
+  { title: "Live on chain", body: "One getMultipleAccounts read per refresh covers everything." },
 ];
 
 function Qr({ value }: { value: string }) {
@@ -137,7 +137,7 @@ export default function AndroidPage() {
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-line-2 px-2.5 py-1">
                 <span className="live-dot" aria-hidden="true" />
-                Solana devnet
+                Solana
               </span>
             </div>
             <h1 className="display mt-7 text-[31px] leading-[1.08] text-pretty text-ink md:text-[49px]">
@@ -145,7 +145,7 @@ export default function AndroidPage() {
               <span className="mt-1 block text-ink-2">Trade a world from your phone.</span>
             </h1>
             <p className="mt-6 max-w-[52ch] text-base text-pretty text-ink-2 md:text-lg md:leading-[30px]">
-              Kotlin and Jetpack Compose, on the same devnet program as this site.
+              Kotlin and Jetpack Compose, on the same Solana program as this site.
             </p>
             <div className="mt-9 flex flex-col gap-3 sm:flex-row">
               <ButtonLink href={APK_URL} size="lg" download>
@@ -205,10 +205,10 @@ export default function AndroidPage() {
         <div className="mx-auto max-w-[1280px] px-4 py-20 md:px-6 md:py-28">
           <div className="max-w-[680px]">
             <h2 id="screens-title" className="display text-[25px] text-ink md:text-[39px]">
-              Every screen, read from devnet.
+              Every screen, read from the chain.
             </h2>
             <p className="mt-4 text-base text-ink-2 md:text-lg md:leading-[30px]">
-              Captured on live devnet, with a practice wallet the app&apos;s own flow test funded.
+              Captured live, with a practice wallet the app&apos;s own flow test funded.
             </p>
           </div>
           <ul className="scroll-quiet -mx-4 mt-12 flex snap-x snap-mandatory gap-6 overflow-x-auto px-4 pb-4 md:mx-0 md:mt-16 md:grid md:grid-cols-3 md:gap-x-10 md:gap-y-16 md:overflow-visible md:px-0 md:pb-0">
@@ -248,7 +248,7 @@ export default function AndroidPage() {
             ))}
           </ol>
           <p className="mt-12 max-w-[72ch] border-t border-line pt-6 text-sm text-ink-2">
-            Runs on devnet with practice dollars that have no cash value. Built from the{" "}
+            Runs with practice dollars that have no cash value. Built from the{" "}
             <a href={`${REPO_URL}/tree/main/android`} target="_blank" rel="noreferrer" className="link">
               android folder of the public repo
             </a>

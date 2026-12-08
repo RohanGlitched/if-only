@@ -526,7 +526,7 @@ function UnitEconomics() {
       k: "Account rent, first trade in an event",
       v: wa ? `${solAmt(wa.rent_lamports)}${sol ? ` (${solUsd(wa.rent_lamports)})` : ""}` : loading ? "…" : "Read on the next refresh",
       note: wa
-        ? `One ${wa.bytes}-byte account per event, read from devnet. Refunded when it closes`
+        ? `One ${wa.bytes}-byte account per event, read from the chain. Refunded when it closes`
         : "Read with getMinimumBalanceForRentExemption",
     },
     {
@@ -538,7 +538,7 @@ function UnitEconomics() {
     },
   ];
   return (
-    <Section id="unit" rail="Unit costs" title="What one trade costs and earns" lede="Fees from the program's Config; network costs measured on devnet.">
+    <Section id="unit" rail="Unit costs" title="What one trade costs and earns" lede="Fees from the program's Config; network costs measured on chain.">
       <dl className="border-t border-line">
         {rows.map((r) => (
           <div key={r.k} className="grid gap-1 border-b border-line py-4 md:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,7fr)] md:items-baseline md:gap-8 md:py-5">
@@ -551,7 +551,7 @@ function UnitEconomics() {
       <p className="mt-3 text-xs text-ink-3">
         {RELAYER_PAYS_RENT
           ? "The relayer pays this rent inside the trade (open_account_v2, program v4) and gets it back on close, within hourly budgets, so a trader needs no SOL."
-          : "The faucet tops up rent for practice wallets while its hourly budget lasts; past it, a first trade in a new event needs devnet SOL."}{" "}
+          : "The faucet tops up rent for practice wallets while its hourly budget lasts; past it, a first trade in a new event needs a little SOL."}{" "}
         Source:{" "}
         <a href="/api/facts" className="link text-ink-2">
           /api/facts
@@ -696,7 +696,7 @@ function RecentActivity() {
       id="activity"
       rail="Activity"
       title="Recent activity"
-      lede="Newest trades, swaps, splits and landings, live from devnet."
+      lede="Newest trades, swaps, splits and landings, live from the chain."
       aside={<HideBotsToggle hide={hide} onChange={setHide} />}
     >
       <Surface>
@@ -709,7 +709,7 @@ function RecentActivity() {
         ) : !rows.length ? (
           <EmptyState
             title={hide && data.length ? "Only bots have traded recently" : "No activity yet"}
-            body={hide && data.length ? "Turn off Hide bots to see market-making activity, or make the first trade yourself." : "Trades appear here as they settle on devnet."}
+            body={hide && data.length ? "Turn off Hide bots to see market-making activity, or make the first trade yourself." : "Trades appear here as they settle on chain."}
           />
         ) : (
           <ul className="num divide-y divide-[color:var(--line)] text-sm">
