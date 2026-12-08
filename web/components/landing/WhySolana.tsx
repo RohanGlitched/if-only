@@ -126,14 +126,27 @@ export function WhySolana() {
         </Fact>
         <Fact
           title="Landing cost per account"
-          figure={loading ? null : land ? (lamportsUsd(land.fee_lamports, sol) ?? `${land.fee_lamports} lamports`) : "Next landing"}
+          figure={
+            loading
+              ? null
+              : land
+                ? (lamportsUsd(land.fee_lamports, sol) ?? `${land.fee_lamports} lamports`)
+                : f?.fee_lamports_median != null
+                  ? (lamportsUsd(f.fee_lamports_median, sol) ?? `${f.fee_lamports_median} lamports`)
+                  : "—"
+          }
           sub={
             land ? (
               <>
                 {`${Math.round(land.cu / 1000)}k compute units, from our own land transactions${landTs ? `, measured ${new Date(landTs * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}` : ""}.`} {LANDING_RULE}
               </>
             ) : (
-              LANDING_RULE
+              <>
+                {f?.fee_lamports_median != null
+                  ? `A land is one transaction: ${f.fee_lamports_median.toLocaleString("en-US")} lamports, the median fee of our last ${f.sampled_txs} transactions.`
+                  : ""}{" "}
+                {LANDING_RULE}
+              </>
             )
           }
         >
