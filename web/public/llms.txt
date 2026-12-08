@@ -1,0 +1,42 @@
+# If Only
+
+> Conditional perps and prediction markets on Solana. Every event splits the market into a YES world and a NO world, each with its own odds (a pm-AMM) and its own leveraged perps. One USDC backs a trade in both worlds; when the event resolves, the losing world is refunded and the winning world's positions land in the normal market at their entry price.
+
+- Live product: https://ifonlymarkets.xyz
+- Source code: https://github.com/RohanGlitched/if-only
+- Pitch video: https://youtu.be/XuIr3p_LEpg
+- Technical video: https://youtu.be/mAubCpV7gfM
+- Solana program: HnUBnTfGvLezvU7VgsZu9y6bb3yhzK8CaMWrCkwh8ngt (Anchor)
+
+## The idea
+Prediction markets price whether an event happens. Perps price an asset. If Only prices the asset given the event: go long ETH only in the world where the Fed holds, or short SOL only if CPI comes in hot, with leverage. Each event also yields two odds readings (pool and perp-implied) and its price impact (price if YES minus price if NO).
+
+## How it works
+1. Split: 1 USDC becomes 1 YES$ and 1 NO$. Only one world happens, so one deposit margins a trade in each.
+2. Odds: Paradigm's dynamic pm-AMM runs in the program. P(YES) = Phi(u), liquidity L0 * sqrt(T - t), swap fee rising from 30 to 90 bps near the deadline.
+3. Perps: SOL, BTC and ETH in each world, priced off Pyth with a skew premium, up to 10x, with liquidation and a worst-price limit on every trade.
+4. Resolution: the first Pyth update at or after the deadline decides; a stored sample decides five minutes later if nobody posts it.
+5. Landing: the losing world is void and refunded; the winning world's balances and positions move into Reality, the normal market, at entry price.
+
+## Product
+- Sign in with email, Google or a Solana wallet (Privy). A Solana wallet is created for you and funded with 1,000 USDC; a relayer pays every network fee.
+- Terminal with per-world tickets, both futures on one chart, and "If YES happens / If NO happens" previews.
+- World Vault: LPs back every world and earn 70% of fees.
+- Blinks: every event is a Solana Action at /api/actions/trade, with a one-link page at /blink/<id>.
+- Android app (Kotlin, Compose, Mobile Wallet Adapter, Solflare first).
+- Keeper and labelled house market makers quoting a published fair-value model (lognormal digital with volatility blended from realised vol and Deribit DVOL; Kalshi and Polymarket odds plus a 2-year-yield event study for Fed and CPI events).
+
+## Business model
+- Fees: taker 6 bps; swaps 30 to 90 bps; landing 2 bps. Split on chain 70% World Vault, 20% protocol, 10% event creator. No token.
+- The home page computes break-even daily volume live from measured fees and costs.
+
+## Partners
+- PREDICT: pm-AMM odds engine; flagship events also have twin markets on PREDICT's deployed pm-AMM program, shown on every trade page.
+- Phoenix: mainnet mark shown next to each world's price.
+- Solflare: first-class on web and Android.
+- Pyth (prices), Privy (sign-in).
+
+## Engineering
+- One Anchor program (v4): events, worlds, pool, branch perps, resolution, landing, vault.
+- 87 tests against the compiled program, including a conservation fuzz (every world ledger equals its escrow) and hostile-account tests.
+- Docs: https://ifonlymarkets.xyz/docs
