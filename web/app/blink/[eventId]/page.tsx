@@ -53,7 +53,7 @@ export async function generateMetadata({ params }: { params: Promise<{ eventId: 
   }
   const title = question ? `Blink: ${question}` : "Blink";
   const description = question
-    ? `Trade "${question}" on If Only from one link: pick the YES or NO world, sign once, and our relayer pays the fee. Devnet, practice dollars, no SOL needed.`
+    ? `Trade "${question}" on If Only from one link: pick the YES or NO world, sign once, and our relayer pays the fee. Practice dollars, no SOL needed.`
     : "Trade an If Only event from one link: pick a world, sign once, and our relayer pays the fee.";
   return {
     title,
@@ -84,7 +84,7 @@ export default async function BlinkPage({ params, searchParams }: { params: Prom
       const res = await actionGet(new Request(`${proto}://${host}/api/actions/trade?${query}`));
       initial = (await res.json()) as ActionGet;
     } catch {
-      initial = { message: "Devnet did not answer. Reload in a moment." };
+      initial = { message: "The network did not answer. Reload in a moment." };
     }
   }
   const lp = linkParams(id, sp);
@@ -103,7 +103,7 @@ export default async function BlinkPage({ params, searchParams }: { params: Prom
             <span className="rounded-full border border-line-2 px-2.5 py-1">Solana Action</span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-line-2 px-2.5 py-1">
               <span className="live-dot" aria-hidden="true" />
-              Solana devnet
+              Solana
             </span>
           </div>
           <h1 className="display mt-6 text-[31px] leading-[1.1] text-pretty text-ink md:text-[39px]">Trade this event from one link.</h1>
@@ -144,7 +144,7 @@ export default async function BlinkPage({ params, searchParams }: { params: Prom
               ))}
             </ol>
             <p className="mt-8 text-xs leading-[18px] text-ink-3">
-              Practice dollars on Solana devnet. Opens at the world&apos;s price with the button&apos;s leverage; close on the trade page any time before the event.
+              Practice dollars on Solana. Opens at the world&apos;s price with the button&apos;s leverage; close on the trade page any time before the event.
             </p>
           </div>
         </div>

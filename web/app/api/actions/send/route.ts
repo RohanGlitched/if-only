@@ -33,7 +33,7 @@ export async function POST(req: Request) {
     const m = e instanceof Error ? e.message : String(e);
     const msg = /Blockhash not found|block height exceeded/i.test(m)
       ? "The transaction expired before it was sent. Try again."
-      : (m.match(/Error Message: ([^.\n]+)/)?.[1] ?? "Devnet refused this transaction. Try again in a moment.");
+      : (m.match(/Error Message: ([^.\n]+)/)?.[1] ?? "The network refused this transaction. Try again in a moment.");
     return json({ error: msg.endsWith(".") ? msg : `${msg}.` }, 400);
   }
 }

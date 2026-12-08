@@ -46,7 +46,7 @@ export async function GET(req: Request) {
   try {
     snap = await chainSnapshot();
   } catch {
-    return actionJson({ message: "Devnet did not answer. Try again in a moment." }, 503);
+    return actionJson({ message: "The network did not answer. Try again in a moment." }, 503);
   }
   // no ?event: the first open flagship event, else the open event with the most volume
   if (!q.get("event")) {
@@ -71,7 +71,7 @@ export async function GET(req: Request) {
   const description = [
     `If Only splits this event into a YES world and a NO world. Odds YES ${pct(v.pAmm)}.`,
     m ? `${sym} is ${money(m.worlds[0].mark)} in the YES world and ${money(m.worlds[1].mark)} in the NO world (spot ${money(m.spot)}).` : "",
-    `Your dollars are split into YES$ and NO$ and trade at ${p.lev}x in the world you pick; the world that does not happen refunds you. Devnet, practice dollars: a new wallet gets practice USDC and our relayer pays the fee.`,
+    `Your dollars are split into YES$ and NO$ and trade at ${p.lev}x in the world you pick; the world that does not happen refunds you. Practice dollars: a new wallet gets practice USDC and our relayer pays the fee.`,
   ]
     .filter(Boolean)
     .join(" ");

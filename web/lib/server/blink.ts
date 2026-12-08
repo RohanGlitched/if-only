@@ -168,11 +168,11 @@ export async function buildBlinkTx(p: BlinkParams, ownerStr: string, authorize: 
     conn.getLatestBlockhash("confirmed"),
   ]);
   const ev = snap.events.find((e) => e.id === p.eventId);
-  if (!ev) throw new Error(`Event ${p.eventId} is not listed on devnet.`);
+  if (!ev) throw new Error(`Event ${p.eventId} is not listed.`);
   const now = Math.floor(Date.now() / 1000);
   if (ev.status !== "open" || now >= ev.closeTs) throw new Error("This event has stopped trading. Open ifonlymarkets.xyz for an open one.");
   if (p.m >= ev.markets.length) throw new Error("That market is not in this event.");
-  if (relayerLamports < RELAYER_POLICY.relayReserveSol * 1e9) throw new Error("Our fee helper is low on devnet SOL right now. Try again a little later.");
+  if (relayerLamports < RELAYER_POLICY.relayReserveSol * 1e9) throw new Error("Our fee helper is low on SOL right now. Try again a little later.");
 
   const usdcMint = new PublicKey(snap.config.usdcMint);
   const tokenProgram = (await conn.getAccountInfo(usdcMint, "confirmed"))?.owner ?? TOKEN_2022_PROGRAM_ID;
@@ -290,6 +290,6 @@ export async function buildBlinkTx(p: BlinkParams, ownerStr: string, authorize: 
   const sym = snap.oracles.find((x) => x.assetId === mk.assetId)?.symbol ?? "";
   const message = `${p.side === "long" ? "Long" : "Short"} ${Math.abs(size).toFixed(size >= 1 || size <= -1 ? 2 : 4)} ${sym} at ${p.lev}x in the ${world} world, with $${p.usd} split into YES$ and NO$.${
     minted ? " Includes 1,000 practice USDC." : ""
-  } Devnet, practice dollars; If Only pays the fee.`;
+  } Practice dollars; If Only pays the fee.`;
   return { tx, message, minted };
 }

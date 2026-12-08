@@ -181,7 +181,7 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
         // sent by the site (only transactions our relayer signed), since the RPC proxy only reads
         const sres = await fetch("/api/actions/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ transaction: bytesToBase64(raw) }) });
         const sj = (await sres.json().catch(() => ({}))) as { signature?: string; error?: string };
-        if (!sres.ok || !sj.signature) throw new Error(sj.error || "Devnet did not take this transaction. Try again.");
+        if (!sres.ok || !sj.signature) throw new Error(sj.error || "The network did not take this transaction. Try again.");
         const sig = sj.signature;
         const deadline = Date.now() + 60_000;
         for (;;) {
@@ -189,7 +189,7 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
           const s = value[0];
           if (s?.err) throw new Error(explainError(JSON.stringify(s.err)));
           if (s && (s.confirmationStatus === "confirmed" || s.confirmationStatus === "finalized")) break;
-          if (Date.now() > deadline) throw new Error("Devnet has not confirmed this yet. Check the explorer in a minute before trying again.");
+          if (Date.now() > deadline) throw new Error("The network has not confirmed this yet. Check the explorer in a minute before trying again.");
           await new Promise((r) => setTimeout(r, 800));
         }
         setStage({ k: "done", sig, message: j.message ?? "Your trade landed.", ms: performance.now() - t0 });
@@ -240,7 +240,7 @@ export function BlinkCard({ initial, query, eventId }: { initial: ActionGet; que
           <span>Solana Action</span>
           <span className="inline-flex items-center gap-1.5">
             <span className="live-dot" aria-hidden="true" />
-            devnet
+            Solana
           </span>
         </div>
         <h2 className="mt-3 text-xl leading-[28px] font-semibold text-pretty text-ink">{action.title ?? `Event ${eventId}`}</h2>
@@ -425,7 +425,7 @@ function StageLine({ stage, eventId, onReset }: { stage: Stage; eventId: number;
     return (
       <div role="status" aria-live="polite" className="mt-4 rounded-[8px] border border-[color:color-mix(in_srgb,var(--up)_45%,var(--line))] bg-[color:color-mix(in_srgb,var(--up)_8%,transparent)] px-4 py-3">
         <div className="text-sm font-semibold text-ink">
-          Landed on devnet <span className="num font-normal text-ink-2">in {(stage.ms / 1000).toFixed(1)} s</span>
+          Landed on Solana <span className="num font-normal text-ink-2">in {(stage.ms / 1000).toFixed(1)} s</span>
         </div>
         <p className="mt-1 text-sm text-ink-2">{stage.message}</p>
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
