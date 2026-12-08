@@ -27,10 +27,12 @@ export function DataBadge({ className = "" }: { className?: string }) {
         <Term tip="These numbers come from a built-in simulator used while designing. They are not live data, and nothing is sent to a chain.">Preview data</Term>
       </span>
     );
+  // live data needs no badge; only a dropped connection is worth a word
+  if (!error) return null;
   return (
     <span className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-line px-2.5 py-1 text-xs text-ink-2 ${className}`}>
-      {error ? <span className="h-1.5 w-1.5 rounded-full bg-down" aria-hidden="true" /> : <span className="live-dot" aria-hidden="true" />}
-      {error ? "Reconnecting" : "Practice dollars"}
+      <span className="h-1.5 w-1.5 rounded-full bg-down" aria-hidden="true" />
+      Reconnecting
     </span>
   );
 }

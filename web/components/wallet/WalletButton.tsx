@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletReadyState, type WalletName } from "@solana/wallet-adapter-base";
-import { usePractice, useActiveAccount, setActivePreference } from "./WalletProviders";
+import { usePractice, useActiveAccount, setActivePreference, usePrivyBridge } from "./WalletProviders";
 import { useTrader, useUserState } from "@/lib/tx/useTrader";
 import { Button, Spinner } from "@/components/ui/primitives";
 import { explorerAddr } from "@/components/ui/Toast";
@@ -48,13 +48,13 @@ export function WalletButton({ compact = false }: { compact?: boolean }) {
   const value = useTotalValue();
   const { run } = useTrader();
 
-  // Fund the first screen: a wallet that arrives empty gets practice USDC once per session.
+  // Fund the first screen: a wallet that arrives empty gets 1,000 USDC once per session.
   useEffect(() => {
     if (!acct.address || loading || usdc > 0 || value.total > 1) return;
     const key = `ifonly.funded.${acct.address}`;
     if (sessionStorage.getItem(key)) return;
     sessionStorage.setItem(key, "1");
-    run({ kind: "faucet" }, { pending: "Sending 1,000 practice USDC…", done: "Your wallet has 1,000 practice USDC" });
+    run({ kind: "faucet" }, { pending: "Sending 1,000 USDC…", done: "Your wallet has 1,000 USDC" });
   }, [acct.address, loading, usdc, value.total, run]);
 
   useEffect(() => {
@@ -101,7 +101,7 @@ export function WalletButton({ compact = false }: { compact?: boolean }) {
   );
 }
 
-function AccountAvatar({ kind, icon }: { kind: "practice" | "wallet" | null; icon?: string }) {
+function AccountAvatar({ kind, icon }: { kind: "practice" | "wallet" | "privy" | null; icon?: string }) {
   if (kind === "wallet" && icon)
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={icon} alt="" width={22} height={22} className="h-[22px] w-[22px] rounded-[6px]" />;
@@ -165,7 +165,7 @@ function AccountMenu({ onClose, onSwitch }: { onClose: () => void; onSwitch: () 
         {!loading && (
           <dl className="num mt-1.5 flex flex-col gap-0.5 text-xs">
             <div className="flex justify-between">
-              <dt className="text-ink-2">Practice USDC</dt>
+              <dt className="text-ink-2">USDC</dt>
               <dd className="text-ink">{usd(value.usdc, 2)}</dd>
             </div>
             <div className="flex justify-between">
@@ -184,11 +184,11 @@ function AccountMenu({ onClose, onSwitch }: { onClose: () => void; onSwitch: () 
       <div className="h-px bg-line" />
       <div className="flex flex-col py-1">
         <MenuItem
-          onClick={() => run({ kind: "faucet" }, { pending: "Sending 1,000 practice USDC…", done: "Added 1,000 practice USDC" })}
+          onClick={() => run({ kind: "faucet" }, { pending: "Sending 1,000 USDC…", done: "Added 1,000 USDC" })}
           disabled={busy === "faucet"}
         >
           {busy === "faucet" ? <Spinner className="h-3.5 w-3.5" /> : null}
-          Get 1,000 practice USDC
+          Get 1,000 USDC
         </MenuItem>
         {mode === "chain" && acct.address && (
           <MenuItem href={explorerAddr(acct.address)}>View on Solana Explorer</MenuItem>
@@ -205,7 +205,7 @@ function AccountMenu({ onClose, onSwitch }: { onClose: () => void; onSwitch: () 
         {acct.kind === "practice" ? (
           confirmForget ? (
             <div className="px-2.5 py-2 text-sm">
-              <p className="text-ink-2">This deletes the key from this browser. Practice funds on it can no longer be used.</p>
+              <p className="text-ink-2">This deletes the key from this browser. Funds on it can no longer be used.</p>
               <div className="mt-2 flex gap-2">
                 <Button size="sm" variant="danger" onClick={() => { practice.forget(); onClose(); }}>
                   Remove wallet
@@ -216,10 +216,10 @@ function AccountMenu({ onClose, onSwitch }: { onClose: () => void; onSwitch: () 
               </div>
             </div>
           ) : (
-            <MenuItem onClick={() => setConfirmForget(true)}>Remove practice wallet</MenuItem>
+            <MenuItem onClick={() => setConfirmForget(true)}>Remove instant wallet</MenuItem>
           )
         ) : (
-          <MenuItem onClick={() => { acct.disconnect(); onClose(); }}>Disconnect</MenuItem>
+          <MenuItem onClick={() => { acct.disconnect(); onClose(); }}>{acct.kind === "privy" ? "Sign out" : "Disconnect"}</MenuItem>
         )}
       </div>
     </div>
@@ -243,6 +243,7 @@ function MenuItem({ children, onClick, href, disabled }: { children: React.React
 
 export function ConnectDialog({ onClose }: { onClose: () => void }) {
   const practice = usePractice();
+  const privy = usePrivyBridge();
   const wallet = useWallet();
   const [pending, setPending] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -314,6 +315,12 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
     wallet.select(name as WalletName);
   };
 
+  const startPrivy = () => {
+    onClose();
+    if (privy.address) setActivePreference("privy");
+    else privy.login();
+  };
+
   const startPractice = () => {
     if (!practice.keypair) practice.create();
     else setActivePreference("practice");
@@ -342,11 +349,32 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
+        {privy.enabled && (
+          <button
+            type="button"
+            data-autofocus
+            onClick={startPrivy}
+            disabled={!privy.ready}
+            className="group mt-5 flex w-full items-center gap-3 rounded-[12px] border border-line-2 bg-ink p-4 text-left text-bg transition-opacity hover:opacity-90 disabled:opacity-60"
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-bg">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="3" stroke="var(--ink)" strokeWidth="1.8" />
+                <path d="M4 7l8 6 8-6" stroke="var(--yes)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold">{privy.address ? "Continue as you" : "Continue with email or Google"}</span>
+              <span className="mt-0.5 block text-xs opacity-75">{privy.email ?? "A Solana wallet is created for you. Secured by Privy."}</span>
+            </span>
+            {!privy.ready && <Spinner />}
+          </button>
+        )}
         <button
           type="button"
-          data-autofocus
+          {...(privy.enabled ? {} : { "data-autofocus": true })}
           onClick={startPractice}
-          className="group mt-5 flex w-full items-start gap-3 rounded-[12px] border border-line-2 bg-[color:color-mix(in_srgb,var(--raised)_70%,transparent)] p-4 text-left transition-colors hover:border-ink-3"
+          className="group mt-2.5 flex w-full items-start gap-3 rounded-[12px] border border-line-2 bg-[color:color-mix(in_srgb,var(--raised)_70%,transparent)] p-4 text-left transition-colors hover:border-ink-3"
         >
           <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-surface">
             <svg width="22" height="16" viewBox="0 0 28 20" fill="none" aria-hidden="true">
@@ -356,9 +384,9 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
             </svg>
           </span>
           <span className="min-w-0">
-            <span className="block text-sm font-semibold text-ink">{practice.keypair ? "Use your practice wallet" : "Start with a practice wallet"}</span>
+            <span className="block text-sm font-semibold text-ink">{practice.keypair ? "Use your instant wallet" : "Instant wallet"}</span>
             <span className="mt-1 block text-sm text-ink-2">
-              One click, nothing to install. A key is created and kept in this browser, fees are paid for you, and you get 1,000 practice USDC.
+              One click, nothing to install. The key stays in this browser, fees are paid for you, and you get 1,000 USDC.
             </span>
           </span>
         </button>
@@ -366,7 +394,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
           <RestorePractice onDone={onClose} onCancel={() => setRestore(false)} />
         ) : (
           <button type="button" onClick={() => setRestore(true)} className="mt-2 text-xs text-ink-2 underline decoration-[color:var(--line-2)] underline-offset-[3px] hover:text-ink">
-            Restore a practice wallet from a backed-up key
+            Restore an instant wallet from a backed-up key
           </button>
         )}
 
@@ -462,7 +490,7 @@ export function ConnectDialog({ onClose }: { onClose: () => void }) {
           </p>
         )}
         <p className="mt-5 text-xs text-ink-3">
-          Your wallet signs on Solana devnet with practice dollars, and our relayer pays the network fees.
+          Our relayer pays the network fees, so you never need SOL.
         </p>
       </div>
     </div>,
@@ -505,7 +533,7 @@ function RestorePractice({ onDone, onCancel }: { onDone: () => void; onCancel: (
       />
       {current && (
         <p className="mt-1.5 text-xs text-ink-2">
-          This replaces the practice wallet in this browser ({shortAddr(current, 4)}).{" "}
+          This replaces the instant wallet in this browser ({shortAddr(current, 4)}).{" "}
           <button
             type="button"
             className="text-ink underline decoration-[color:var(--line-2)] underline-offset-[3px]"

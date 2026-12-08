@@ -2,13 +2,15 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { ConnectionProvider, WalletProvider, useWallet } from "@solana/wallet-adapter-react";
+import { PrivyProvider, usePrivy } from "@privy-io/react-auth";
+import { useWallets as usePrivySolanaWallets } from "@privy-io/react-auth/solana";
 import { Keypair, Transaction, VersionedTransaction } from "@solana/web3.js";
 import bs58 from "bs58";
 
 const PRACTICE_KEY = "ifonly.practice.v1";
 const ACTIVE_KEY = "ifonly.wallet.active";
 
-export type WalletKind = "practice" | "wallet";
+export type WalletKind = "practice" | "wallet" | "privy";
 
 interface PracticeCtx {
   keypair: Keypair | null;
@@ -90,6 +92,81 @@ export function usePractice(): PracticeCtx {
   return c;
 }
 
+/** Privy (email or Google sign-in with an embedded Solana wallet), bridged into the app's own account model. */
+interface PrivyBridgeCtx {
+  enabled: boolean;
+  ready: boolean;
+  authenticated: boolean;
+  email: string | null;
+  address: string | null;
+  login: () => void;
+  logout: () => Promise<void>;
+  sign: (<T extends AnyTx>(tx: T) => Promise<T>) | null;
+}
+const NO_PRIVY: PrivyBridgeCtx = { enabled: false, ready: true, authenticated: false, email: null, address: null, login: () => {}, logout: async () => {}, sign: null };
+const PrivyBridgeContext = createContext<PrivyBridgeCtx>(NO_PRIVY);
+export const usePrivyBridge = () => useContext(PrivyBridgeContext);
+export const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID ?? "";
+
+function PrivyBridge({ children }: { children: React.ReactNode }) {
+  const privy = usePrivy();
+  const { wallets } = usePrivySolanaWallets();
+  const embedded = wallets.find((w) => /privy/i.test(w.standardWallet?.name ?? "")) ?? null;
+  const address = privy.authenticated ? (embedded?.address ?? null) : null;
+  // a fresh sign-in makes Privy the active account
+  useEffect(() => {
+    if (!address) return;
+    const k = `ifonly.privy.seen.${address}`;
+    if (!sessionStorage.getItem(k)) {
+      sessionStorage.setItem(k, "1");
+      if (localStorage.getItem(ACTIVE_KEY) === "privy-pending") setActivePreference("privy");
+    }
+  }, [address]);
+  const value = useMemo<PrivyBridgeCtx>(
+    () => ({
+      enabled: true,
+      ready: privy.ready,
+      authenticated: privy.authenticated,
+      email: privy.user?.email?.address ?? privy.user?.google?.email ?? null,
+      address,
+      login: () => {
+        localStorage.setItem(ACTIVE_KEY, "privy-pending");
+        privy.login();
+      },
+      logout: async () => {
+        await privy.logout();
+        if (localStorage.getItem(ACTIVE_KEY)?.startsWith("privy")) localStorage.removeItem(ACTIVE_KEY);
+        window.dispatchEvent(new Event("ifonly:wallet"));
+      },
+      sign: embedded
+        ? async <T extends AnyTx>(tx: T): Promise<T> => {
+            const bytes = tx instanceof VersionedTransaction ? tx.serialize() : new Uint8Array((tx as Transaction).serialize({ requireAllSignatures: false, verifySignatures: false }));
+            const { signedTransaction } = await embedded.signTransaction({ transaction: bytes, chain: DEVNET_CHAIN });
+            return (tx instanceof VersionedTransaction ? VersionedTransaction.deserialize(signedTransaction) : Transaction.from(signedTransaction)) as T;
+          }
+        : null,
+    }),
+    [privy, address, embedded],
+  );
+  return <PrivyBridgeContext.Provider value={value}>{children}</PrivyBridgeContext.Provider>;
+}
+
+function MaybePrivy({ children }: { children: React.ReactNode }) {
+  if (!PRIVY_APP_ID) return <>{children}</>;
+  return (
+    <PrivyProvider
+      appId={PRIVY_APP_ID}
+      config={{
+        loginMethods: ["email", "google"],
+        appearance: { theme: "#10172e", accentColor: "#6e8bff", walletChainType: "solana-only", landingHeader: "Sign in to If Only", showWalletLoginFirst: false },
+        embeddedWallets: { solana: { createOnLogin: "all-users" }, ethereum: { createOnLogin: "off" }, showWalletUIs: false },
+      }}
+    >
+      <PrivyBridge>{children}</PrivyBridge>
+    </PrivyProvider>
+  );
+}
+
 export function WalletProviders({ children }: { children: React.ReactNode }) {
   const endpoint = useMemo(() => {
     if (typeof window === "undefined") return "http://localhost/api/rpc/devnet";
@@ -100,7 +177,9 @@ export function WalletProviders({ children }: { children: React.ReactNode }) {
   return (
     <ConnectionProvider endpoint={endpoint} config={{ commitment: "confirmed" }}>
       <WalletProvider wallets={wallets} autoConnect localStorageKey="ifonly.wallet.name">
-        <PracticeProvider>{children}</PracticeProvider>
+        <PracticeProvider>
+          <MaybePrivy>{children}</MaybePrivy>
+        </PracticeProvider>
       </WalletProvider>
     </ConnectionProvider>
   );
@@ -111,7 +190,7 @@ export type AnyTx = Transaction | VersionedTransaction;
 export interface ActiveAccount {
   kind: WalletKind | null;
   address: string | null;
-  /** display name: "Practice wallet", "Solflare" */
+  /** display name: "Instant wallet", "Solflare", "Signed in as …" */
   label: string;
   icon?: string;
   connecting: boolean;
@@ -124,6 +203,7 @@ export interface ActiveAccount {
 export function useActiveAccount(): ActiveAccount {
   const practice = usePractice();
   const wallet = useWallet();
+  const privy = usePrivyBridge();
   const [pref, setPref] = useState<string | null>(null);
 
   useEffect(() => {
@@ -137,6 +217,18 @@ export function useActiveAccount(): ActiveAccount {
     };
   }, []);
 
+  if (privy.address && privy.sign && (pref === "privy" || pref === "privy-pending")) {
+    return {
+      kind: "privy",
+      address: privy.address,
+      label: privy.email ? `Signed in as ${privy.email}` : "Signed in with Privy",
+      connecting: false,
+      signTransaction: privy.sign,
+      disconnect: () => {
+        privy.logout().catch(() => {});
+      },
+    };
+  }
   const useWalletFirst = wallet.connected && wallet.publicKey && pref !== "practice";
 
   if (useWalletFirst && wallet.publicKey) {
@@ -157,7 +249,7 @@ export function useActiveAccount(): ActiveAccount {
     return {
       kind: "practice",
       address: kp.publicKey.toBase58(),
-      label: "Practice wallet",
+      label: "Instant wallet",
       connecting: false,
       signTransaction: async (tx) => {
         if ("version" in tx) tx.sign([kp]);
@@ -174,14 +266,14 @@ export function useActiveAccount(): ActiveAccount {
     kind: null,
     address: null,
     label: "",
-    connecting: wallet.connecting,
+    connecting: wallet.connecting || (privy.enabled && privy.authenticated && !privy.address && (pref === "privy" || pref === "privy-pending")),
     signTransaction: null,
     disconnect: () => {},
   };
 }
 
 export function setActivePreference(kind: WalletKind) {
-  localStorage.setItem(ACTIVE_KEY, kind === "practice" ? "practice" : "wallet");
+  localStorage.setItem(ACTIVE_KEY, kind);
   window.dispatchEvent(new Event("ifonly:wallet"));
 }
 
